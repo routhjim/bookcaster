@@ -540,6 +540,8 @@ def main():
                     " mh; --mh-fbx DIR holds its <name>_Body.fbx / _Head.fbx, --mh-blueprint its assembled Blueprint")
     ap.add_argument("--mh-fbx", default=None)
     ap.add_argument("--mh-blueprint", default=None)
+    ap.add_argument("--own-body", action="store_true",
+                    help="a whole figure gets a rigged body built for itself, not the library's of its kind")
     ap.add_argument("--headwear", action="store_true",
                     help="a whole figure is drawn and shaped wearing what its look puts on its head")
     ap.add_argument("--variant-of", default=None,
@@ -770,6 +772,48 @@ def main():
     CH["metahuman"] = {k: ch[k] for k in ("base", "gender", "grooms", "clear_slots", "body")}
     CH["metahuman_scores"] = ch["scores"]
     save()
+    # ---------------------------------------------------------------- a whole figure's body: the library's
+    # A figure shaped whole hides everything of its rigged body but the skeleton it moves by and the jointed
+    # hands it carries, and that body's measures come from the gender and the build alone: one body of each kind
+    # is built once, kept in the library, and every whole figure of that kind stands on it. (Each figure built
+    # its own: two minutes of face rig, baked skin and hair that nothing ever showed, 11-28.) Its name does not
+    # begin as a figure's own body does, so two figures on one body are not taken for a mix-up (shared_assets).
+    if a.whole and not a.mh and not a.own_body:
+        import fcntl
+        kind = f"{ch.get('gender') or 'man'}_{(ch.get('scores') or {}).get('build') or 'average'}"
+        bname = "MHB_" + "".join(c_ for c_ in kind.upper() if c_.isalnum() or c_ == "_").replace("__", "_")
+        bdir = Path(C.LIBRARY) / "presets" / "bodies" / bname
+        bdir.mkdir(parents=True, exist_ok=True)
+        with open(bdir / ".lock", "w") as lk:
+            fcntl.flock(lk, fcntl.LOCK_EX)           # (two figures of one kind built side by side: one builds it)
+            rec_p = bdir / "body.json"
+            ok_ = rec_p.exists() and (bdir / "fbx" / f"{bname}_Body.fbx").exists() and \
+                (bdir / "fbx" / f"{bname}_Head.fbx").exists()
+            if not ok_:
+                @timed("body_library")
+                def _():
+                    os.environ.setdefault("MH_EXTRA_ARGS", "-NoMetaHumanAccountPortalLoginFallback")
+                    r = ue_job(W, "body_library", str(ASSETS / "characters" / "char_render.py"), {
+                        "out": str(W / "ue" / "body_library"),
+                        "coeff_cache": str(Path(C.LIBRARY) / "presets" / "face_coeffs.json"),
+                        "make": [{"name": bname, "base": ch["base"], "grooms": ch["grooms"],
+                                  "clear_slots": ch["clear_slots"], "params": ch["params"], "body": ch["body"]}],
+                        "cloud": {"path": f"/Game/Char/{bname}", "build_path": "/Game/MetaHumans"},
+                        "characters": {"a": {"path": f"/Game/Char/{bname}"}},
+                        "export_geometry": {"key": "a", "folder": f"/Game/Char/Geo_{bname}",
+                                            "fbx_dir": str(bdir / "fbx")}}, 2400)
+                    bp_ = (r.get("cloud") or {}).get("blueprint")
+                    if not bp_ or not (bdir / "fbx" / f"{bname}_Body.fbx").exists():
+                        raise RuntimeError(f"the library's {kind} body could not be built: {json.dumps(r.get('cloud'))[:300]}")
+                    rec_p.write_text(json.dumps({"mh": bname, "kind": kind, "blueprint": bp_, "base": ch["base"],
+                                                 "body": ch["body"], "made": time.ctime()}, indent=1))
+            brec = json.loads(rec_p.read_text())
+        a.mh, a.mh_fbx, a.mh_blueprint = brec["mh"], str(bdir / "fbx"), brec["blueprint"]
+        CH["mh_build"] = {"blueprint": brec["blueprint"], "body_library": kind}
+        CH["body_library"] = {"kind": kind, "body": brec["mh"]}
+        save()
+    else:
+        CH.pop("body_library", None)
     mh_name = a.mh or f"MHC_AUTO_{tag}"
     fbx = Path(a.mh_fbx) if a.mh_fbx else W / "fbx"
     def groom_colour():
@@ -840,7 +884,8 @@ def main():
     # A whole figure's rigged body (the engine's card) and its drawings (the image card) need nothing of each
     # other: the body is built while the drawing model loads and draws, and is waited for before the outfit is
     # fitted. (One after the other, a build spent two minutes on the body before its first drawing began.)
-    mh_due = not done("mh", fbx / f"{mh_name}_Head.fbx")
+    # (the library's body is never built again as a figure's own, whatever step the build starts from)
+    mh_due = not CH.get("body_library") and not done("mh", fbx / f"{mh_name}_Head.fbx")
     loop_due = not (done("gate", W / "gate.json") and done("shape", W / "figure.glb"))
     mh_side = {"th": None, "err": None}
     if mh_due and a.whole and not a.mh and loop_due and a.until != "mh" and not os.environ.get("ASSETS_CAST_DRAW"):
