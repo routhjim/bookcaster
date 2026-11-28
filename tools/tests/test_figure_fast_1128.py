@@ -124,3 +124,18 @@ def test_the_generator_is_started_once_and_a_failed_shape_is_one_more_try(tmp_pa
     assert s.shape("b", tmp_path / "good.png", tmp_path / "b.glb")["rc"] == 0 and (tmp_path / "b.glb").exists()
     s.close()
     assert len(started) == 1 and "engine" in started[0] and "--serve" in started[0]
+
+
+def test_the_gate_answers_in_json_for_a_drawing_that_passes(tmp_path):
+    """(11-28: a passing drawing's verdict was a numpy bool, the gate died writing it, and every drawing that
+    passed was taken for a failure: two figures drew fifteen pictures each and shaped none)"""
+    import subprocess
+    good = figure(tmp_path / "good.png", 50)
+    g = subprocess.run([sys.executable, str(A / "img3d" / "pose_gate.py"), good, "--min-armpit", "0.5",
+                        "--min-air", "0.04", "--elbow", "0.68"], capture_output=True, text=True)
+    row = json.loads(g.stdout.strip().splitlines()[-1])
+    assert g.returncode == 0 and row["pass"] is True and row["left_of_picture"]["pass"] is True
+    bad = figure(tmp_path / "bad.png", 12)
+    g = subprocess.run([sys.executable, str(A / "img3d" / "pose_gate.py"), bad, "--min-armpit", "0.5",
+                        "--min-air", "0.04", "--elbow", "0.68"], capture_output=True, text=True)
+    assert g.returncode == 1 and json.loads(g.stdout.strip().splitlines()[-1])["pass"] is False
