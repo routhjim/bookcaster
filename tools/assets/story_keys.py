@@ -868,6 +868,11 @@ class Story:
 
     def step_concept(self, place):
         d = self.d(place)
+        # a place of the story's solid world (<book>/world.json) takes nothing from a picture: none is read for it
+        # (four minutes of reading and measuring a picture the build then set aside, 11-28)
+        wf = self.book / "world.json"
+        if wf.exists() and place in (json.loads(wf.read_text()).get("places") or {}):
+            return True
         hero = self.video / "heroes" / f"{slug_of(place)}.png"
         if not hero.exists():
             log(f"{place}: no concept picture ({hero.name}); built from the spec alone")
@@ -1241,10 +1246,12 @@ class Story:
         # the drawing model starts loading now; the rigged bodies are built on the other card meanwhile, and the
         # shape generator takes that card only when they are done (held from the start, it would keep it from them)
         draws = CC.DrawSession("cast", d, d / f"draw_{time.strftime('%m%d_%H%M%S')}.log")
-        if fresh:
-            log(f"{place}: figures, phase A: the rigged bodies, while the drawing model loads")
-            with ThreadPoolExecutor(2) as ex:
-                list(ex.map(lambda j: sh(j["base"] + ["--until", "mh"], j["w"] / "run.log"), fresh))
+        # every figure's body, a figure made again as much as a new one: the library's body of its kind is built
+        # here if it is not there yet. (Left to the drawing phase, a body still to build waited for the engine's
+        # card while the shape generator, kept loaded on it, waited for that figure: neither ever moved, 11-28.)
+        log(f"{place}: figures, phase A: the rigged bodies, while the drawing model loads")
+        with ThreadPoolExecutor(2) as ex:
+            list(ex.map(lambda j: sh(j["base"] + ["--until", "mh"], j["w"] / "run.log"), jobs))
         log(f"{place}: figures, phase B: drawings and shapes of {[j['name'] for j in jobs]}, both models kept loaded")
         shapes = CC.ShapeSession("cast", d, d / f"shape_{time.strftime('%m%d_%H%M%S')}.log")
         env = {"ASSETS_CAST_DRAW": f"{draws.fifo}|{draws.log}", "ASSETS_CAST_SHAPE": f"{shapes.fifo}|{shapes.log}"}
