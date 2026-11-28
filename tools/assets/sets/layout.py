@@ -565,6 +565,8 @@ def light_items(S, lights):
             env[t] = dict(l)
             if t == "sun":
                 env[t]["toward_sun_ue"] = ue_dir(norm(l["toward_sun"]))
+                if l.get("moon"):        # (the sky's own light at night, where the sun entry is only the key)
+                    env[t]["moon"] = dict(l["moon"], toward_ue=ue_dir(norm(l["moon"]["toward"])))
         elif t in ("point", "spot", "rect"):
             d = dict(l)
             d["c"] = ue_pt(l["position"])

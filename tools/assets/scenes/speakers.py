@@ -1795,6 +1795,10 @@ def open_ground(set_spec: dict, library: Path) -> list:
     """The flat ground of a place in the open: its world's flat radius round the point under the panorama's eye
     (the world fixture's position plus the eye's own place in its shell), less half a metre; [] for a room."""
     w = set_spec.get("world") or {}
+    if w.get("solid") and w.get("camera_r_m"):
+        # a solid world (sets/world_parts.py): real from wherever it is seen, so a camera may stand off its floor,
+        # anywhere within the plan's reach that is not inside one of its solids
+        return [0.0, 0.0, float(w["camera_r_m"])]
     fx = next((f for f in set_spec.get("fixtures") or [] if f.get("world")), None)
     if not (w.get("flat_r_m") and fx):
         return []

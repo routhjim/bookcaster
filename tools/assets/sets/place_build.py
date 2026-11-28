@@ -1763,6 +1763,8 @@ def solids_high(solids: list) -> dict | None:
 
 WORLD_NIGHT_SKY = 4.0            # a solid world's sky light at night (its real sky is dark: the place must still read)
 WORLD_DAY_SKY = 1.0
+WORLD_CAMERA_R_M = 22.0          # how far from a solid world's stage a camera may stand, where the plan says nothing
+WORLD_MOON_LUX = 0.4             # the moon that lights a solid world's night sky (not its people: their key does)
 WORLD_MAT = "world_"             # the world's materials in the set, apart from the period kit's of the same name
 
 
@@ -1782,12 +1784,24 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
     own = [l for l in out.get("lights") or [] if l.get("type") not in ("sky", "sun")]
     ev = float(out.get("exposure_ev100") or 5.0)
     least = OPEN_KEY_LEAST.get(tod, 1.0) * full_lux(ev)
+    # At night the key that lights the people is not the sky's sun: each still turns the key to the camera's side
+    # at the exposure's own strength (scenes/scene.py key_light), and as the sky's sun it made every night a
+    # bright blue day (11-28). The sky takes a faint moon of its own instead.
+    night = {"lights_sky": False, "moon": {"toward": list(OPEN_SUN_TOWARD), "lux": WORLD_MOON_LUX,
+                                           "kelvin": NIGHT_KELVIN}} if dark else {}
     out["lights"] = [{"type": "sun", "toward_sun": list(OPEN_SUN_TOWARD), "lux": round(least, 1),
-                      "kelvin": NIGHT_KELVIN if dark else 5800, "volumetric": 0.0},
+                      "kelvin": NIGHT_KELVIN if dark else 5800, "volumetric": 0.0, **night},
                      {"type": "sky", "intensity": WORLD_NIGHT_SKY if dark else WORLD_DAY_SKY, "atmosphere": True}
                      ] + own + w["lights"]
-    out["open_top"], out["all_round"] = True, True
-    out.pop("picture_dir", None)
+    # seen from its -y side toward +y, as a picture stage is (the world is solid from every side, but a place has
+    # a side worth looking at: free of it, most stills of a deck looked out at empty water, 11-28); a plan that
+    # says "all_round" frees it
+    out["open_top"] = True
+    out["all_round"] = bool(plan.get("all_round"))
+    if out["all_round"]:
+        out.pop("picture_dir", None)
+    else:
+        out["picture_dir"] = list(PICTURE_DIR)
     hl = solids_high(w["solids"])
     if hl:
         out["high_land"] = hl
@@ -1797,6 +1811,9 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
     said = re.sub(r"^(outside|inside)\s*:\s*", "", said, flags=re.I)
     out["words"] = f"In the open air{when}" + (f", {said}" if said else "") + (f"; standing there: {held}" if held else "") + "."
     out["world"] = {"solid": True, "sun": {"dir": list(OPEN_SUN_TOWARD)}, "parts": len(plan.get("parts") or []),
+                    # (a camera may stand off the floor of a solid world: on what lies beside it, out over the
+                    # water; kept to the floor, a narrow deck's wide stills were all the widest lens from 2 m)
+                    "camera_r_m": float(plan.get("camera_r_m") or WORLD_CAMERA_R_M),
                     "sun_from": "the world's own sky"}
     out["validation"] = {"figures": [{"position": [0.0, 0.0], "facing": [0, -1]}]}
     return {"world": "solid", "why": "built", "parts": len(plan.get("parts") or []), "solids": len(w["solids"])}

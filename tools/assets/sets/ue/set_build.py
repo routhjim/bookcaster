@@ -162,10 +162,24 @@ def build(set_id, level, scene):
         c = a.get_component_by_class(unreal.DirectionalLightComponent)
         light_common(c, sun.get("kelvin", 5600))
         c.set_editor_property("intensity", float(sun["lux"]))
-        c.set_editor_property("atmosphere_sun_light", True)
+        # "lights_sky": false: this light is the place's key and not its sky's sun (a night in the open: the key
+        # that lights the people must not turn the sky to day); the sky then takes its light from "moon"
+        c.set_editor_property("atmosphere_sun_light", bool(sun.get("lights_sky", True)))
         c.set_editor_property("light_source_angle", float(sun.get("angle_deg", 0.53)))
         c.set_editor_property("volumetric_scattering_intensity", float(sun.get("volumetric", 1.0)))
         a.set_folder_path("Environment")
+        moon = sun.get("moon")
+        if moon:
+            m_ = act.spawn_actor_from_class(unreal.DirectionalLight, unreal.Vector(0, 0, 3200),
+                                            ML.make_rot_from_x(V([-x for x in moon["toward_ue"]])))
+            m_.set_actor_label("Moon")
+            mc = m_.get_component_by_class(unreal.DirectionalLightComponent)
+            light_common(mc, moon.get("kelvin", 9000))
+            mc.set_editor_property("intensity", float(moon.get("lux", 0.3)))
+            mc.set_editor_property("atmosphere_sun_light", True)
+            mc.set_editor_property("cast_shadows", False)
+            mc.set_editor_property("volumetric_scattering_intensity", 0.0)
+            m_.set_folder_path("Environment")
     sky = env.get("sky")
     if sky:
         if sky.get("atmosphere", True):
