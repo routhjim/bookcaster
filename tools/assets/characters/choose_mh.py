@@ -78,25 +78,40 @@ def main():
     ap.add_argument("--look", default="")
     ap.add_argument("--hair-map", default=None, help="measured whiteness per colour word (hair_calibrate.py)")
     ap.add_argument("--compare", type=int, default=7, help="candidate presets for the comparison (face_pick.py)")
+    ap.add_argument("--whole", action="store_true",
+                    help="the figure is shaped whole (its own head and hair): only what the rigged body under it and "
+                         "the drawing need is measured (gender, build, the garment's facts)")
     ap.add_argument("--vl-python", default=str(Path("~/tts-ab/.venv-qwenimage/bin/python").expanduser()),
                     help="a Python with the vision model's packages (tools/vl_judge.py)")
     a = ap.parse_args()
     if not torch.cuda.is_available():
         raise SystemExit("no GPU visible (HIP_VISIBLE_DEVICES): refusing to run on the CPU")
     dev = "cuda"
-    from transformers import AutoImageProcessor, AutoModel, CLIPModel, CLIPProcessor
-    cp = CLIPProcessor.from_pretrained("openai/clip-vit-large-patch14")
-    cm = CLIPModel.from_pretrained("openai/clip-vit-large-patch14").to(dev).eval().half()
-    dp = AutoImageProcessor.from_pretrained("facebook/dinov2-small")
-    dm = AutoModel.from_pretrained("facebook/dinov2-small").to(dev).eval().half()
+    M = {}
+
+    def clip_():                 # (loaded when first asked: a whole figure with its facts on file asks neither)
+        if "cm" not in M:
+            from transformers import CLIPModel, CLIPProcessor
+            M["cp"] = CLIPProcessor.from_pretrained("openai/clip-vit-large-patch14")
+            M["cm"] = CLIPModel.from_pretrained("openai/clip-vit-large-patch14").to(dev).eval().half()
+        return M["cp"], M["cm"]
+
+    def dino_():
+        if "dm" not in M:
+            from transformers import AutoImageProcessor, AutoModel
+            M["dp"] = AutoImageProcessor.from_pretrained("facebook/dinov2-small")
+            M["dm"] = AutoModel.from_pretrained("facebook/dinov2-small").to(dev).eval().half()
+        return M["dp"], M["dm"]
 
     def clip_probs(img, texts):
+        cp, cm = clip_()
         with torch.inference_mode():
             x = cp(text=texts, images=[img], return_tensors="pt", padding=True).to(dev)
             x["pixel_values"] = x["pixel_values"].half()
             return cm(**x).logits_per_image.float().softmax(-1)[0].cpu().numpy()
 
     def dino(imgs):
+        dp, dm = dino_()
         with torch.inference_mode():
             x = dp(images=imgs, return_tensors="pt").to(dev)
             e = dm(pixel_values=x["pixel_values"].half()).last_hidden_state[:, 0].float()
@@ -105,11 +120,20 @@ def main():
     sheet = Image.open(a.sheet).convert("RGB")
     head, fig = heads(sheet)
     sc = {}
-    g = clip_probs(head, ["a drawing of a man's face", "a drawing of a woman's face"])
-    gender = "man" if g[0] >= g[1] else "woman"
-    sc["gender"] = {"man": round(float(g[0]), 3), "woman": round(float(g[1]), 3)}
-    ag = clip_probs(head, [f"a portrait of a {gender} in their {b}s" for b in BANDS])
-    age = float((ag * np.array(BANDS)).sum()) + 5
+    said = re.search(r"\b(man|boy|woman|girl|lady)\b", (a.look or "").lower())
+    m_said = re.search(r"\b(?:about|around|aged?)\s+(\d{2})\b", a.look or "")
+    if a.whole and said:         # (the look line's own word: the picture is not asked what the text states)
+        gender = "man" if said.group(1) in ("man", "boy") else "woman"
+        sc["gender"] = {"said": said.group(1)}
+    else:
+        g = clip_probs(head, ["a drawing of a man's face", "a drawing of a woman's face"])
+        gender = "man" if g[0] >= g[1] else "woman"
+        sc["gender"] = {"man": round(float(g[0]), 3), "woman": round(float(g[1]), 3)}
+    if a.whole and m_said:
+        age = float(m_said.group(1))
+    else:
+        ag = clip_probs(head, [f"a portrait of a {gender} in their {b}s" for b in BANDS])
+        age = float((ag * np.array(BANDS)).sum()) + 5
     sc["age"] = round(age, 1)
     # presets: the bust thumbnails (not the flat face textures: those are square 1024 px PNGs)
     th = {}
@@ -124,7 +148,14 @@ def main():
         th.setdefault(name, []).append(im)
     names = sorted(th)
     pg, pa, crops = {}, {}, {}
+    # each shipped preset's gender and age as CLIP reads its thumbnail: the same answer every time, kept on file
+    facts_p = Path(a.thumbs) / "_preset_facts.json"
+    kept = json.loads(facts_p.read_text()) if facts_p.exists() else {}
+    if kept.get("names") == names:
+        pg, pa = dict(kept["gender"]), {k: float(v) for k, v in kept["age"].items()}
     for n in names:
+        if n in pg and a.whole:
+            continue
         im = th[n][0]
         w, h = im.size
         if w > h:       # a studio portrait still (char_render close framing): the head in the middle
@@ -136,9 +167,17 @@ def main():
         pg[n] = "man" if pr[0] >= pr[1] else "woman"
         pr = clip_probs(crop, [f"a photo of a person in their {b}s" for b in BANDS])
         pa[n] = float((pr * np.array(BANDS)).sum()) + 5
+    if kept.get("names") != names:
+        try:
+            facts_p.write_text(json.dumps({"names": names, "gender": pg, "age": pa}, indent=1))
+        except OSError:
+            pass
     grey = lambda im: ImageOps.grayscale(im).convert("RGB")   # noqa: E731
-    e = dino([grey(head)] + [grey(crops[n]) for n in names])
-    sims = {n: float(e[0] @ e[i + 1]) for i, n in enumerate(names)}
+    if a.whole:      # (a whole figure hides the preset's face: any preset of the gender is its skeleton)
+        sims = {n: 0.0 for n in names}
+    else:
+        e = dino([grey(head)] + [grey(crops[n]) for n in names])
+        sims = {n: float(e[0] @ e[i + 1]) for i, n in enumerate(names)}
     score = {n: sims[n] - 0.004 * abs(pa[n] - age) - (1.0 if pg[n] != gender else 0.0) for n in names}
     base = max(score, key=score.get)
     sc["preset_top5"] = sorted(((round(v, 4), n, round(sims[n], 3), round(pa[n], 1)) for n, v in score.items()),
@@ -172,6 +211,8 @@ def main():
         "colour": "What colour is this person's hair in the drawing? Reply with the number only.\n"
                   + menu([f"{c} hair" for c in COLOURS]),
     }
+    if a.whole:      # (hair and beard are the shaped figure's own: nothing of them is asked or chosen)
+        asks = {}
     asks["build"] = "How is this person built? Reply with the number only.\n" + menu(list(BUILDS))
     # the garment's facts for the fit and the drawing: a garment to the ankles (skirt, dress, gown) takes the dress
     # rules; how loose the sleeves are at the upper arm sets the spread drawing's starting arm angle
@@ -187,15 +228,29 @@ def main():
                        "loose (full, hanging away from the arm)? Answer with one word: close, medium or loose.")
     import subprocess
 
+    VL = {}
+
     def ask_vl(questions):
-        vl = subprocess.run([a.vl_python, "-I", str(Path(__file__).resolve().parents[2] / "vl_judge.py")],
-                            input="".join(json.dumps(x) + "\n" for x in questions), capture_output=True, text=True)
-        out_ = {}
-        for ln in vl.stdout.splitlines():
-            if ln.startswith("{"):
-                out_.update({k: (v or "").strip().lower() for k, v in json.loads(ln)["answers"].items()})
+        """The vision model answers each row as it comes: one process, loaded once, for every batch of questions
+        (each batch used to start it anew: up to three loads of an 8 B model for one sheet)."""
+        if "p" not in VL:
+            VL["p"] = subprocess.Popen([a.vl_python, "-I", str(Path(__file__).resolve().parents[2] / "vl_judge.py")],
+                                       stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, bufsize=1)
+        vl, out_ = VL["p"], {}
+        for x in questions:
+            if not x.get("ask"):
+                continue
+            vl.stdin.write(json.dumps(x) + "\n")
+            vl.stdin.flush()
+            while True:
+                ln = vl.stdout.readline()
+                if not ln:
+                    raise SystemExit("the vision model ended before it answered")
+                if ln.startswith("{"):
+                    out_.update({k: (v or "").strip().lower() for k, v in json.loads(ln)["answers"].items()})
+                    break
         if not out_:
-            raise SystemExit(f"vision model gave no answers: {vl.stderr[-800:]}")
+            raise SystemExit("vision model gave no answers")
         return out_
     # the sheet's text is the fact where it states something: each question is first put to the written description
     # (answer "unstated" when the text does not say); only what the text leaves open is asked of the picture
@@ -259,15 +314,21 @@ def main():
         if key:
             cand = [o for o in cand if any(k_ in o for k_ in key)] or cand
     grooms, clear = {}, []
+    if a.whole:      # (hidden under the shaped figure: the plainest shipped grooms, never looked at)
+        grooms = {"Hair": "WI_Hair_S_BuzzCut", "Eyebrows": f"WI_Eyebrows_{GROOMS['Eyebrows'][0]}"}
+        clear = ["Beard", "Mustache"]
 
     def best(slot, opts):
         texts = [f"{subj} {words(slot, o)}" for o in opts]
         pr = clip_probs(head, texts)
         return opts[int(np.argmax(pr))]
     subj = f"a drawing of a {gender} with"
-    grooms["Hair"] = f"WI_Hair_{best('Hair', cand)}"
-    grooms["Eyebrows"] = f"WI_Eyebrows_{best('Eyebrows', GROOMS['Eyebrows'])}"
-    if gender == "woman" or not yes("beard"):
+    if not a.whole:
+        grooms["Hair"] = f"WI_Hair_{best('Hair', cand)}"
+        grooms["Eyebrows"] = f"WI_Eyebrows_{best('Eyebrows', GROOMS['Eyebrows'])}"
+    if a.whole:
+        pass
+    elif gender == "woman" or not yes("beard"):
         clear.append("Beard")
     else:
         bk = ans.get("beard_kind", "")
@@ -276,7 +337,9 @@ def main():
         # a full beard is a full one (CLIP picked a pencil-thin chin line for "full", 11-12)
         bc = [o for o in bc if not bk.startswith("full") or ("Full" in o or "Messy" in o or o.startswith("L_"))] or bc
         grooms["Beard"] = f"WI_Beard_{best('Beard', bc or GROOMS['Beard'])}"
-    if gender == "woman" or not yes("moustache"):
+    if a.whole:
+        pass
+    elif gender == "woman" or not yes("moustache"):
         clear.append("Mustache")
     else:
         mk = ans.get("moustache_kind", "")
@@ -344,6 +407,12 @@ def main():
                "source": {k: src.get(k) for k in ("long_garment", "sleeves", "neckline", "outer_layer")}}
     out = {"base": base, "gender": gender, "grooms": grooms, "clear_slots": clear, "params": params, "garment": garment,
            "body": {k: round(float(v), 1) for k, v in body.items()}, "scores": sc}
+    if "p" in VL:
+        try:
+            VL["p"].stdin.close()
+            VL["p"].wait(timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            VL["p"].kill()
     Path(a.out).write_text(json.dumps(out, indent=1))
     print(json.dumps({k: out[k] for k in ("base", "gender", "grooms", "clear_slots", "body")}))
 
