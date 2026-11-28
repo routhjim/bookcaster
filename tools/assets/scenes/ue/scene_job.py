@@ -1249,9 +1249,10 @@ def _run(job, keep=False):
                 job[k_] = nj[k_]
             os.makedirs(job["out"], exist_ok=True)
             t0 = time.time()
+            r_t_ = {"kept": 1}
             for v_ in r["subjects"].values():
                 v_.pop("contact_missing", None)
-            r.update(ok=False, id=job["id"], shots=[], times_s={"kept": 1}, notes=[])
+            r.update(ok=False, id=job["id"], shots=[], times_s=r_t_, notes=[])
     except Exception:
         r["error"] = traceback.format_exc()
         unreal.log_error(r["error"])
