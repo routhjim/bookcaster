@@ -302,7 +302,7 @@ def joint_seen(shot, key, q):
 
 LISTENER_AREA = {"two": 0.01, "ots": 0.03}      # a listener's visible share of the frame
 HEADROOM = {"close": 0.0, "medium": 0.03, "wide": 0.03, "full": 0.03}   # frame share above the hair in a talk shot
-MEDIUM_HEAD_MAX = 0.30       # a medium action shot: the head (brow to chin, 0.24 m) at most this share of the height
+MEDIUM_HEAD_MAX = 0.42       # a medium action shot: the head (brow to chin, 0.24 m) at most this share of the height
 HEAD_HAIR_M = 0.04           # hair and its volume above the measured head top
 HEAD_HALF_M = 0.11           # half the head's width, ears and hair
 
@@ -516,7 +516,9 @@ def framing_why(cam, kind, speaker, listener, ots, show, subjects, res, shot=Non
         q = framing.project(cam, j[jn], res) if jn in j else None
         if not q or not (0.05 < q[0] < 0.95 and 0.05 < q[1] < 0.95):
             why.append(f"{k}'s {jn} (the action) is not in the frame")
-        elif shot is not None and not joint_seen(shot, k, q):
+        elif shot is not None and not opts.get("joints_soft") and not joint_seen(shot, k, q):
+            # (a hand that only carries something: wanted in the frame, not worth a new camera when someone
+            # stands before it - 74 failed tries of a run, 11-28; a working or playing hand is the shot)
             why.append(f"{k}'s {jn} (the action) is hidden")
     # the speaker's whole head and its headroom inside any talk camera (the speaker only: people who are not
     # speaking may be partly hidden, in profile, seen from behind or cut by the frame; that is how a room looks)
@@ -975,7 +977,7 @@ def unlook(c):
 # ------------------------------------------------------------------ marks
 MARK_CLEAR_M = 0.55          # a mark this far from anyone else's place
 TRY_SAME, TRY_SINGLE, TRY_MARK = 2, 2, 3      # a failing talk shot's tries, in this order, each one rendered
-MAX_TRIES = 10
+MAX_TRIES = 6
 CAM_KEYS = ("position", "target", "focal_mm", "az", "el", "screen_x", "ots", "listener", "single", "show", "tight")
 
 
@@ -1834,12 +1836,14 @@ FALLBACK_MM = 24             # the last resort wide's lens
 FALLBACK_CLEAR_M = 0.45      # the last resort's line to its first person passes this clear of the others
 
 
-SAME_MISS_ROUNDS = 4         # a shot that misses the same way this many tries running is not tried again
+SAME_MISS_ROUNDS = 3         # a shot that misses the same way this many tries running is not tried again
 
 
 def same_miss(history: list, n: int = SAME_MISS_ROUNDS) -> bool:
     """Whether a shot's last n tries all missed for the same reasons."""
-    last = [tuple(sorted(h.get("why") or [])) for h in (history or [])[-n:]]
+    # (the reasons without their numbers: "the head is 0.40 of the frame" and "0.41" are the same miss; with them
+    # a shot of one person on a crowded deck missed the same way fifteen tries running, 11-28)
+    last = [tuple(sorted(re.sub(r"\d+(?:\.\d+)?%?", "N", w) for w in h.get("why") or [])) for h in (history or [])[-n:]]
     return len(last) == n and bool(last[0]) and len(set(last)) == 1
 
 
