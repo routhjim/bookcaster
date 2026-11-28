@@ -2195,8 +2195,27 @@ def candidates(c, shot, spk_key, subjects, res, room, line, est_side, tried):
 
 
 # ------------------------------------------------------------------ driver
+KEEP_SCENE = os.environ.get("SPEAKERS_KEEP_SCENE", "1") != "0"
+_KEPT = []                   # the spec of the scene the editor keeps posed (let go when this run ends)
+
+
+def release_scene():
+    """The editor's kept scene let go (its people and lights taken out, the level's sun and exposure put back)."""
+    if _KEPT:
+        subprocess.run([sys.executable, str(HERE / "scene.py"), str(_KEPT.pop()), "--release"],
+                       capture_output=True, text=True)
+
+
 def run_scene(spec_path, cams=None):
-    cmd = [sys.executable, str(HERE / "scene.py"), str(spec_path)] + (["--cameras", ",".join(cams)] if cams else [])
+    # the scene is kept posed in the editor between this run's rounds (ue/scene_job.py run): a round that only
+    # tries other cameras renders them and nothing else. A round that moves or re-poses someone is run whole.
+    cmd = [sys.executable, str(HERE / "scene.py"), str(spec_path)] + (["--cameras", ",".join(cams)] if cams else []) \
+        + (["--keep"] if KEEP_SCENE else [])
+    if KEEP_SCENE and not _KEPT:
+        import atexit
+        atexit.register(release_scene)
+    if KEEP_SCENE:
+        _KEPT[:] = [spec_path]
     for attempt in range(3):
         # the editor dies when the machine runs short of memory (another job loading its model): the scene is run
         # again, twice at most, after a wait. Unretried, one death dropped a whole group of sixteen shots (11-14)

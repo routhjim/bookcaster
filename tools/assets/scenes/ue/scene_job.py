@@ -370,7 +370,79 @@ def find_post():
     return None
 
 
+PARK = "parked"                  # what a kept scene's generator yields when its stills are made
+KEPT = sys.__dict__.setdefault("_scene_job_kept", {})   # (the editor's own: this file is run afresh for every job)
+POSE_FREE = ("cameras", "result", "out", "id", "keep", "release")   # what a job may change and still be the scene as posed
+
+
+def _dump(r, path):
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(r, f, indent=1, default=str)
+    os.replace(tmp, path)
+
+
+def pose_key(job):
+    import hashlib
+    return hashlib.sha1(json.dumps({k: v for k, v in job.items() if k not in POSE_FREE}, sort_keys=True,
+                                   default=str).encode()).hexdigest()
+
+
+def _let_go():
+    g = KEPT.pop("gen", None)
+    KEPT.clear()
+    if g is not None:
+        try:
+            g.close()                # (its own cleanup runs: the people, the cameras, the sun and exposure put back)
+        except Exception:
+            unreal.log_warning("scene_job: the kept scene's cleanup: " + traceback.format_exc()[-300:])
+
+
 def run(job):
+    """One scene job. With "keep" the posed scene is kept after the stills, and a next job with the same scene and
+    poses only renders its cameras; any other job lets the kept scene go first ({"release": true}: nothing else)."""
+    key = pose_key(job)
+    if job.get("release") or not job.get("keep") or KEPT.get("key") != key:
+        _let_go()
+    if job.get("release"):
+        out = {"ok": True, "id": job.get("id"), "released": True, "shots": []}
+        if job.get("result"):
+            _dump(out, job["result"])
+        return out
+    resumed = "gen" in KEPT
+    if resumed:
+        KEPT["next"] = job
+    for attempt in (0, 1):
+        g = KEPT.get("gen") or _run(job, bool(job.get("keep")))
+        if job.get("keep"):
+            KEPT.update(gen=g, key=key)
+        parked = False
+        try:
+            try:
+                while True:
+                    v = next(g)
+                    if v == PARK:
+                        parked = True
+                        break
+                    yield v
+            except StopIteration as e:
+                KEPT.clear()
+                return e.value
+            except RuntimeError:
+                KEPT.clear()
+                if resumed and attempt == 0:     # a kept scene that is no longer there (another job took the
+                    resumed = False              # level): the job is run whole
+                    unreal.log_warning("scene_job: the kept scene could not go on; the scene is run whole")
+                    continue
+                raise
+        finally:
+            if not parked and KEPT.get("gen") is g:      # (cancelled mid-way: nothing half-made is kept)
+                _let_go()
+        with open(job["result"]) as f:
+            return json.load(f)
+
+
+def _run(job, keep=False):
     t0 = time.time()
     r = {"ok": False, "id": job["id"], "shots": [], "subjects": {}, "times_s": {}, "notes": []}
     res = job.get("res", [1152, 640])
@@ -804,357 +876,382 @@ def run(job):
             m_ = creature_measure(figs[key], f) if f.get("creature") else FG.measure(figs[key], f)
             r["subjects"][key] = {"measured": m_, "figure": f.get("id") or f["mesh"]}
         r["times_s"]["pose"] = round(time.time() - t, 2)
-        # cameras
-        cams = []
-        for c in job["cameras"]:
-            subj = r["subjects"][c["subject"]]["measured"] if c.get("subject") else None
-            if c["kind"] in ("close", "medium", "full") and not c.get("position"):
-                # inside a cabin an action is at the controls: it is seen from behind the shoulder (the cabin's
-                # "full" view), the quiet shots from in front of the face. In a cabin whose walls a camera sees
-                # through, an action the director framed close is a close on the face (a man in tears was shown
-                # as the back of a head, 11-15)
-                k_ = "full" if (subj or {}).get("inside") and c.get("shot_kind") == "action" and not \
-                    ((subj or {}).get("open_walls") and c["kind"] == "close") else c["kind"]
-                cs = framing.shot(subj, k_, c.get("focal_mm", 50), res, c.get("az", 0.0), c.get("el", 0.0),
-                                  c.get("screen_x", 0.5))
-            else:
-                tgt = c["target"]
-                if tgt == "subject":
-                    tgt = [subj["pelvis_xy"][0], subj["pelvis_xy"][1],
-                           (subj["feet_z"] + subj["head_top_z"]) / 2 + c.get("target_dz", 0.0)]
-                cs = {"position": c["position"], "target": tgt, "focal_mm": c.get("focal_mm", 24)}
-            chk = framing.check(cs, subj, c["kind"], res) if subj else None
-            everyone = {k: framing.check(cs, v["measured"], "wide" if c["kind"] in ("wide", "full") else c["kind"], res)
-                        for k, v in r["subjects"].items() if k != c.get("subject")}
-            eyes = [subj["eye_xy"][0], subj["eye_xy"][1], subj["eye_z"]] if subj else cs["target"]
-            focus = math.dist(cs["position"], eyes)
-            # (a view outside is part of the picture: stopped down, it stays readable behind the face)
-            ap = c.get("aperture", 11.0 if c.get("view") else {"close": 2.8, "medium": 4.0}.get(c["kind"], 8.0))
-            cam = cine(c["name"], cs["position"], cs["target"], cs["focal_mm"], ap, focus, res)
-            temp.append(cam)
-            cams.append((c, cs, chk, cam, everyone))
-        # a place in the open (scene.py "key_light"): its sun turned for each still to come from the camera's side
-        # (framing.key_toward), at the job's strength; put back as it was at the end
-        kl, sun_a = job.get("key_light"), None
-        if kl:
-            sun_a = next((a for a in act.get_all_level_actors() if isinstance(a, unreal.DirectionalLight)
-                          and a.get_actor_label() == "Sun"), None)
-            if sun_a is not None:
-                sc_ = sun_a.get_component_by_class(unreal.DirectionalLightComponent)
-                sun_old = (sun_a, sun_a.get_actor_rotation(), sc_.get_editor_property("intensity"))
-                sc_.set_editor_property("intensity", float(kl["lux"]))
-            else:
-                r["notes"].append("key_light: the level has no Sun")
-        # stills
-        fill_a = None                    # the light from the camera (one, moved for each still)
-        glow_lights = {}                 # (person, library prop) -> the light of a worked thing that glows
-        worn_actors = {}                 # (person, library prop) -> its actor: what people wear on the head or carry
-        on_top_, resolves_ = {}, {}      # this still's worked things' tops by person; re-solves so far by person
+        while True:
+            n_kept_ = len(temp)          # (what this pass spawns - its cameras, its lights, what is worn - goes with it)
+            # cameras
+            cams = []
+            for c in job["cameras"]:
+                subj = r["subjects"][c["subject"]]["measured"] if c.get("subject") else None
+                if c["kind"] in ("close", "medium", "full") and not c.get("position"):
+                    # inside a cabin an action is at the controls: it is seen from behind the shoulder (the cabin's
+                    # "full" view), the quiet shots from in front of the face. In a cabin whose walls a camera sees
+                    # through, an action the director framed close is a close on the face (a man in tears was shown
+                    # as the back of a head, 11-15)
+                    k_ = "full" if (subj or {}).get("inside") and c.get("shot_kind") == "action" and not \
+                        ((subj or {}).get("open_walls") and c["kind"] == "close") else c["kind"]
+                    cs = framing.shot(subj, k_, c.get("focal_mm", 50), res, c.get("az", 0.0), c.get("el", 0.0),
+                                      c.get("screen_x", 0.5))
+                else:
+                    tgt = c["target"]
+                    if tgt == "subject":
+                        tgt = [subj["pelvis_xy"][0], subj["pelvis_xy"][1],
+                               (subj["feet_z"] + subj["head_top_z"]) / 2 + c.get("target_dz", 0.0)]
+                    cs = {"position": c["position"], "target": tgt, "focal_mm": c.get("focal_mm", 24)}
+                chk = framing.check(cs, subj, c["kind"], res) if subj else None
+                everyone = {k: framing.check(cs, v["measured"], "wide" if c["kind"] in ("wide", "full") else c["kind"], res)
+                            for k, v in r["subjects"].items() if k != c.get("subject")}
+                eyes = [subj["eye_xy"][0], subj["eye_xy"][1], subj["eye_z"]] if subj else cs["target"]
+                focus = math.dist(cs["position"], eyes)
+                # (a view outside is part of the picture: stopped down, it stays readable behind the face)
+                ap = c.get("aperture", 11.0 if c.get("view") else {"close": 2.8, "medium": 4.0}.get(c["kind"], 8.0))
+                cam = cine(c["name"], cs["position"], cs["target"], cs["focal_mm"], ap, focus, res)
+                temp.append(cam)
+                cams.append((c, cs, chk, cam, everyone))
+            # a place in the open (scene.py "key_light"): its sun turned for each still to come from the camera's side
+            # (framing.key_toward), at the job's strength; put back as it was at the end
+            kl, sun_a = job.get("key_light"), None
+            if kl:
+                sun_a = next((a for a in act.get_all_level_actors() if isinstance(a, unreal.DirectionalLight)
+                              and a.get_actor_label() == "Sun"), None)
+                if sun_a is not None:
+                    sc_ = sun_a.get_component_by_class(unreal.DirectionalLightComponent)
+                    if sun_old is None:      # (as the level had it: a kept scene comes through here again)
+                        sun_old = (sun_a, sun_a.get_actor_rotation(), sc_.get_editor_property("intensity"))
+                    sc_.set_editor_property("intensity", float(kl["lux"]))
+                else:
+                    r["notes"].append("key_light: the level has no Sun")
+            # stills
+            fill_a = None                    # the light from the camera (one, moved for each still)
+            glow_lights = {}                 # (person, library prop) -> the light of a worked thing that glows
+            worn_actors = {}                 # (person, library prop) -> its actor: what people wear on the head or carry
+            on_top_, resolves_ = {}, {}      # this still's worked things' tops by person; re-solves so far by person
 
-        def hold_in_hand(key, t_, a_):
-            """A thing in a hand (pose.py reports every one it gripped: info["held"], by asset; the older info["tool"]
-            for a work tool): held in the palm of its hand, the handle along the direction the pose gives, its face
-            where the pose turned it, its grip point in the palm. The palm is the pose's own palm point carried by the
-            measured wrist joint. (11-18: anything but a work tool hung below the wrist; with a grip reported that
-            fallback is not reached.) -> (placement, the pose's report) when gripped, () when hung under the wrist,
-            None when the hand is not measured."""
-            cm_ = job["carried"][t_["asset"]]
-            sz_ = cm_["size_m"]
-            m_ = r["subjects"][key]["measured"]
-            pb_ = r["subjects"][key].get("pose_build") or {}
-            tl_ = (pb_.get("held") or {}).get(t_["asset"])
-            if not tl_ and not pb_.get("held"):
-                tl_ = pb_.get("tool")
-            j_ = (m_.get("joints") or {}).get(f"hand_{(tl_ or {}).get('hand') or t_.get('hand') or 'r'}")
-            if not j_:
-                return None
-            a_.set_actor_scale3d(unreal.Vector(1.0, 1.0, 1.0))
-            if not (tl_ and tl_.get("palm_ue")):
-                f_ = m_["facing"]
-                a_.set_actor_location(to_ue([j_[0], j_[1], j_[2] - sz_[2] - 0.02]), False, False)
-                a_.set_actor_rotation(unreal.Rotator(0, 0, -(math.degrees(math.atan2(f_[1], f_[0])) + 90.0)), False)
-                return ()
-            w_ = to_ue(j_)
-            palm_ = [w_.x + tl_["palm_ue"][0] - tl_["hand_ue"][0], w_.y + tl_["palm_ue"][1] - tl_["hand_ue"][1],
-                     w_.z + tl_["palm_ue"][2] - tl_["hand_ue"][2]]
-            grip_ = PO.prop_in_hand(sz_, palm_, tl_["dir_ue"], tl_["face_ue"], grip=tl_.get("grip") or cm_.get("grip"))
-            a_.set_actor_rotation(unreal.MathLibrary.make_rot_from_xz(V(grip_["x"]), V(grip_["z"])), False)
-            a_.set_actor_location(V(grip_["origin_cm"]), False, False)
-            r["subjects"][key].setdefault("held", {})[t_["asset"]] = {
-                "grip": grip_["grip"], "origin_ue": [round(v, 2) for v in grip_["origin_cm"]],
-                "palm_ue": [round(v, 2) for v in palm_], "hand": tl_.get("hand"), "how": tl_.get("how"),
-                "name": t_.get("name") or tl_.get("name")}
-            return grip_, tl_
+            def hold_in_hand(key, t_, a_):
+                """A thing in a hand (pose.py reports every one it gripped: info["held"], by asset; the older info["tool"]
+                for a work tool): held in the palm of its hand, the handle along the direction the pose gives, its face
+                where the pose turned it, its grip point in the palm. The palm is the pose's own palm point carried by the
+                measured wrist joint. (11-18: anything but a work tool hung below the wrist; with a grip reported that
+                fallback is not reached.) -> (placement, the pose's report) when gripped, () when hung under the wrist,
+                None when the hand is not measured."""
+                cm_ = job["carried"][t_["asset"]]
+                sz_ = cm_["size_m"]
+                m_ = r["subjects"][key]["measured"]
+                pb_ = r["subjects"][key].get("pose_build") or {}
+                tl_ = (pb_.get("held") or {}).get(t_["asset"])
+                if not tl_ and not pb_.get("held"):
+                    tl_ = pb_.get("tool")
+                j_ = (m_.get("joints") or {}).get(f"hand_{(tl_ or {}).get('hand') or t_.get('hand') or 'r'}")
+                if not j_:
+                    return None
+                a_.set_actor_scale3d(unreal.Vector(1.0, 1.0, 1.0))
+                if not (tl_ and tl_.get("palm_ue")):
+                    f_ = m_["facing"]
+                    a_.set_actor_location(to_ue([j_[0], j_[1], j_[2] - sz_[2] - 0.02]), False, False)
+                    a_.set_actor_rotation(unreal.Rotator(0, 0, -(math.degrees(math.atan2(f_[1], f_[0])) + 90.0)), False)
+                    return ()
+                w_ = to_ue(j_)
+                palm_ = [w_.x + tl_["palm_ue"][0] - tl_["hand_ue"][0], w_.y + tl_["palm_ue"][1] - tl_["hand_ue"][1],
+                         w_.z + tl_["palm_ue"][2] - tl_["hand_ue"][2]]
+                grip_ = PO.prop_in_hand(sz_, palm_, tl_["dir_ue"], tl_["face_ue"], grip=tl_.get("grip") or cm_.get("grip"))
+                a_.set_actor_rotation(unreal.MathLibrary.make_rot_from_xz(V(grip_["x"]), V(grip_["z"])), False)
+                a_.set_actor_location(V(grip_["origin_cm"]), False, False)
+                r["subjects"][key].setdefault("held", {})[t_["asset"]] = {
+                    "grip": grip_["grip"], "origin_ue": [round(v, 2) for v in grip_["origin_cm"]],
+                    "palm_ue": [round(v, 2) for v in palm_], "hand": tl_.get("hand"), "how": tl_.get("how"),
+                    "name": t_.get("name") or tl_.get("name")}
+                return grip_, tl_
 
-        def held_measure(key, t_, grip_, tl_):
-            """The staged check of a held thing (pose.held_contact, the old blockout check's numbers): the palm
-            measured on the posed body's own hand joints against the placed handle's line, and for a blow the working
-            point against the worked thing's placed top, the face against straight down (a raised thing: how high
-            over that top). Over the limits its words reach the staging's facts (speakers.staged_facts)."""
-            hs_ = tl_.get("hand") or "r"
-            hm_ = r["subjects"][key]["held"][t_["asset"]]
-            palm_m_ = measured_palm(comps(key)[1], hs_, PO)
-            if palm_m_:
-                hm_["palm_measured_ue"] = [round(v, 2) for v in palm_m_]
-            else:
-                palm_m_ = hm_["palm_ue"]
-            tgt_ = (on_top_.get(key) or tl_["target_ue"]) if tl_.get("target_ue") else None
-            hm_["contact"] = PO.held_contact(grip_, palm_m_, tgt_, [0.0, 0.0, 1.0] if tgt_ else None, hm_.get("name"),
-                                             raised=bool(tl_.get("raised")))
-            return hm_["contact"]
-        t_r = time.time()
-        for c, cs, chk, cam, everyone in cams:
-            ts = time.time()
-            # a camera beyond a wall (a small room's wild wall): that wall is hidden for this still and its guides
-            wild = []
-            if job.get("room"):
-                W_, D_ = job["room"][0], job["room"][1]
-                px, py = cs["position"][0], cs["position"][1]
-                sides = [s_ for s_, out_ in (("east", px > W_ / 2), ("west", px < -W_ / 2), ("north", py > D_ / 2),
-                                             ("south", py < -D_ / 2)) if out_]
-                for a_ in act.get_all_level_actors() if sides else []:
-                    fp = str(a_.get_folder_path())
-                    if any(fp == f"Walls/{s_}" or fp.startswith(f"Walls/{s_}/") for s_ in sides) and not a_.is_hidden_ed():
+            def held_measure(key, t_, grip_, tl_):
+                """The staged check of a held thing (pose.held_contact, the old blockout check's numbers): the palm
+                measured on the posed body's own hand joints against the placed handle's line, and for a blow the working
+                point against the worked thing's placed top, the face against straight down (a raised thing: how high
+                over that top). Over the limits its words reach the staging's facts (speakers.staged_facts)."""
+                hs_ = tl_.get("hand") or "r"
+                hm_ = r["subjects"][key]["held"][t_["asset"]]
+                palm_m_ = measured_palm(comps(key)[1], hs_, PO)
+                if palm_m_:
+                    hm_["palm_measured_ue"] = [round(v, 2) for v in palm_m_]
+                else:
+                    palm_m_ = hm_["palm_ue"]
+                tgt_ = (on_top_.get(key) or tl_["target_ue"]) if tl_.get("target_ue") else None
+                hm_["contact"] = PO.held_contact(grip_, palm_m_, tgt_, [0.0, 0.0, 1.0] if tgt_ else None, hm_.get("name"),
+                                                 raised=bool(tl_.get("raised")))
+                return hm_["contact"]
+            t_r = time.time()
+            for c, cs, chk, cam, everyone in cams:
+                ts = time.time()
+                # a camera beyond a wall (a small room's wild wall): that wall is hidden for this still and its guides
+                wild = []
+                if job.get("room"):
+                    W_, D_ = job["room"][0], job["room"][1]
+                    px, py = cs["position"][0], cs["position"][1]
+                    sides = [s_ for s_, out_ in (("east", px > W_ / 2), ("west", px < -W_ / 2), ("north", py > D_ / 2),
+                                                 ("south", py < -D_ / 2)) if out_]
+                    for a_ in act.get_all_level_actors() if sides else []:
+                        fp = str(a_.get_folder_path())
+                        if any(fp == f"Walls/{s_}" or fp.startswith(f"Walls/{s_}/") for s_ in sides) and not a_.is_hidden_ed():
+                            a_.set_is_temporarily_hidden_in_editor(True)
+                            a_.set_actor_hidden_in_game(True)
+                            wild.append(a_)
+                # a cabin's view outside: this shot's backdrop shown, the other views' hidden for this still
+                vw_ = c.get("view") or {}
+                moved = []
+                for a_ in act.get_all_level_actors() if vw_.get("all") else []:
+                    lb = a_.get_actor_label()
+                    if lb in vw_["all"] and lb != vw_.get("name") and not a_.is_hidden_ed():
                         a_.set_is_temporarily_hidden_in_editor(True)
                         a_.set_actor_hidden_in_game(True)
                         wild.append(a_)
-            # a cabin's view outside: this shot's backdrop shown, the other views' hidden for this still
-            vw_ = c.get("view") or {}
-            moved = []
-            for a_ in act.get_all_level_actors() if vw_.get("all") else []:
-                lb = a_.get_actor_label()
-                if lb in vw_["all"] and lb != vw_.get("name") and not a_.is_hidden_ed():
-                    a_.set_is_temporarily_hidden_in_editor(True)
-                    a_.set_actor_hidden_in_game(True)
-                    wild.append(a_)
-                elif lb == vw_.get("name") and vw_.get("ahead"):
-                    # the shot's view stands where this camera looks, beyond whoever it frames, as a painted
-                    # backdrop is hung behind the actors for each set-up: whichever pane is behind them shows it
-                    # (standing only ahead of the nose, every camera looking back or across saw the far dark)
-                    d_ = [cs["target"][0] - cs["position"][0], cs["target"][1] - cs["position"][1]]
-                    n_ = math.hypot(*d_)
-                    if n_ > 1e-6:
-                        d_ = [d_[0] / n_, d_[1] / n_]
-                        l0, r0 = a_.get_actor_location(), a_.get_actor_rotation()
-                        moved.append((a_, l0, r0))
-                        # ... as far off as lets the lens take in most of the picture's width (near, a long lens
-                        # saw a quarter of it, blown up to a smear the redraw painted as a wall)
-                        hf_ = framing.hfov(cs["focal_mm"])
-                        far_ = max(float(vw_.get("beyond_m") or 14.0),
-                                   float(vw_.get("width_m") or 48.0) / 2 / math.tan(min(1.4, hf_ * 0.65)))
-                        at_ = [cs["target"][0] + d_[0] * far_, cs["target"][1] + d_[1] * far_]
-                        turn = math.degrees(math.atan2(d_[1], d_[0]) - math.atan2(vw_["ahead"][1], vw_["ahead"][0]))
-                        a_.set_actor_location(unreal.Vector(at_[0] * 100.0, -at_[1] * 100.0, l0.z), False, False)
-                        a_.set_actor_rotation(unreal.Rotator(r0.roll, r0.pitch, r0.yaw - turn), False)
-            # what the people of this shot wear on the head or carry in a hand (from_plan's "carried"): each made
-            # object set on the head, sized to it, or gripped in its hand; those of other shots hidden
-            shown, glow_on = set(), set()
+                    elif lb == vw_.get("name") and vw_.get("ahead"):
+                        # the shot's view stands where this camera looks, beyond whoever it frames, as a painted
+                        # backdrop is hung behind the actors for each set-up: whichever pane is behind them shows it
+                        # (standing only ahead of the nose, every camera looking back or across saw the far dark)
+                        d_ = [cs["target"][0] - cs["position"][0], cs["target"][1] - cs["position"][1]]
+                        n_ = math.hypot(*d_)
+                        if n_ > 1e-6:
+                            d_ = [d_[0] / n_, d_[1] / n_]
+                            l0, r0 = a_.get_actor_location(), a_.get_actor_rotation()
+                            moved.append((a_, l0, r0))
+                            # ... as far off as lets the lens take in most of the picture's width (near, a long lens
+                            # saw a quarter of it, blown up to a smear the redraw painted as a wall)
+                            hf_ = framing.hfov(cs["focal_mm"])
+                            far_ = max(float(vw_.get("beyond_m") or 14.0),
+                                       float(vw_.get("width_m") or 48.0) / 2 / math.tan(min(1.4, hf_ * 0.65)))
+                            at_ = [cs["target"][0] + d_[0] * far_, cs["target"][1] + d_[1] * far_]
+                            turn = math.degrees(math.atan2(d_[1], d_[0]) - math.atan2(vw_["ahead"][1], vw_["ahead"][0]))
+                            a_.set_actor_location(unreal.Vector(at_[0] * 100.0, -at_[1] * 100.0, l0.z), False, False)
+                            a_.set_actor_rotation(unreal.Rotator(r0.roll, r0.pitch, r0.yaw - turn), False)
+                # what the people of this shot wear on the head or carry in a hand (from_plan's "carried"): each made
+                # object set on the head, sized to it, or gripped in its hand; those of other shots hidden
+                shown, glow_on = set(), set()
 
-            def glow_at(tag, at):
-                """The light of a thing that glows of itself in this shot (the plan's "glow"), at `at` (UE cm)."""
-                try:
-                    if tag not in glow_lights:
-                        SBg_ = _load("scene_set_build", os.path.join(job["set_tools"], "set_build.py"))
-                        glow_lights[tag] = SBg_.spawn_light({
-                            "type": "point", "c": [0, 0, 0], "lumens": GLOW_LIGHT["lumens"],
-                            "radius_m": GLOW_LIGHT["radius_m"], "color": GLOW_COLOR, "shadows": False,
-                            "f": "Scene/lights"})
-                        temp.append(glow_lights[tag])
-                    glow_lights[tag].set_actor_location(at, False, False)
-                    glow_on.add(tag)
-                except Exception as e_g:
-                    r["notes"].append(f"glow light: {e_g}")
-            on_top_, in_hand_ = {}, []
-            # (a worked thing lies first, so a blow's check finds its top)
-            for key, things_ in (c.get("carried") or {}).items():
-                things_ = sorted(things_, key=lambda t_: t_["at"] != "on")
-                m_ = (r["subjects"].get(key) or {}).get("measured")
-                if not m_ or m_.get("lying"):
-                    continue
-                for t_ in things_:
-                    cm_ = (job.get("carried") or {}).get(t_["asset"])
-                    tag = (key, t_["asset"])
-                    if cm_ and tag not in worn_actors:
-                        mesh_ = EAL.load_asset(cm_["mesh"])
-                        if mesh_ is not None:
-                            worn_actors[tag] = act.spawn_actor_from_object(mesh_, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
-                            worn_actors[tag].set_actor_label(f"carried_{key}_{len(worn_actors)}")
-                            temp.append(worn_actors[tag])
-                    if tag not in worn_actors:
+                def glow_at(tag, at):
+                    """The light of a thing that glows of itself in this shot (the plan's "glow"), at `at` (UE cm)."""
+                    try:
+                        if tag not in glow_lights:
+                            SBg_ = _load("scene_set_build", os.path.join(job["set_tools"], "set_build.py"))
+                            glow_lights[tag] = SBg_.spawn_light({
+                                "type": "point", "c": [0, 0, 0], "lumens": GLOW_LIGHT["lumens"],
+                                "radius_m": GLOW_LIGHT["radius_m"], "color": GLOW_COLOR, "shadows": False,
+                                "f": "Scene/lights"})
+                            temp.append(glow_lights[tag])
+                        glow_lights[tag].set_actor_location(at, False, False)
+                        glow_on.add(tag)
+                    except Exception as e_g:
+                        r["notes"].append(f"glow light: {e_g}")
+                on_top_, in_hand_ = {}, []
+                # (a worked thing lies first, so a blow's check finds its top)
+                for key, things_ in (c.get("carried") or {}).items():
+                    things_ = sorted(things_, key=lambda t_: t_["at"] != "on")
+                    m_ = (r["subjects"].get(key) or {}).get("measured")
+                    if not m_ or m_.get("lying"):
                         continue
-                    sz_ = cm_["size_m"]
-                    if t_["at"] == "on":         # the thing being worked on, lying on the top of what they work at
-                        f_, k_ = m_["facing"], 1.0
-                        xy_, z_ = t_["xyz"][:2], t_["xyz"][2]
-                    elif t_["at"] == "head":
-                        f_ = m_.get("head_fwd_xy") or m_["facing"]
-                        n_ = math.hypot(f_[0], f_[1]) or 1.0
-                        f_ = [f_[0] / n_, f_[1] / n_]
-                        hh_ = m_["head_top_z"] - m_["chin_z"]
-                        k_ = HEAD_THING * hh_ / max(sz_[2], 1e-3)
-                        # (the eyes stand at the face's front: the head's middle is half a head's depth behind them)
-                        xy_ = [m_["eye_xy"][0] - f_[0] * 0.42 * hh_, m_["eye_xy"][1] - f_[1] * 0.42 * hh_]
-                        z_ = m_["head_top_z"] + HEAD_OVER * hh_ - sz_[2] * k_
-                    else:                        # a thing in a hand: gripped as the pose holds it
-                        got_ = hold_in_hand(key, t_, worn_actors[tag])
-                        if got_ is None:
+                    for t_ in things_:
+                        cm_ = (job.get("carried") or {}).get(t_["asset"])
+                        tag = (key, t_["asset"])
+                        if cm_ and tag not in worn_actors:
+                            mesh_ = EAL.load_asset(cm_["mesh"])
+                            if mesh_ is not None:
+                                worn_actors[tag] = act.spawn_actor_from_object(mesh_, unreal.Vector(0, 0, 0), unreal.Rotator(0, 0, 0))
+                                worn_actors[tag].set_actor_label(f"carried_{key}_{len(worn_actors)}")
+                                temp.append(worn_actors[tag])
+                        if tag not in worn_actors:
                             continue
-                        if got_:
-                            in_hand_.append((key, t_) + got_)
+                        sz_ = cm_["size_m"]
+                        if t_["at"] == "on":         # the thing being worked on, lying on the top of what they work at
+                            f_, k_ = m_["facing"], 1.0
+                            xy_, z_ = t_["xyz"][:2], t_["xyz"][2]
+                        elif t_["at"] == "head":
+                            f_ = m_.get("head_fwd_xy") or m_["facing"]
+                            n_ = math.hypot(f_[0], f_[1]) or 1.0
+                            f_ = [f_[0] / n_, f_[1] / n_]
+                            hh_ = m_["head_top_z"] - m_["chin_z"]
+                            k_ = HEAD_THING * hh_ / max(sz_[2], 1e-3)
+                            # (the eyes stand at the face's front: the head's middle is half a head's depth behind them)
+                            xy_ = [m_["eye_xy"][0] - f_[0] * 0.42 * hh_, m_["eye_xy"][1] - f_[1] * 0.42 * hh_]
+                            z_ = m_["head_top_z"] + HEAD_OVER * hh_ - sz_[2] * k_
+                        else:                        # a thing in a hand: gripped as the pose holds it
+                            got_ = hold_in_hand(key, t_, worn_actors[tag])
+                            if got_ is None:
+                                continue
+                            if got_:
+                                in_hand_.append((key, t_) + got_)
+                            shown.add(tag)
+                            if t_.get("glow"):       # (a held thing hot from a fire: its light at its own middle)
+                                glow_at(tag, worn_actors[tag].get_actor_bounds(False)[0])
+                            continue
+                        a_ = worn_actors[tag]
+                        a_.set_actor_scale3d(unreal.Vector(k_, k_, k_))
+                        a_.set_actor_location(to_ue([xy_[0], xy_[1], z_]), False, False)
+                        yaw_ = -(math.degrees(math.atan2(f_[1], f_[0])) + 90.0)
+                        if t_["at"] == "on":
+                            # a thing on a work top lies on its broadest face, not on end (a bar's model came out
+                            # upright: a slab standing on the anvil taller than the anvil), its middle over the top's
+                            # (the model's own measured box says which way is thin: the job's size is only its longest side)
+                            a_.set_actor_rotation(unreal.Rotator(0, 0, 0), False)
+                            _, e0_ = a_.get_actor_bounds(False)
+                            thin_ = min(range(3), key=lambda i_: (e0_.x, e0_.y, e0_.z)[i_])
+                            a_.set_actor_rotation(unreal.Rotator(90.0 if thin_ == 1 else 0.0, 90.0 if thin_ == 0 else 0.0, yaw_), False)
+                            o_, e_ = a_.get_actor_bounds(False)
+                            want_ = to_ue([xy_[0], xy_[1], z_])
+                            l_ = a_.get_actor_location()
+                            a_.set_actor_location(unreal.Vector(l_.x + want_.x - o_.x, l_.y + want_.y - o_.y,
+                                                                l_.z + want_.z - (o_.z - e_.z)), False, False)
+                            o_, e_ = a_.get_actor_bounds(False)
+                            on_top_[key] = [o_.x, o_.y, o_.z + e_.z]       # the worked thing's top: the blow's point
+                            # a worked thing that glows of itself in this shot (the plan's "glow": metal hot from the
+                            # fire) lights what is round it: unlit, it was a dark lump and the key drew cold iron (11-18)
+                            if t_.get("glow"):
+                                glow_at(tag, unreal.Vector(o_.x, o_.y, o_.z + e_.z + GLOW_LIGHT["over_m"] * 100.0))
+                        else:
+                            a_.set_actor_rotation(unreal.Rotator(0, 0, yaw_), False)
                         shown.add(tag)
-                        if t_.get("glow"):       # (a held thing hot from a fire: its light at its own middle)
-                            glow_at(tag, worn_actors[tag].get_actor_bounds(False)[0])
-                        continue
-                    a_ = worn_actors[tag]
-                    a_.set_actor_scale3d(unreal.Vector(k_, k_, k_))
-                    a_.set_actor_location(to_ue([xy_[0], xy_[1], z_]), False, False)
-                    yaw_ = -(math.degrees(math.atan2(f_[1], f_[0])) + 90.0)
-                    if t_["at"] == "on":
-                        # a thing on a work top lies on its broadest face, not on end (a bar's model came out
-                        # upright: a slab standing on the anvil taller than the anvil), its middle over the top's
-                        # (the model's own measured box says which way is thin: the job's size is only its longest side)
-                        a_.set_actor_rotation(unreal.Rotator(0, 0, 0), False)
-                        _, e0_ = a_.get_actor_bounds(False)
-                        thin_ = min(range(3), key=lambda i_: (e0_.x, e0_.y, e0_.z)[i_])
-                        a_.set_actor_rotation(unreal.Rotator(90.0 if thin_ == 1 else 0.0, 90.0 if thin_ == 0 else 0.0, yaw_), False)
-                        o_, e_ = a_.get_actor_bounds(False)
-                        want_ = to_ue([xy_[0], xy_[1], z_])
-                        l_ = a_.get_actor_location()
-                        a_.set_actor_location(unreal.Vector(l_.x + want_.x - o_.x, l_.y + want_.y - o_.y,
-                                                            l_.z + want_.z - (o_.z - e_.z)), False, False)
-                        o_, e_ = a_.get_actor_bounds(False)
-                        on_top_[key] = [o_.x, o_.y, o_.z + e_.z]       # the worked thing's top: the blow's point
-                        # a worked thing that glows of itself in this shot (the plan's "glow": metal hot from the
-                        # fire) lights what is round it: unlit, it was a dark lump and the key drew cold iron (11-18)
-                        if t_.get("glow"):
-                            glow_at(tag, unreal.Vector(o_.x, o_.y, o_.z + e_.z + GLOW_LIGHT["over_m"] * 100.0))
-                    else:
-                        a_.set_actor_rotation(unreal.Rotator(0, 0, yaw_), False)
-                    shown.add(tag)
-            # the staged check of each held thing (held_measure); a miss a re-solve can close (pose.needs_resolve:
-            # the working point off the measured target, the face turned off it) is not kept: the arm is solved again
-            # to the measured target, aimed by the miss (pose.aim_fix), the things placed and measured again, at most
-            # RESOLVE_TRIES times per person; only a miss that outlasts them is the shot's failure (11-18: a face
-            # 7.75 cm over the work was flagged in words and the frame kept)
-            for key, t_, grip_, tl_ in in_hand_:
-                held_measure(key, t_, grip_, tl_)
-            for key in sorted({x_[0] for x_ in in_hand_}):
-                while resolves_.get(key, 0) < PO.RESOLVE_TRIES:
-                    bad_ = [r["subjects"][key]["held"][x_[1]["asset"]].get("contact") for x_ in in_hand_
-                            if x_[0] == key and PO.needs_resolve(r["subjects"][key]["held"][x_[1]["asset"]].get("contact"))]
-                    if not bad_ or not (bad_[0].get("target") and bad_[0].get("work_pt")):
-                        break
-                    pr_ = job["characters"][key]["body_pose"]["params"]
-                    aim0_ = pr_.get("work_target_ue") or bad_[0]["target"]
-                    aim_ = PO.aim_fix(aim0_, bad_[0]["target"], bad_[0]["work_pt"])
-                    if math.dist(aim_, aim0_) < 0.5:         # (a face turned off with the point on: the same solve)
-                        break
-                    pr_["work_target_ue"] = aim_
-                    resolves_[key] = resolves_.get(key, 0) + 1
-                    yield from repose(key, bad_[0]["why"])
-                    r["subjects"][key]["resolves"][-1]["aim_ue"] = aim_
-                    again_ = []
-                    for x_ in in_hand_:
-                        if x_[0] != key:
-                            again_.append(x_)
-                            continue
-                        got_ = hold_in_hand(key, x_[1], worn_actors[(key, x_[1]["asset"])])
-                        if got_:
-                            again_.append((key, x_[1]) + got_)
-                            held_measure(key, x_[1], *got_)
-                    in_hand_ = again_
-            for tag, a_ in worn_actors.items():
-                a_.set_is_temporarily_hidden_in_editor(tag not in shown)
-                a_.set_actor_hidden_in_game(tag not in shown)
-            for tag, l_ in glow_lights.items():
-                on_ = tag in shown and tag in glow_on
-                l_.set_is_temporarily_hidden_in_editor(not on_)
-                l_.set_actor_hidden_in_game(not on_)
-                lc_ = l_.get_component_by_class(unreal.PointLightComponent)
-                if lc_:
-                    lc_.set_visibility(on_)
-            if sun_a is not None:
-                sm_ = r["subjects"][c["subject"]]["measured"] if c.get("subject") else None
-                eye_ = [sm_["eye_xy"][0], sm_["eye_xy"][1], sm_["eye_z"]] if sm_ else cs["target"]
-                k_ = framing.key_toward(cs["position"], eye_, kl["toward_sun"], flip=bool(c.get("key_flip")))
-                # (UE: y flipped; a directional light points along its x, away from the light)
-                sun_a.set_actor_rotation(unreal.MathLibrary.make_rot_from_x(V([-k_[0], k_[1], -k_[2]])), False)
-            # a light from the camera on every still (camera_fill): faces and things read whatever the place's own
-            # light does (a beast against the sky and a man in a doorway were black shapes in the keys, 11-20)
-            try:
-                if fill_a is None:
-                    SBf_ = _load("scene_set_build", os.path.join(job["set_tools"], "set_build.py"))
-                    fill_a = SBf_.spawn_light({"type": "point", "c": [0, 0, 0], "lumens": 1.0, "radius_m": 200,
-                                               "kelvin": 5000, "shadows": False, "source_radius_m": 0.3,
-                                               "f": "Scene/lights"})
-                    temp.append(fill_a)
-                fp_, lm_ = camera_fill(cs["position"], cs["target"], job.get("exposure_ev100"))
-                fill_a.set_actor_location(to_ue(fp_), False, False)
-                fill_a.get_component_by_class(unreal.PointLightComponent).set_editor_property("intensity", lm_)
-            except Exception as e_f:
-                r["notes"].append(f"camera fill: {e_f}")
-            les.pilot_level_actor(cam)
-            yield from frames(10)
-            pose_all()
-            yield from frames(3)
-            pose_faces()
-            yield from frames(job.get("settle_frames", 60))
-            path = os.path.join(job["out"], f"{c['name']}.png")
-            if os.path.exists(path):
-                os.remove(path)
-            for key in job["characters"]:
-                rewire(key)
-            shot_ticks = yield from settle_attach(job, comps, 240)
-            att = {}
-            for key in job["characters"]:
-                a, body, face = comps(key)
-                att[key] = attach_check(body, face, job.get("attach_tol_cm", 0.1))
-            unreal.AutomationLibrary.take_high_res_screenshot(res[0], res[1], path, camera=cam, force_game_view=True)
-            tw = time.time()
-            while not (os.path.exists(path) and os.path.getsize(path) > 0):
-                if time.time() - tw > 90:
-                    raise RuntimeError(f"screenshot not written: {path}")
-                yield
-            les.eject_pilot_level_actor()
-            guides = {}
-            if job.get("guides"):
-                # guide passes for an image model: the scene's depth, and each person's own depth (their mask is
-                # where it meets the scene's: the visible part)
-                g = os.path.join(job["out"], "guides")
-                os.makedirs(g, exist_ok=True)
-                guides["depth"] = os.path.join(g, f"{c['name']}_depth.exr")
-                yield from guide_capture(cs, res, guides["depth"])
+                # the staged check of each held thing (held_measure); a miss a re-solve can close (pose.needs_resolve:
+                # the working point off the measured target, the face turned off it) is not kept: the arm is solved again
+                # to the measured target, aimed by the miss (pose.aim_fix), the things placed and measured again, at most
+                # RESOLVE_TRIES times per person; only a miss that outlasts them is the shot's failure (11-18: a face
+                # 7.75 cm over the work was flagged in words and the frame kept)
+                for key, t_, grip_, tl_ in in_hand_:
+                    held_measure(key, t_, grip_, tl_)
+                for key in sorted({x_[0] for x_ in in_hand_}):
+                    while resolves_.get(key, 0) < PO.RESOLVE_TRIES:
+                        bad_ = [r["subjects"][key]["held"][x_[1]["asset"]].get("contact") for x_ in in_hand_
+                                if x_[0] == key and PO.needs_resolve(r["subjects"][key]["held"][x_[1]["asset"]].get("contact"))]
+                        if not bad_ or not (bad_[0].get("target") and bad_[0].get("work_pt")):
+                            break
+                        pr_ = job["characters"][key]["body_pose"]["params"]
+                        aim0_ = pr_.get("work_target_ue") or bad_[0]["target"]
+                        aim_ = PO.aim_fix(aim0_, bad_[0]["target"], bad_[0]["work_pt"])
+                        if math.dist(aim_, aim0_) < 0.5:         # (a face turned off with the point on: the same solve)
+                            break
+                        pr_["work_target_ue"] = aim_
+                        resolves_[key] = resolves_.get(key, 0) + 1
+                        yield from repose(key, bad_[0]["why"])
+                        r["subjects"][key]["resolves"][-1]["aim_ue"] = aim_
+                        again_ = []
+                        for x_ in in_hand_:
+                            if x_[0] != key:
+                                again_.append(x_)
+                                continue
+                            got_ = hold_in_hand(key, x_[1], worn_actors[(key, x_[1]["asset"])])
+                            if got_:
+                                again_.append((key, x_[1]) + got_)
+                                held_measure(key, x_[1], *got_)
+                        in_hand_ = again_
+                for tag, a_ in worn_actors.items():
+                    a_.set_is_temporarily_hidden_in_editor(tag not in shown)
+                    a_.set_actor_hidden_in_game(tag not in shown)
+                for tag, l_ in glow_lights.items():
+                    on_ = tag in shown and tag in glow_on
+                    l_.set_is_temporarily_hidden_in_editor(not on_)
+                    l_.set_actor_hidden_in_game(not on_)
+                    lc_ = l_.get_component_by_class(unreal.PointLightComponent)
+                    if lc_:
+                        lc_.set_visibility(on_)
+                if sun_a is not None:
+                    sm_ = r["subjects"][c["subject"]]["measured"] if c.get("subject") else None
+                    eye_ = [sm_["eye_xy"][0], sm_["eye_xy"][1], sm_["eye_z"]] if sm_ else cs["target"]
+                    k_ = framing.key_toward(cs["position"], eye_, kl["toward_sun"], flip=bool(c.get("key_flip")))
+                    # (UE: y flipped; a directional light points along its x, away from the light)
+                    sun_a.set_actor_rotation(unreal.MathLibrary.make_rot_from_x(V([-k_[0], k_[1], -k_[2]])), False)
+                # a light from the camera on every still (camera_fill): faces and things read whatever the place's own
+                # light does (a beast against the sky and a man in a doorway were black shapes in the keys, 11-20)
+                try:
+                    if fill_a is None:
+                        SBf_ = _load("scene_set_build", os.path.join(job["set_tools"], "set_build.py"))
+                        fill_a = SBf_.spawn_light({"type": "point", "c": [0, 0, 0], "lumens": 1.0, "radius_m": 200,
+                                                   "kelvin": 5000, "shadows": False, "source_radius_m": 0.3,
+                                                   "f": "Scene/lights"})
+                        temp.append(fill_a)
+                    fp_, lm_ = camera_fill(cs["position"], cs["target"], job.get("exposure_ev100"))
+                    fill_a.set_actor_location(to_ue(fp_), False, False)
+                    fill_a.get_component_by_class(unreal.PointLightComponent).set_editor_property("intensity", lm_)
+                except Exception as e_f:
+                    r["notes"].append(f"camera fill: {e_f}")
+                les.pilot_level_actor(cam)
+                yield from frames(10)
+                pose_all()
+                yield from frames(3)
+                pose_faces()
+                yield from frames(job.get("settle_frames", 60))
+                path = os.path.join(job["out"], f"{c['name']}.png")
+                if os.path.exists(path):
+                    os.remove(path)
                 for key in job["characters"]:
-                    a_ = CR.S["actors"][key][0]
-                    who = [a_] + list(CR.S.get("followers", {}).get(id(a_), []))
-                    guides[f"depth_{key}"] = os.path.join(g, f"{c['name']}_depth_{key}.exr")
-                    yield from guide_capture(cs, res, guides[f"depth_{key}"], who)
-                for key, fa in figs.items():
-                    guides[f"depth_{key}"] = os.path.join(g, f"{c['name']}_depth_{key}.exr")
-                    yield from guide_capture(cs, res, guides[f"depth_{key}"], [fa])
-            for a_ in wild:
-                a_.set_is_temporarily_hidden_in_editor(False)
-                a_.set_actor_hidden_in_game(False)
-            for a_, l0, r0 in moved:
-                a_.set_actor_location(l0, False, False)
-                a_.set_actor_rotation(r0, False)
-            shot = {"name": c["name"], "path": path, "guides": guides, "truth": truth(cs, r["subjects"]), "attach_ticks": shot_ticks, "kind": c["kind"], "camera": cs, "frame_check": chk, "others_check": everyone,
-                    "attach": att, "still_s": round(time.time() - ts, 2), "t_s": round(time.time() - t0, 2)}
-            if not all(v["ok"] for v in att.values()):
-                shot["reject"] = "head detached from the body at capture"
-            r["shots"].append(shot)
-            log(f"{job['id']}: still {c['name']} in {shot['still_s']} s")
-        r["times_s"]["stills"] = round(time.time() - t_r, 2)
-        # a blow at a worked thing that ended with nothing measured against the work is a failure, not silence
-        # (pose.blow_contact_why; 11-18: the raised blows reported no target and nothing said so)
-        for key, spec in job["characters"].items():
-            pr_ = (spec.get("body_pose") or {}).get("params") or {}
-            hh_ = [h_ for h_ in ((r["subjects"].get(key) or {}).get("held") or {}).values() if h_.get("how") == "work"]
-            why_ = PO.blow_contact_why(pr_.get("action"), bool(pr_.get("work_target_ue")),
-                                       [h_.get("contact") for h_ in hh_], hh_[0].get("name") if hh_ else None)
-            if why_:
-                r["subjects"].setdefault(key, {}).setdefault("contact_missing", []).extend(why_)
-        r["ok"] = True
+                    rewire(key)
+                shot_ticks = yield from settle_attach(job, comps, 240)
+                att = {}
+                for key in job["characters"]:
+                    a, body, face = comps(key)
+                    att[key] = attach_check(body, face, job.get("attach_tol_cm", 0.1))
+                unreal.AutomationLibrary.take_high_res_screenshot(res[0], res[1], path, camera=cam, force_game_view=True)
+                tw = time.time()
+                while not (os.path.exists(path) and os.path.getsize(path) > 0):
+                    if time.time() - tw > 90:
+                        raise RuntimeError(f"screenshot not written: {path}")
+                    yield
+                les.eject_pilot_level_actor()
+                guides = {}
+                if job.get("guides"):
+                    # guide passes for an image model: the scene's depth, and each person's own depth (their mask is
+                    # where it meets the scene's: the visible part)
+                    g = os.path.join(job["out"], "guides")
+                    os.makedirs(g, exist_ok=True)
+                    guides["depth"] = os.path.join(g, f"{c['name']}_depth.exr")
+                    yield from guide_capture(cs, res, guides["depth"])
+                    for key in job["characters"]:
+                        a_ = CR.S["actors"][key][0]
+                        who = [a_] + list(CR.S.get("followers", {}).get(id(a_), []))
+                        guides[f"depth_{key}"] = os.path.join(g, f"{c['name']}_depth_{key}.exr")
+                        yield from guide_capture(cs, res, guides[f"depth_{key}"], who)
+                    for key, fa in figs.items():
+                        guides[f"depth_{key}"] = os.path.join(g, f"{c['name']}_depth_{key}.exr")
+                        yield from guide_capture(cs, res, guides[f"depth_{key}"], [fa])
+                for a_ in wild:
+                    a_.set_is_temporarily_hidden_in_editor(False)
+                    a_.set_actor_hidden_in_game(False)
+                for a_, l0, r0 in moved:
+                    a_.set_actor_location(l0, False, False)
+                    a_.set_actor_rotation(r0, False)
+                shot = {"name": c["name"], "path": path, "guides": guides, "truth": truth(cs, r["subjects"]), "attach_ticks": shot_ticks, "kind": c["kind"], "camera": cs, "frame_check": chk, "others_check": everyone,
+                        "attach": att, "still_s": round(time.time() - ts, 2), "t_s": round(time.time() - t0, 2)}
+                if not all(v["ok"] for v in att.values()):
+                    shot["reject"] = "head detached from the body at capture"
+                r["shots"].append(shot)
+                log(f"{job['id']}: still {c['name']} in {shot['still_s']} s")
+            r["times_s"]["stills"] = round(time.time() - t_r, 2)
+            # a blow at a worked thing that ended with nothing measured against the work is a failure, not silence
+            # (pose.blow_contact_why; 11-18: the raised blows reported no target and nothing said so)
+            for key, spec in job["characters"].items():
+                pr_ = (spec.get("body_pose") or {}).get("params") or {}
+                hh_ = [h_ for h_ in ((r["subjects"].get(key) or {}).get("held") or {}).values() if h_.get("how") == "work"]
+                why_ = PO.blow_contact_why(pr_.get("action"), bool(pr_.get("work_target_ue")),
+                                           [h_.get("contact") for h_ in hh_], hh_[0].get("name") if hh_ else None)
+                if why_:
+                    r["subjects"].setdefault(key, {}).setdefault("contact_missing", []).extend(why_)
+            r["ok"] = True
+            if not keep:
+                break
+            # the scene stays as it is posed: this job ends here with its stills, and the next job of the same
+            # scene and poses (other cameras: a staging round's new tries) goes on from here with no level to load
+            # and nobody to spawn, warm or pose again (7.5 of a round's 9.6 s, 11-28). run() below drives it.
+            r["times_s"]["total"] = round(time.time() - t0, 2)
+            _dump(r, job["result"])
+            yield PARK
+            for a_ in temp[n_kept_:]:
+                try:
+                    act.destroy_actor(a_)
+                except Exception:
+                    pass
+            del temp[n_kept_:]
+            nj = KEPT.pop("next")
+            for k_ in ("cameras", "result", "out", "id"):
+                job[k_] = nj[k_]
+            os.makedirs(job["out"], exist_ok=True)
+            t0 = time.time()
+            for v_ in r["subjects"].values():
+                v_.pop("contact_missing", None)
+            r.update(ok=False, id=job["id"], shots=[], times_s={"kept": 1}, notes=[])
     except Exception:
         r["error"] = traceback.format_exc()
         unreal.log_error(r["error"])
