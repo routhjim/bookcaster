@@ -517,7 +517,11 @@ def llm(jid: str, logf: Path, cmds: list) -> int:
     # Without it every place's model step after a cast step waited its ten minutes and failed (11-16)
     free_up = (f"M=$(awk '/MemAvailable/ {{print int($2/1048576)}}' /proc/meminfo); "
                f"if [ \"$M\" -lt {LLM_NEED_GB} ]; then {' '.join(shlex.quote(str(x)) for x in RA)} --stop-editor; fi")
-    lines = ["#!/bin/bash", f"cd {HERE.parents[1]}", "S=0",
+    # (the job's own name goes with its script: the line's scheduler runs it in the scheduler's environment, and
+    # one started by another caller did not carry the name the box's lease is held under; the directing model was
+    # then refused to the very job that held the box, 11-28)
+    lines = ["#!/bin/bash", f"cd {HERE.parents[1]}",
+             f"export BOOKCASTER_JOB={shlex.quote(os.environ.get('BOOKCASTER_JOB', ''))}", "S=0",
              f"if ! systemctl --user is-active -q strata-eval; then {free_up}; "
              f"{VENV_PY} -c \"{LLM_UP}\" || exit 1; S=1; fi",
              "trap '[ $S = 1 ] && systemctl --user stop strata-eval' EXIT", "RC=0"]
