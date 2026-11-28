@@ -603,7 +603,8 @@ def main():
             p = line(["--line-cmd", "image", "choose", "--id", f"cast_{tag}_choose", "--", "bash", CARD, "05",
                       HY_PY, "-I", str(ASSETS / "characters" / "choose_mh.py"), a.sheet, "--thumbs", THUMBS,
                       "--out", str(W / "choice.json"), "--look", a.look,
-                      "--hair-map", str(Path(C.LIBRARY) / "presets" / "hair_colour.json")], W / "choose.log")
+                      "--hair-map", str(Path(C.LIBRARY) / "presets" / "hair_colour.json")]
+                     + (["--whole"] if a.whole else []), W / "choose.log")
             if p.returncode:
                 raise RuntimeError(f"choose failed: {p.stdout[-800:]}")
     if a.until == "choose":
