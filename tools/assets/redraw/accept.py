@@ -79,6 +79,17 @@ def failures(v: dict) -> list:
     return f
 
 
+WEAK_ALONE = ("outfit",)     # a fault a second drawing seldom changes: no drawing is made again for it alone
+
+
+def worth_again(f: dict) -> bool:
+    """Whether a picture's faults are worth a second drawing. The collar-and-neckwear comparison alone is not: of
+    27 people it faulted in one run the second drawing changed 5 (open stayed open, turned stayed turned), the key
+    was kept either way, and a dozen pictures were drawn again for nothing else (11-28). With another fault beside
+    it the picture is drawn again and the neckwear's words go with it as before."""
+    return any(x not in WEAK_ALONE for fs in f.values() for x in fs)
+
+
 def item_fails(rec: dict) -> dict:
     f = {k: failures(v) for k, v in rec.get("people", {}).items() if failures(v)}
     for n, ok in (rec.get("things_ok") or {}).items():
@@ -404,7 +415,7 @@ def cmd_retry(run: dict, checked: dict, out_jobs: Path):
     lines = []
     for iid, rec in checked.items():
         f = item_fails(rec)
-        if not f or iid not in jobs:
+        if not f or iid not in jobs or not worth_again(f):
             continue
         j = dict(jobs[iid])
         ppl = [(p["key"], p["box"], p["head_to_camera_deg"], p["posture"], p["body_to_camera_deg"], p["nearer_shoulder"])
