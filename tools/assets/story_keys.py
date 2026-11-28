@@ -1223,20 +1223,27 @@ class Story:
     def _cast_phased(self, place, jobs, CC):
         """The place's figures that are drawn and shaped, made in three phases, so that the drawing model and the
         shape generator are each loaded once for all of them and neither card is asked for by a step that cannot
-        have it: (A) each new figure's sheet read and its rigged body, two at a time; (B) every figure's drawings
-        and shape, the two models kept loaded on their own cards from figure to figure; (C) each figure's outfit
-        fitted, imported and seated. (Figure by figure, each one loaded the drawing model for itself: two minutes
+        have it: (A) each new figure's sheet read (the image card), then their rigged bodies (the engine's card)
+        while the drawing model is already loading on the image card; (B) every figure's drawings and shape, the
+        two models kept loaded on their own cards from figure to figure; (C) each figure's outfit fitted, imported
+        and seated. (Figure by figure, each one loaded the drawing model for itself: two minutes
         of loading a figure, 11-28.) Each job: {"name", "w", "base", "kind": "fresh" | "sheet" | "head"}."""
         from concurrent.futures import ThreadPoolExecutor
         fresh = [j for j in jobs if j["kind"] == "fresh"]
         if fresh:
-            log(f"{place}: figures, phase A: the sheet and the rigged body of {[j['name'] for j in fresh]}")
-            with ThreadPoolExecutor(2) as ex:
-                list(ex.map(lambda j: sh(j["base"] + ["--until", "mh"], j["w"] / "run.log"), fresh))
+            log(f"{place}: figures, phase A: the sheets of {[j['name'] for j in fresh]} are read")
+            for j in fresh:                      # (the image card's, before the drawing model takes it)
+                sh(j["base"] + ["--until", "choose"], j["w"] / "run.log")
         d = self.work / "cast" / "_sessions"
         d.mkdir(parents=True, exist_ok=True)
-        log(f"{place}: figures, phase B: drawings and shapes of {[j['name'] for j in jobs]}, both models kept loaded")
+        # the drawing model starts loading now; the rigged bodies are built on the other card meanwhile, and the
+        # shape generator takes that card only when they are done (held from the start, it would keep it from them)
         draws = CC.DrawSession("cast", d, d / f"draw_{time.strftime('%m%d_%H%M%S')}.log")
+        if fresh:
+            log(f"{place}: figures, phase A: the rigged bodies, while the drawing model loads")
+            with ThreadPoolExecutor(2) as ex:
+                list(ex.map(lambda j: sh(j["base"] + ["--until", "mh"], j["w"] / "run.log"), fresh))
+        log(f"{place}: figures, phase B: drawings and shapes of {[j['name'] for j in jobs]}, both models kept loaded")
         shapes = CC.ShapeSession("cast", d, d / f"shape_{time.strftime('%m%d_%H%M%S')}.log")
         env = {"ASSETS_CAST_DRAW": f"{draws.fifo}|{draws.log}", "ASSETS_CAST_SHAPE": f"{shapes.fifo}|{shapes.log}"}
         try:
