@@ -963,6 +963,27 @@ def unlook(c):
 MARK_CLEAR_M = 0.55          # a mark this far from anyone else's place
 TRY_SAME, TRY_SINGLE, TRY_MARK = 2, 2, 3      # a failing talk shot's tries, in this order, each one rendered
 MAX_TRIES = 10
+# A failing shot's next camera is tried with others beside it: up to this many cameras of the same kind, each a
+# different standpoint, rendered in the one engine round and checked in order; the first that passes is the shot.
+# (One camera a round, a shot behind a rail or a mast took five to seven rounds of ten seconds each: 144 rounds for
+# 38 scenes of one place, 24 minutes of its staging, 11-28.) SPEAKERS_ALTS=1: one camera a round, as before.
+ALTS = max(1, int(os.environ.get("SPEAKERS_ALTS", "3")))
+ALT_APART_M = 0.7            # ... no two of them nearer each other than this, unless their lenses differ
+ALT_MARK = "__alt"
+
+
+def spread(cands: list, k: int = None) -> list:
+    """The first k of the candidates that are different pictures: each at least ALT_APART_M from every one kept
+    before it, or through another lens. The first is always the search's own first choice."""
+    k = ALTS if k is None else k
+    out = []
+    for q, md in cands:
+        if all(math.dist(q["position"], o["position"]) >= ALT_APART_M or q.get("focal_mm") != o.get("focal_mm")
+               for o, _ in out):
+            out.append((q, md))
+            if len(out) >= k:
+                break
+    return out
 CAM_KEYS = ("position", "target", "focal_mm", "az", "el", "screen_x", "ots", "listener", "single", "show", "tight")
 
 
@@ -2453,11 +2474,28 @@ def main():
                 c.pop(kk, None)
             least_bad.append(n_)
     for rnd in range(a.rounds + 1):
+        # each camera's alternates as cameras of their own for this round: the same shot, another standpoint
+        alt_cams = []
+        # (alternates of a round that ended early, a re-seating or a reach solved, are not carried on)
+        spec["cameras"] = [c_ for c_ in spec["cameras"] if not c_.get("_alt_of")]
+        todo = [n_t for n_t in todo if ALT_MARK not in n_t]
+        for c in spec["cameras"]:
+            for i_, q_ in enumerate((c.pop("_alts", None) or []) if c["name"] in todo else []):
+                ac = dict({kk: vv for kk, vv in c.items() if kk not in ("az", "el", "screen_x")}, **q_,
+                          name=f"{c['name']}{ALT_MARK}{i_ + 1}", _alt_of=c["name"])
+                alt_cams.append(ac)
+        own_names = [c["name"] for c in spec["cameras"]]
+        spec["cameras"] = spec["cameras"] + alt_cams
+        todo = todo + [ac["name"] for ac in alt_cams]
+        for ac in alt_cams:
+            tried.setdefault(ac["name"], [])
         sp = odir / f"spec_round{rnd}.json"
         sp.write_text(json.dumps(spec, indent=1))
         run_scene(sp, todo if todo != [c["name"] for c in spec["cameras"]] else None)
         res_j = json.loads((odir / "result.json").read_text())
-        if master is None or set(todo) == {c["name"] for c in spec["cameras"]}:
+        alt_shots = {s["name"]: s for s in res_j["shots"] if ALT_MARK in s["name"]}
+        res_j["shots"] = [s for s in res_j["shots"] if ALT_MARK not in s["name"]]
+        if master is None or set(todo) - set(alt_shots) == set(own_names):
             master = res_j
         else:                                # merge the re-rendered shots into the full record
             new = {s["name"]: s for s in res_j["shots"]}
@@ -2465,6 +2503,7 @@ def main():
         subjects = master["subjects"]
         set_heads(subjects)
         shots = {s["name"]: s for s in master["shots"]}
+        shots.update(alt_shots)
         # seating first: a person not sitting in their chair is moved and every camera rendered again
         moved = False
         for k, n in seat_plan["taken"].items():
@@ -2558,6 +2597,43 @@ def main():
                     shutil.copy(sh["path"], tries_dir / f"{c['name']}_r{rnd}.png")
                 except OSError:
                     pass
+        if alt_cams:
+            import shutil
+            for c in [c_ for c_ in spec["cameras"] if not c_.get("_alt_of")]:
+                mine = [ac for ac in alt_cams if ac["_alt_of"] == c["name"]]
+                if not mine:
+                    continue
+                ok0 = (shots[c["name"]].get("speaker_check") or {}).get("ok")
+                win = None if ok0 else next((ac for ac in mine if ac["name"] in shots and
+                                             (shots[ac["name"]].get("speaker_check") or {}).get("ok")), None)
+                if win:
+                    an, pn = win["name"], c["name"]
+                    for f_ in list(odir.rglob(f"{an}*")):          # its still and its guides become the shot's
+                        if f_.is_file() and "tries" not in f_.parts:
+                            shutil.copy2(f_, f_.with_name(f_.name.replace(an, pn)))
+                    sh_w = json.loads(json.dumps(shots[an]).replace(an, pn))
+                    shots[pn] = sh_w
+                    master["shots"] = [sh_w if s_["name"] == pn else s_ for s_ in master["shots"]]
+                    c.update(position=win["position"], target=win["target"], focal_mm=win["focal_mm"])
+                    report["shots"][pn]["history"].append(dict(sh_w["speaker_check"], round=rnd, camera=sh_w["camera"],
+                                                              alternate=an, **{KEY_FLIP: bool(c.get(KEY_FLIP))}))
+                    report["shots"][pn].update(ok=True, rounds=rnd)
+                    fails = [f_c for f_c in fails if f_c is not c]
+                    log(f"{pn}: its camera of this round failed, the one beside it ({an}) passes: taken")
+                for ac in mine:                 # every one tried is a standpoint not to be tried again
+                    if ac["name"] in shots:
+                        tried[c["name"]].append(shots[ac["name"]]["camera"]["position"])
+            gone = {ac["name"] for ac in alt_cams}
+            for n_g in gone:
+                shots.pop(n_g, None)
+                report["shots"].pop(n_g, None)
+                tried.pop(n_g, None)
+                for f_ in list(odir.rglob(f"{n_g}*")):
+                    if f_.is_file() and "tries" not in f_.parts:
+                        f_.unlink(missing_ok=True)
+            spec["cameras"] = [c_ for c_ in spec["cameras"] if not c_.get("_alt_of")]
+            fails = [f_c for f_c in fails if not f_c.get("_alt_of")]
+            todo = [n_t for n_t in todo if n_t not in gone]
         if line and est_side is None:        # the side of the line from the first camera that passed
             for c in spec["cameras"]:
                 sh_ = shots.get(c["name"]) or {}
@@ -2656,13 +2732,13 @@ def main():
                     cc = candidates(c, shots[n_], spk, subjects, res, room, line, est_side, tried[n_])
                     good = [q for q in cc if not framing_why(q, c["kind"], spk, lis, bool(c.get("ots")),
                                                              c.get("show"), subjects, res, opts=cam_opts(spec, c))[0]]
-                    cands = [(q, "same") for q in good]
+                    cands = spread([(q, "same") for q in good])
                 if not cands and (chk.get("framing") or face_fail):
                     partial = any(w.startswith("PARTIAL FACE") for w in chk.get("framing") or [])
                     if not (partial and spk):
                         tc = two_shot_candidates(c, shots[n_], spk, lis, subjects, res, room, line, est_side,
                                                  tried[n_], cam_opts(spec, c))
-                        cands = [(q, md) for q, md in tc[:1]]
+                        cands = spread([(q, md) for q, md in tc if md == tc[0][1]])
             named = [k for k in (c.get("show") or []) if k in subjects]
             # a shot naming two or more with nobody speaking: every one of them stays in it (the person its line is
             # about stood in as its speaker here, so it was given singles of him the check then failed for the
@@ -2672,23 +2748,23 @@ def main():
                 # 2: a clean single of the speaker (not where the plan's picture has the listener in it)
                 tc = two_shot_candidates(dict(c, show=None), shots[n_], spk, None, subjects, res, room, line, est_side,
                                          tried[n_], dict(cam_opts(spec, c), _single=True))
-                cands = [(q, "single") for q, _ in tc[:1]]
+                cands = spread([(q, "single") for q, _ in tc])
             subj_k = spk or c.get("subject")
             if not cands and many and t["wide"] < TRY_SINGLE:      # 2: a wider frame holding everyone named
                 tc = two_shot_candidates(dict(c, kind="full"), shots[n_], None, None, subjects, res, room, line,
                                          est_side, tried[n_], cam_opts(spec, c))
-                cands = [(q, "wide") for q, _ in tc[:1]]
+                cands = spread([(q, "wide") for q, _ in tc])
             no_mark = t["mark"] >= TRY_MARK or (mark_req is not None or next_mark(c, subj_k) is None)
             if not cands and many and no_mark and t["single"] < TRY_SINGLE:
                 # 4: last, a tighter frame that still holds everyone named
                 tc = two_shot_candidates(c, shots[n_], None, None, subjects, res, room, line, est_side, tried[n_],
                                          dict(cam_opts(spec, c), _lens=(50, 65, 85)))
-                cands = [(q, "tighter") for q, _ in tc[:1]]
+                cands = spread([(q, "tighter") for q, _ in tc])
             if not cands and not c.get("speaker") and not many and subj_k in subjects and t["single"] < TRY_SINGLE:
                 # 2 (no speaker): a tighter frame on the shot's subject, the others clearly in or out
                 tc = two_shot_candidates(dict(c, show=[subj_k]), shots[n_], None, None, subjects, res, room, line,
                                          est_side, tried[n_], cam_opts(spec, c))
-                cands = [(q, "tight") for q, _ in tc[:1]]
+                cands = spread([(q, "tight") for q, _ in tc])
             if not cands and subj_k and t["mark"] < TRY_MARK and mark_req is None:   # 3: a vague-place person moves
                 pick = next_mark(c, subj_k)
                 if pick:
@@ -2738,6 +2814,8 @@ def main():
             c.update(position=q["position"], target=q["target"], focal_mm=q["focal_mm"])
             for k in ("az", "el", "screen_x"):
                 c.pop(k, None)
+            # the others of its kind, rendered beside it in the same round (alt cameras, below)
+            c["_alts"] = [{kk: q2[kk] for kk in ("position", "target", "focal_mm")} for q2, m2 in cands[1:] if m2 == md]
             todo.append(n_)
         if mark_req:
             c, (k, mk) = mark_req
