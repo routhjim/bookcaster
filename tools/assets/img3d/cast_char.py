@@ -209,9 +209,18 @@ class DrawSession:
 
     FEED = "draw.feed"
     STRICT = True                    # (a drawing that fails stops the build; a shape that fails is one more try)
+    SHARED = "ASSETS_CAST_DRAW"      # "<feed>|<log>" of a session the caller keeps for a whole cast
 
     def __init__(self, tag, rdir, log_file):
         import threading
+        shared = os.environ.get(self.SHARED, "")
+        if "|" in shared:
+            # the caller's own session, kept loaded from figure to figure: fed here, never started or ended here
+            feed, _, lg = shared.partition("|")
+            self.fifo, self.log, self.th, self.res = Path(feed), Path(lg), None, None
+            self.fd = os.open(self.fifo, os.O_WRONLY)
+            self.at = self.log.stat().st_size if self.log.exists() else 0
+            return
         self.fifo = Path(rdir) / self.FEED
         self.log = Path(log_file)
         if self.fifo.exists():
@@ -247,7 +256,7 @@ class DrawSession:
                             if d.get("id") in want:
                                 got[d["id"]] = d
             if want - set(got):
-                if not self.th.is_alive():
+                if self.th is not None and not self.th.is_alive():
                     raise RuntimeError(f"the drawer ended before its drawings were made: "
                                        f"{(self.res.stdout if self.res else '')[-400:]}")
                 if time.time() - t0 > wait_s:
@@ -263,8 +272,9 @@ class DrawSession:
         if self.fd is not None:
             os.close(self.fd)
             self.fd = None
-            self.th.join(timeout=300)
-            self.fifo.unlink(missing_ok=True)
+            if self.th is not None:          # (a shared session is its keeper's to end)
+                self.th.join(timeout=300)
+                self.fifo.unlink(missing_ok=True)
 
 
 SHAPE_WAIT_S = 1500              # one shape with its weights to load, at full resolution, is a few minutes
@@ -275,6 +285,7 @@ class ShapeSession(DrawSession):
     --serve): its weights are loaded once, not once for every drawing that is shaped."""
     FEED = "shape.feed"
     STRICT = False
+    SHARED = "ASSETS_CAST_SHAPE"
 
     def entry(self, tag):
         env = ["env", f"ASSETS_TRELLIS_OMP={OMP}"] if OMP else []
@@ -509,7 +520,7 @@ def main():
                          "MetaHuman's skeleton, the MetaHuman's body and face not shown: no join between a MetaHuman "
                          "head and generated clothes (11-14: the redrawn key from it kept the sheet's own garment)")
     ap.add_argument("--from", dest="from_step", default=None, choices=STEPS)
-    ap.add_argument("--until", default=None, choices=["face", "seats"],
+    ap.add_argument("--until", default=None, choices=["face", "mh", "shape", "seats"],
                     help="stop after this step (face: after the conform; seats: after the seated stances)")
     ap.add_argument("--conform", action="store_true",
                     help="conform the picked face to the drawing (about 9 min; kept only if it wins the comparison)")
@@ -563,8 +574,13 @@ def main():
         return step not in redo and Path(path).exists()
 
     def save():
-        choices_p.write_text(json.dumps(CH, indent=1))
-        times_p.write_text(json.dumps(TT, indent=1))
+        for _try in range(6):                # (the rigged body may be built beside the drawings: both note choices)
+            try:
+                choices_p.write_text(json.dumps(CH, indent=1))
+                times_p.write_text(json.dumps(TT, indent=1))
+                return
+            except RuntimeError:
+                time.sleep(0.05)
 
     def timed(step):
         def deco(fn):
@@ -796,9 +812,8 @@ def main():
                               "attributes": {k: v["names"][v["values"][idx_]] for k, v in tbl["attrs"].items()}}
         save()
     # ---------------------------------------------------------------- mh
-    if not done("mh", fbx / f"{mh_name}_Head.fbx"):
-        @timed("mh")
-        def _():
+    def mh_step():
+        if True:
             os.environ.setdefault("MH_EXTRA_ARGS", "-NoMetaHumanAccountPortalLoginFallback")
             r = ue_job(W, "mh", str(ASSETS / "characters" / "char_render.py"), {
                 "out": str(W / "ue" / "mh"),
@@ -817,6 +832,29 @@ def main():
             if "face_blend" in face_extra and not mk_.get("coeff_set"):
                 raise RuntimeError("FACE BLEND: the built character's make did not set the blend")
             groom_colour()
+
+    # A whole figure's rigged body (the engine's card) and its drawings (the image card) need nothing of each
+    # other: the body is built while the drawing model loads and draws, and is waited for before the outfit is
+    # fitted. (One after the other, a build spent two minutes on the body before its first drawing began.)
+    mh_due = not done("mh", fbx / f"{mh_name}_Head.fbx")
+    loop_due = not (done("gate", W / "gate.json") and done("shape", W / "figure.glb"))
+    mh_side = {"th": None, "err": None}
+    if mh_due and a.whole and not a.mh and loop_due and a.until != "mh" and not os.environ.get("ASSETS_CAST_DRAW"):
+        import threading
+
+        def _mh_bg():
+            try:
+                timed("mh")(mh_step)
+            except BaseException as exc:                 # (told where the body is waited for)
+                mh_side["err"] = exc
+        mh_side["th"] = threading.Thread(target=_mh_bg, daemon=True)
+        mh_side["th"].start()
+    elif mh_due:
+        timed("mh")(mh_step)
+    if a.until == "mh":
+        save()
+        log("stopped after the rigged body (--until mh)")
+        return
     # ---------------------------------------------------------------- hair: the colour word's whiteness measured
     # a colour word with no measured whiteness in the library's map is measured on this character (calibrate_hair;
     # 11-18: "grey hair" at the table's whiteness rendered as a white cap); a given MetaHuman (--mh) keeps its colour
@@ -868,11 +906,10 @@ def main():
             if str(HERE) not in sys.path:
                 sys.path.insert(0, str(HERE))
             import img3d as _I3
-            shapes = ShapeSession(tag, rdir, W / f"shape_run{run_n}.log") if _I3.serve_build() else None
+            # (started at the first shape: until then the engine's card is the rigged body's)
+            shapes, shapes_on = None, bool(_I3.serve_build())
             import atexit
             atexit.register(sess.close)          # (a build that stops in the loop still gives the card back)
-            if shapes:
-                atexit.register(shapes.close)
             for rnd in range(a.rounds):
                 # a round that fails raises the arms 6 degrees and holds the pose map harder; the canvas is wide
                 # enough for the hands at any of these angles. A mesh whose arm is webbed to the body (webbed())
@@ -935,13 +972,16 @@ def main():
                     out = rdir / (Path(path).stem + ".glb")
                     env = ["env", f"ASSETS_TRELLIS_OMP={OMP}"] if OMP else []
                     # (at the engine station: the other card, the drawer stays loaded on its own)
+                    if shapes_on and shapes is None:
+                        shapes = ShapeSession(tag, rdir, W / f"shape_run{run_n}.log")
+                        atexit.register(shapes.close)
                     if shapes:
                         try:
                             ans = shapes.shape(f"{tag}_{run_n}_{Path(path).stem}", path, out)
                         except RuntimeError as exc:          # (the generator itself ended: one process a shape)
                             log(f"the shape generator ended ({str(exc)[:160]}); shapes run one at a time")
                             shapes.close()
-                            shapes, ans = None, None
+                            shapes, shapes_on, ans = None, False, None
                         if ans is not None and (ans.get("rc") or not out.exists()):
                             meshes.append({"file": str(out), "error": json.dumps(ans)[:300]})
                             continue
@@ -982,6 +1022,14 @@ def main():
                                    f"{len(meshes)} meshes)")
             import shutil
             shutil.copy(chosen[1], glb)
+    if mh_side["th"] is not None:
+        mh_side["th"].join()
+        if mh_side["err"] is not None:
+            raise mh_side["err"]
+    if a.until == "shape":
+        save()
+        log("stopped after the shape (--until shape)")
+        return
     drawing = json.loads(gate_p.read_text())["chosen"]
 
 

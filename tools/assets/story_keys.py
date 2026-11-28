@@ -1220,6 +1220,56 @@ class Story:
         log(f"{place}: {name} is cast as the library's {got}")
         return True
 
+    def _cast_phased(self, place, jobs, CC):
+        """The place's figures that are drawn and shaped, made in three phases, so that the drawing model and the
+        shape generator are each loaded once for all of them and neither card is asked for by a step that cannot
+        have it: (A) each new figure's sheet read and its rigged body, two at a time; (B) every figure's drawings
+        and shape, the two models kept loaded on their own cards from figure to figure; (C) each figure's outfit
+        fitted, imported and seated. (Figure by figure, each one loaded the drawing model for itself: two minutes
+        of loading a figure, 11-28.) Each job: {"name", "w", "base", "kind": "fresh" | "sheet" | "head"}."""
+        from concurrent.futures import ThreadPoolExecutor
+        fresh = [j for j in jobs if j["kind"] == "fresh"]
+        if fresh:
+            log(f"{place}: figures, phase A: the sheet and the rigged body of {[j['name'] for j in fresh]}")
+            with ThreadPoolExecutor(2) as ex:
+                list(ex.map(lambda j: sh(j["base"] + ["--until", "mh"], j["w"] / "run.log"), fresh))
+        d = self.work / "cast" / "_sessions"
+        d.mkdir(parents=True, exist_ok=True)
+        log(f"{place}: figures, phase B: drawings and shapes of {[j['name'] for j in jobs]}, both models kept loaded")
+        draws = CC.DrawSession("cast", d, d / f"draw_{time.strftime('%m%d_%H%M%S')}.log")
+        shapes = CC.ShapeSession("cast", d, d / f"shape_{time.strftime('%m%d_%H%M%S')}.log")
+        env = {"ASSETS_CAST_DRAW": f"{draws.fifo}|{draws.log}", "ASSETS_CAST_SHAPE": f"{shapes.fifo}|{shapes.log}"}
+        try:
+            for j in jobs:
+                first = ["--until", "shape"] if j["kind"] == "fresh" else ["--from", "draw", "--until", "shape"]
+                j["rc"] = sh(j["base"] + first, j["w"] / "run.log", env=env)
+                if j["rc"] and j["kind"] == "fresh":          # (a new round of drawings)
+                    j["rc"] = sh(j["base"] + ["--from", "draw", "--until", "shape"], j["w"] / "run.log", env=env)
+        finally:
+            draws.close()
+            shapes.close()
+        log(f"{place}: figures, phase C: outfits fitted and imported")
+        for j in jobs:
+            name, w = j["name"], j["w"]
+            if not j["rc"]:
+                j["rc"] = sh(j["base"] + ["--from", "combo", "--until", "seats"], w / "run.log")
+            if j["kind"] == "sheet":
+                if j["rc"]:
+                    log(f"{name}: the figure could not be made again; see {w / 'run.log'}")
+                else:
+                    self._head_mark(name, w)
+            elif j["kind"] == "head":
+                if j["rc"] == 0:
+                    self._fit_mark(w)
+                    self._head_mark(name, w)
+                else:                            # (the figure made before stays, bare-headed)
+                    log(f"{place}: {name}: NOT made with its headwear; see {w / 'run.log'}")
+            else:
+                self._head_mark(name, w)
+                if not self._built(name):
+                    log(f"{place}: no figure for {name} ({j.get('fid')}); see {w / 'run.log'}")
+                    fail_mark(w, self.look["characters"][name])      # (a build is long: not tried again unasked)
+
     def step_cast(self, place):
         """Each person's figure (made once for the book), then their seated and lying stances for this set."""
         d = self.d(place)
@@ -1233,6 +1283,8 @@ class Story:
         sys.path.insert(0, str(HERE / "img3d")) if str(HERE / "img3d") not in sys.path else None
         import cast_char as CC
         shared = CC.shared_assets(C.LIBRARY, [self.cast[n] for n in people if n in self.cast and n not in creat])
+        import img3d as I3
+        phased = [] if I3.serve_build() else None             # (figures to draw and shape: made in phases below)
         for name in people:                                   # the figures
             if name in creat:                                 # (a creature: a library creature, not a figure)
                 self._cast_creature(place, name)
@@ -1251,7 +1303,9 @@ class Story:
                 # (a figure made from a sheet that has since been drawn again is not that person any more)
                 log(f"{name}: the sheet was drawn again after the figure was made; the figure is drawn and shaped again")
                 self._fit_mark(w)
-                if sh(base + ["--from", "draw", "--until", "seats"], w / "run.log"):
+                if phased is not None:
+                    phased.append({"name": name, "w": w, "base": base, "kind": "sheet"})
+                elif sh(base + ["--from", "draw", "--until", "seats"], w / "run.log"):
                     log(f"{name}: the figure could not be made again; see {w / 'run.log'}")
                 else:
                     self._head_mark(name, w)
@@ -1259,7 +1313,9 @@ class Story:
             if self._built(name) and self._head_due(name, w):
                 # a figure built before the usual look's headwear was part of it: drawn and shaped again, once
                 log(f"{place}: {name}: the figure is made again wearing what its look puts on its head")
-                if sh(base + ["--from", "draw", "--until", "seats"], w / "run.log") == 0:
+                if phased is not None:
+                    phased.append({"name": name, "w": w, "base": base, "kind": "head"})
+                elif sh(base + ["--from", "draw", "--until", "seats"], w / "run.log") == 0:
                     self._fit_mark(w)
                     self._head_mark(name, w)
                 else:                            # (the figure made before stays, bare-headed)
@@ -1272,12 +1328,17 @@ class Story:
                 log(f"{place}: {name}'s figure failed its build before ({w / 'FAILED'})")
                 continue
             self._fit_mark(w)                    # (built now with every fitting rule)
+            if phased is not None:
+                phased.append({"name": name, "w": w, "base": base, "kind": "fresh", "fid": fid})
+                continue
             if sh(base + ["--until", "seats"], w / "run.log") and not self._built(name):
                 sh(base + ["--from", "draw", "--until", "seats"], w / "run.log")          # (a new round of drawings)
             self._head_mark(name, w)
             if not self._built(name):
                 log(f"{place}: no figure for {name} ({fid}); see {w / 'run.log'}")
                 fail_mark(w, self.look["characters"][name])      # (a build is long: not tried again unasked)
+        if phased:
+            self._cast_phased(place, phased, CC)
         # someone whose own figure could not be built is staged with a stand-in: the built figure of another of
         # the book's people of the same sex (this place's first), at their own height (scenes/stature.py); the
         # redraw draws them from their own sheet and words, so only the pose and the place are the stand-in's
