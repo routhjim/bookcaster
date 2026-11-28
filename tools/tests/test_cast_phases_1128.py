@@ -47,6 +47,8 @@ def test_the_models_are_loaded_once_and_no_step_asks_for_a_card_that_is_held(tmp
     def fake_sh(argv, logf=None, env=None, cwd=None, limit_s=None):
         held = bool(env and env.get("ASSETS_CAST_DRAW") and env.get("ASSETS_CAST_SHAPE"))
         open_now = len(FakeSession.made) > len(FakeSession.closed)
+        if "mh" in argv:                                    # (the shape session must not exist yet)
+            assert "Shape" not in FakeSession.made
         calls.append((argv[0], tuple(argv[1:]), held, open_now))
         return 0
     monkeypatch.setattr(K, "sh", fake_sh)
@@ -60,8 +62,11 @@ def test_the_models_are_loaded_once_and_no_step_asks_for_a_card_that_is_held(tmp
         j["w"].mkdir()
     s._cast_phased("A place", jobs, CC)
     assert FakeSession.made == ["Draw", "Shape"] and sorted(FakeSession.closed) == ["Draw", "Shape"]
-    # A: only the new figure's sheet and body, before any session is open
-    assert calls[0] == ("orla", ("--until", "mh"), False, False)
+    # A: the new figure's sheet before any session is open (it needs the image card), then its body while the
+    # drawing model is loading and before the shape generator takes the engine's card
+    assert calls[0] == ("orla", ("--until", "choose"), False, False)
+    assert calls[1] == ("orla", ("--until", "mh"), False, True) and FakeSession.made[0] == "Draw"
+    calls.pop(0)
     # B: every figure's drawings and shape, fed to the kept sessions
     assert calls[1:4] == [("orla", ("--until", "shape"), True, True),
                           ("tam", ("--from", "draw", "--until", "shape"), True, True),

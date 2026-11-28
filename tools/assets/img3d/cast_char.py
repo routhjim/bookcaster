@@ -520,7 +520,7 @@ def main():
                          "MetaHuman's skeleton, the MetaHuman's body and face not shown: no join between a MetaHuman "
                          "head and generated clothes (11-14: the redrawn key from it kept the sheet's own garment)")
     ap.add_argument("--from", dest="from_step", default=None, choices=STEPS)
-    ap.add_argument("--until", default=None, choices=["face", "mh", "shape", "seats"],
+    ap.add_argument("--until", default=None, choices=["choose", "face", "mh", "shape", "seats"],
                     help="stop after this step (face: after the conform; seats: after the seated stances)")
     ap.add_argument("--conform", action="store_true",
                     help="conform the picked face to the drawing (about 9 min; kept only if it wins the comparison)")
@@ -606,6 +606,9 @@ def main():
                       "--hair-map", str(Path(C.LIBRARY) / "presets" / "hair_colour.json")], W / "choose.log")
             if p.returncode:
                 raise RuntimeError(f"choose failed: {p.stdout[-800:]}")
+    if a.until == "choose":
+        log("stopped after the sheet was read (--until choose)")
+        return
     # ---------------------------------------------------------------- face: the preset by comparison
     # each candidate preset made with the chosen grooms and body and rendered as a neutral studio portrait (the
     # editor's preview actor, no assembly); face_pick.py has the vision model compare them two at a time with the
