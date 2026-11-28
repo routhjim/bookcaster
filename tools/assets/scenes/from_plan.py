@@ -1762,6 +1762,15 @@ def main():
                 # hand is the shot)
                 if not any(poses.get(k_) in WORK_ACTIONS for k_, _ in hj_):
                     cam["joints_soft"] = True
+        # someone who plays an instrument, in any shot that is theirs or lists them: both hands, and so the
+        # instrument between them, are in the frame, and not given up (11-28: a fiddler's own close shots and the
+        # wide ones cut the fiddle at the frame's edge or left it out, and the drawing made clapping hands of it)
+        play_ = [k_ for k_, pz_ in poses.items() if pz_ in PLAY_ACTIONS and k_ in state and k_ not in crt
+                 and (k_ in (cam.get("listed") or []) or k_ in (cam.get("subject"), cam.get("speaker")))]
+        if play_:
+            cam["show_joints"] = [j_ for j_ in (cam.get("show_joints") or []) if j_[0] not in play_] + \
+                [[k_, h_] for k_ in play_ for h_ in ("hand_l", "hand_r")]
+            cam.pop("joints_soft", None)
         f["pass"] = {"used": used, "camera": ck, "pose": poses, "worn": dict(worn)}
         cam["_looks"] = looks
         cam["_poses"] = poses

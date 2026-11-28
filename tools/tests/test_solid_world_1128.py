@@ -86,10 +86,20 @@ def test_the_place_builder_takes_the_world_in_place_of_a_picture(monkeypatch):
     out = {"structure": [{"kind": "floor", "material": "f"}], "materials": {"f": {}}, "exposure_ev100": 5.0,
            "lights": [{"type": "point", "position": [0, 0, 2], "lumens": 100}], "words": "The room: a crate."}
     rep = PB.solid_world_stage(out, sp)
-    assert rep["world"] == "solid" and out["open_top"] and out["all_round"] and "picture_dir" not in out
+    # (seen from its -y side toward +y, as a picture stage is; cameras may stand off its floor)
+    assert rep["world"] == "solid" and out["open_top"] and not out["all_round"] and out["picture_dir"] == [0, 1]
+    assert out["world"]["camera_r_m"] > 10
     assert not any(e["kind"] == "floor" for e in out["structure"])     # (the world's own deck is the floor)
     assert all(e["material"] in out["materials"] for e in out["structure"])
     assert [l["type"] for l in out["lights"][:2]] == ["sun", "sky"] and out["lights"][1]["atmosphere"] is True
+    # (at night the key that lights the people is not the sky's sun: the sky has a faint moon of its own)
+    assert out["lights"][0]["lights_sky"] is False and out["lights"][0]["moon"]["lux"] < 1
+    day = {"structure": [], "materials": {}, "exposure_ev100": 9.0, "lights": [], "words": ""}
+    PB.solid_world_stage(day, dict(sp, _time="day"))
+    assert "lights_sky" not in day["lights"][0] and "moon" not in day["lights"][0]
+    free = {"structure": [], "materials": {}, "exposure_ev100": 5.0, "lights": [], "words": ""}
+    PB.solid_world_stage(free, dict(sp, _solid_world=dict(sp["_solid_world"], all_round=True)))
+    assert free["all_round"] and "picture_dir" not in free
     assert out["lights"][2]["lumens"] == 100                           # (the pieces' own lamps burn on)
     assert out["words"].startswith("In the open air at night under a dark sky, a jetty on a lake")
     assert out["world"]["solid"] and out["high_land"]["tall_runs"]
@@ -111,3 +121,25 @@ def test_a_plan_with_a_wrong_scale_or_a_blocked_stage_is_sent_back():
     no_floor = json.loads(json.dumps(good))
     no_floor["parts"] = [p for p in no_floor["parts"] if p["name"] != "jetty"]
     assert any("no floor under the whole stage" in x for x in WQ.faults(no_floor, spec))
+
+
+def test_a_place_is_dressed_at_the_peoples_own_scale():
+    w = WP.build({"schema": "world/1", "parts": [
+        {"kind": "bench", "name": "bench", "at": [3, 2, 0], "size_m": [1.6, 0.4, 0.45]},
+        {"kind": "table", "name": "table", "at": [-3, 2, 0]},
+        {"kind": "barrel", "name": "barrel", "at": [5, -2, 0]},
+        {"kind": "garland", "name": "swag", "from": [-4, 3, 1.1], "to": [4, 3, 1.1]},
+        {"kind": "star", "name": "star", "at": [0, 0, 4]},
+        {"kind": "lantern", "name": "lantern", "at": [2, 3, 2.2]}]})
+    tops = sorted(round(s[5], 2) for s in w["solids"])
+    assert tops == [0.45, 0.76, 0.9]                       # (a seat, a table top, a barrel: nothing else is in the way)
+    assert {"greenery", "berry_red", "paper_gold", "glow_lamp"} <= set(w["materials"])
+    assert sum(l["type"] == "point" for l in w["lights"]) == 1
+
+
+def test_a_camera_may_stand_off_the_floor_of_a_solid_world():
+    sys.path.insert(0, str(A / "scenes"))
+    import speakers as S
+    spec = {"open_top": True, "world": {"solid": True, "camera_r_m": 22.0}, "fixtures": []}
+    assert S.open_ground(spec, Path("/nowhere")) == [0.0, 0.0, 22.0]
+    assert S.open_ground({"open_top": True, "world": {"flat_r_m": 40}, "fixtures": []}, Path("/nowhere")) == []

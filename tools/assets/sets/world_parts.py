@@ -24,6 +24,12 @@ Part kinds (each: "kind", "name", "at": [x, y] or [x, y, z] = the middle of its 
   lamp      height_m, lumens, kelvin: a post with a glowing head and its light
   lights    from [x, y, z], to [x, y, z], count, sag_m, nits: a string of small lamps
   hill      size_m [x, y, z]: far land, a low stepped mound
+Dressing (small, at the people's own scale): bench and table (size_m), barrel (height_m, diameter_m), garland
+(from, to, sag_m: greenery with red berries), star (a hung paper star at "at"), lantern (a hung or standing light
+at "at").
+A place is seen from its -y side looking toward +y, as a picture stage is: a story world turns each place
+("yaw_deg") so that what should be behind the people lies to its +y. "camera_r_m": how far from the place's
+origin a camera may stand (off the floor too: on the quay, out over the water); "all_round": true frees the side.
 
 `build(plan)` -> {"structure": [...], "lights": [...], "materials": {...}, "solids": [...]}: `solids` are the
 boxes people and cameras cannot pass through, [cx, cy, hx, hy, z0, z1, yaw_deg], for the staging facts.
@@ -55,6 +61,10 @@ MATERIALS = {
     "earth": {"preset": "worn_concrete", "color": "#5a4a38", "color2": "#6a5846", "panel_m": [0, 0, 0]},
     "sand": {"preset": "worn_concrete", "color": "#bfae84", "color2": "#cbbb92", "panel_m": [0, 0, 0]},
     "snow": {"preset": "painted_plaster", "color": "#e8ecef", "grime": 0.0},
+    "greenery": {"preset": "fabric", "color": "#2f5a2a", "color2": "#3b6b33", "feature_m": 0.2},
+    "berry_red": {"preset": "painted_wood", "color": "#a3201c", "roughness": [0.3, 0.5]},
+    "ribbon_red": {"preset": "fabric", "color": "#9c1f1c"},
+    "paper_gold": {"preset": "emissive", "color": "#ffd27a", "nits": 250.0},
     "glow_warm": {"preset": "emissive", "color": "#ffc27a", "nits": 600.0},
     "glow_lamp": {"preset": "emissive", "color": "#ffd59a", "nits": 4000.0},
     "window_dark": {"preset": "painted_wood", "color": "#14161a", "roughness": [0.1, 0.2]},
@@ -258,6 +268,73 @@ def lights(o, p):
                              "kelvin": 2500, "radius_m": 9, "source_radius_m": 0.06, "shadows": False})
 
 
+def bench(o, p):
+    """A plain bench: a seat board on two ends. "size_m": [length, depth, seat height]."""
+    f, yaw = _local(p)
+    ln, dp, h = p.get("size_m") or (1.6, 0.4, 0.45)
+    m = p.get("material", "timber")
+    o.box(p["name"], f(0, 0, h - 0.06), [ln, dp, 0.06], m, yaw, solid=False)
+    for sx in (-1, 1):
+        o.box(f"{p['name']}_end", f(sx * (ln / 2 - 0.08), 0, 0), [0.08, dp * 0.9, h - 0.06], m, yaw, solid=False)
+    a = _at(p)
+    o.solids.append([round(a[0], 3), round(a[1], 3), ln / 2, dp / 2, round(a[2], 3), round(a[2] + h, 3), round(yaw % 360, 2)])
+
+
+def table(o, p):
+    """A table: a top on four legs. "size_m": [length, width, height]."""
+    f, yaw = _local(p)
+    ln, wd, h = p.get("size_m") or (1.6, 0.8, 0.76)
+    m = p.get("material", "timber")
+    o.box(p["name"], f(0, 0, h - 0.05), [ln, wd, 0.05], m, yaw, solid=False)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            o.box(f"{p['name']}_leg", f(sx * (ln / 2 - 0.08), sy * (wd / 2 - 0.08), 0), [0.07, 0.07, h - 0.05], m, yaw,
+                  solid=False)
+    a = _at(p)
+    o.solids.append([round(a[0], 3), round(a[1], 3), ln / 2, wd / 2, round(a[2], 3), round(a[2] + h, 3), round(yaw % 360, 2)])
+
+
+def barrel(o, p):
+    f, _ = _local(p)
+    h, d = p.get("height_m", 0.9), p.get("diameter_m", 0.6)
+    o.pole(p["name"], f(0, 0, 0), f(0, 0, h), d, p.get("material", "timber"))
+    a = _at(p)
+    o.solids.append([round(a[0], 3), round(a[1], 3), d / 2, d / 2, round(a[2], 3), round(a[2] + h, 3), 0.0])
+
+
+def garland(o, p):
+    """A swag of greenery hung between two points, a red berry or bow every few leaves."""
+    a, b = p["from"], p["to"]
+    ln = math.dist(a, b)
+    n = max(4, int(ln / float(p.get("step_m", 0.22))))
+    sag = p.get("sag_m", 0.25)
+    for i in range(n):
+        t = (i + 0.5) / n
+        c = [a[j] + (b[j] - a[j]) * t for j in range(3)]
+        c[2] -= sag * 4 * t * (1 - t)
+        red = i % int(p.get("berry_every", 5)) == 2
+        o.ball(p["name"], c, 0.12 if red else float(p.get("thick_m", 0.2)), "berry_red" if red else "greenery")
+
+
+def star(o, p):
+    """A paper star hung at a point: a small glowing shape (the drawing gives it its points)."""
+    c = _at(p)
+    d = p.get("diameter_m", 0.45)
+    o.ball(p["name"], c, d, "paper_gold")
+    o.box(f"{p['name']}_fin", [c[0], c[1], c[2] - d * 0.7], [d * 1.4, 0.03, d * 1.4], "paper_gold",
+          float(p.get("yaw_deg") or 0.0), solid=False)
+
+
+def lantern(o, p):
+    """A lantern hung at a point or standing on something there: a small lit box and its light."""
+    c = _at(p)
+    o.box(p["name"], [c[0], c[1], c[2] - 0.15], [0.2, 0.2, 0.3], "glow_lamp", 0.0, solid=False)
+    o.box(f"{p['name']}_cap", [c[0], c[1], c[2] + 0.15], [0.26, 0.26, 0.05], "iron", 0.0, solid=False)
+    o.lights.append({"type": "point", "position": [round(v, 3) for v in c], "lumens": p.get("lumens", 700),
+                     "kelvin": p.get("kelvin", 2300), "radius_m": p.get("radius_m", 9), "source_radius_m": 0.08,
+                     "shadows": bool(p.get("shadows", False))})
+
+
 def hill(o, p):
     f, yaw = _local(p)
     sx, sy, sz = p["size_m"]
@@ -368,7 +445,8 @@ def row(o, p):
         i += 1
 
 
-KINDS = {"ship": ship, "row": row, "block": block, "deck": deck, "building": building, "hull": hull, "mast": mast, "pole": pole, "lamp": lamp,
+KINDS = {"ship": ship, "row": row, "bench": bench, "table": table, "barrel": barrel, "garland": garland,
+         "star": star, "lantern": lantern, "block": block, "deck": deck, "building": building, "hull": hull, "mast": mast, "pole": pole, "lamp": lamp,
          "lights": lights, "hill": hill}
 
 
@@ -411,7 +489,7 @@ def for_place(world: dict, place: str) -> dict | None:
     parts = []
     for q in world.get("parts") or []:
         q = dict(q)
-        for k in ("at", "to", "from", "front"):
+        for k in ("at", "to", "from", "front", "center"):
             if isinstance(q.get(k), list):
                 q[k] = pt(q[k] if k == "front" or len(q[k]) > 2 else list(q[k]) + [0.0])
         if isinstance(q.get("stays"), list):
@@ -422,5 +500,7 @@ def for_place(world: dict, place: str) -> dict | None:
     ground = [dict(g, z_m=round(float(g.get("z_m", -0.1)) - oz, 4)) for g in world.get("ground") or []]
     return {"schema": SCHEMA, "stage_m": list(pl["stage_m"]), "ground": ground, "parts": parts,
             "spots": dict(pl.get("spots") or {}), "night": world.get("night"),
+            **({"camera_r_m": pl["camera_r_m"]} if pl.get("camera_r_m") else {}),
+            **({"all_round": True} if pl.get("all_round") else {}),
             **({"materials": world["materials"]} if world.get("materials") else {})}
 
