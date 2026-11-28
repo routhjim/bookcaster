@@ -1902,7 +1902,7 @@ def main():
                     mk = [prev] if prev and any(math.dist(prev, m) < 0.05 for m in v["marks"]) else []
                     c["marks"] = mk + [m for m in v["marks"] if not mk or math.dist(m, mk[0]) >= 0.05]
             sc_ = stature.scale(look_txt.get(next((n for n, c_ in cast.items() if c_["key"] == k), "")))
-            if sc_ < 1.0:                                    # a child: staged at their age's height (stature.py)
+            if abs(sc_ - 1.0) > 0.01:        # a child at their age's height, a grown person at their own (stature.py)
                 c["scale"] = sc_
             lk = (cam0.get("_looks") or {}).get(k)
             if lk in st:
