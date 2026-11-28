@@ -302,6 +302,7 @@ def joint_seen(shot, key, q):
 
 LISTENER_AREA = {"two": 0.01, "ots": 0.03}      # a listener's visible share of the frame
 HEADROOM = {"close": 0.0, "medium": 0.03, "wide": 0.03, "full": 0.03}   # frame share above the hair in a talk shot
+MEDIUM_HEAD_MAX = 0.30       # a medium action shot: the head (brow to chin, 0.24 m) at most this share of the height
 HEAD_HAIR_M = 0.04           # hair and its volume above the measured head top
 HEAD_HALF_M = 0.11           # half the head's width, ears and hair
 
@@ -400,6 +401,18 @@ def framing_why(cam, kind, speaker, listener, ots, show, subjects, res, shot=Non
     # With no speaker the person the shot's line is about leads the same way (11-12: "she gives a start" with her
     # small at the side and a man's back in the middle - the video gave the start to the man, in all three takes).
     lead = speaker or (opts.get("line_subject") if opts.get("line_subject") in subjects else None)
+    # a medium shot of someone doing something (nobody speaking) is from about the waist up: their head no taller
+    # in the frame than MEDIUM_HEAD_MAX. (Aimed at a lifted hand, the search took such shots from 0.6 m: a hat and
+    # a cup filled the frame in ten shots of a toast, 11-28. A talk shot's large face is its own rule.)
+    who_ = lead or (opts.get("subject") if opts.get("subject") in subjects else None)
+    if kind == "medium" and not speaker and who_ and not subjects[who_]["measured"].get("creature") \
+            and "eye_z" in subjects[who_]["measured"]:
+        m_ = subjects[who_]["measured"]
+        top_ = framing.project(cam, [m_["eye_xy"][0], m_["eye_xy"][1], m_["eye_z"] + 0.12], res)
+        chin_ = framing.project(cam, [m_["eye_xy"][0], m_["eye_xy"][1], m_["eye_z"] - 0.12], res)
+        if top_ and chin_ and abs(chin_[1] - top_[1]) > MEDIUM_HEAD_MAX:
+            why.append(f"too close for a medium shot of {who_}: the head is {abs(chin_[1] - top_[1]):.2f} of the "
+                       f"frame's height (at most {MEDIUM_HEAD_MAX})")
     role = "speaker" if speaker else "person the shot is about"
     sh_spk = head_h(cam, subjects[lead]["measured"], res) if lead else 0.0
     keep = {lead, opts.get("subject")}
@@ -765,7 +778,7 @@ ACTION_HANDS_M = {"veil_lift": (0.22, all), "look_at_sleeve": (0.38, any)}   # a
                                                                              # near the chin (both / either), measured
 
 
-PLAY_HANDS = ("play_at_shoulder", "raise_in_hand")       # an instrument played: its arms are the action's own (ue/pose.py), no start to measure
+PLAY_HANDS = ("play_at_shoulder", "raise_in_hand", "hold_at_chest")       # an instrument played: its arms are the action's own (ue/pose.py), no start to measure
 WORK_HANDS = ("tool_raised", "striking_down", "hands_at_work",     # the work start poses (ue/pose.py), measured
               "weapon_ready")                                       # (and a fighter's guard: READY_ACTIONS)
 

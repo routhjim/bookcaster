@@ -55,7 +55,7 @@ WORK_POSES = ["tool_raised", "striking_down", "hands_at_work"]
 # ... and an instrument played, gone on with shot after shot as work is (from_plan.played_on)
 PLAY_POSES = ["play_at_shoulder"]
 # ... and a thing lifted in the hand (the only raised hand on offer was a tool's over its work)
-RAISE_POSES = ["raise_in_hand"]
+RAISE_POSES = ["raise_in_hand", "hold_at_chest"]
 # gaze is not a pose: the listener/speaker rule sets it. Plain words for each, for the owner question
 POSE_WORDS = {"stand_hand_on_mantel": "rests a hand on the mantelpiece", "gesture_point": "points at something",
               "veil_lift": "lifts a veil", "look_at_sleeve": "looks down at a sleeve",
@@ -64,8 +64,9 @@ POSE_WORDS = {"stand_hand_on_mantel": "rests a hand on the mantelpiece", "gestur
               "striking_down": "brings a tool down on the work in front of them",
               "hands_at_work": "works with both hands on something in front of them at waist height",
               "play_at_shoulder": "plays a musical instrument that is held up at the shoulder, under the chin",
-              "raise_in_hand": "lifts what is in their hand up in front of them, at about the height of their face, "
-                               "with no work in front of them"}
+              "raise_in_hand": "lifts what is in their hand up and out in front of them, at about the height of "
+                               "their shoulder, as in a toast, with no work in front of them",
+              "hold_at_chest": "stands holding what is in their hand up before their chest"}
 CAMERAS = ["two_shot", "over_the_shoulder", "single", "close"]
 NOT = "not stated"
 SEED = 7

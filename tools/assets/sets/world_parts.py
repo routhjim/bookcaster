@@ -65,7 +65,8 @@ MATERIALS = {
     "berry_red": {"preset": "painted_wood", "color": "#a3201c", "roughness": [0.3, 0.5]},
     "ribbon_red": {"preset": "fabric", "color": "#9c1f1c"},
     "paper_gold": {"preset": "emissive", "color": "#ffd27a", "nits": 250.0},
-    "glow_warm": {"preset": "emissive", "color": "#ffc27a", "nits": 600.0},
+    "glow_warm": {"preset": "emissive", "color": "#ffb866", "nits": 140.0},
+    "window_frame": {"preset": "painted_wood", "color": "#2a211a", "roughness": [0.5, 0.7]},
     "glow_lamp": {"preset": "emissive", "color": "#ffd59a", "nits": 4000.0},
     "window_dark": {"preset": "painted_wood", "color": "#14161a", "roughness": [0.1, 0.2]},
 }
@@ -143,6 +144,23 @@ def deck(o, p):
                 o.box(f"{p['name']}_rail_{side}", f(x, y), [lx, ly, h], p.get("rail_material", "timber"), yaw)
 
 
+def _panes(o, name, f, yaw, x, y, z, sz):
+    """A window's frame and its bars over the pane (the pane's own box: sz, thin along the wall's normal). (A lit
+    pane alone was a plain bright rectangle, and the drawing made a blank white panel of it, 11-28.)"""
+    thin_x = sz[0] < sz[1]                    # (the pane is thin along x: its face lies in y and z)
+    wide, tall, t = (sz[1] if thin_x else sz[0]), sz[2], 0.05
+    d = max(sz[0], sz[1]) and (sz[0] if thin_x else sz[1]) + 0.04
+
+    def bar(du, dz, lu, lz):
+        size = [d, lu, lz] if thin_x else [lu, d, lz]
+        o.box(f"{name}_bar", f(x + (0 if thin_x else du), y + (du if thin_x else 0), z + dz), size, "window_frame",
+              yaw, solid=False)
+    for du in (-wide / 2, 0.0, wide / 2):                         # the two sides and the middle bar
+        bar(du, 0.0, t, tall)
+    for dz in (0.0, tall / 2 - t / 2, tall - t):                  # sill, middle rail, head
+        bar(0.0, dz, wide + t, t)
+
+
 def building(o, p):
     """Four walls as one solid to the eaves, a pitched or flat roof, windows that glow or are dark."""
     f, yaw = _local(p)
@@ -198,6 +216,7 @@ def building(o, p):
                                 "east": (w / 2, u, [0.08, 0.8, 1.1]), "west": (-w / 2, u, [0.08, 0.8, 1.1])}[side]
                     o.box(f"{n}_window", f(x, y, max(z, 0.9)), sz, "glow_warm" if glow else "window_dark", yaw,
                           solid=False)
+                    _panes(o, f"{n}_window", f, yaw, x, y, max(z, 0.9), sz)
     ds = p.get("door_side")
     if ds:
         x, y, sz = {"south": (0, -d / 2, [1.0, 0.1, 2.0]), "north": (0, d / 2, [1.0, 0.1, 2.0]),
@@ -383,6 +402,7 @@ def ship(o, p):
         for sy in (-1, 1):
             block(o, _sub(p, f, yaw, name="cabin_window", at=[x0 + 0.04, sy * B * 0.28, 1.0], size_m=[0.08, B * 0.16, 0.8],
                           material="glow_warm" if p.get("lit", True) else "window_dark"))
+            _panes(o, f"{p['name']}_cabin_window", f, yaw, x0 + 0.04, sy * B * 0.28, 1.0, [0.08, B * 0.16, 0.8])
         block(o, _sub(p, f, yaw, name="stern_steps", at=[x0 + 0.8, B / 2 - 0.9, 0], size_m=[1.6, 1.0, ch / 2],
                       material="timber"))
     deck(o, _sub(p, f, yaw, name="foredeck", at=[x1 + fore / 2, 0, 0.0], size_m=[fore, B * 0.75], rail_m=0.9,
