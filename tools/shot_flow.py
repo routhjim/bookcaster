@@ -2220,10 +2220,32 @@ def _song_faults(shots: list, sec: float) -> list:
     return out
 
 
+SHOWN_MOST = 80              # the list of a song's shots so far the director reads: its last so many
 SONG_SAME = 0.82             # two action lines this alike (difflib) are the same shot again
 
 
-def _song_repeats(shots: list, shown: list) -> list:
+def _shown_note(shown: list) -> str:
+    """The song's shots so far, as a list the director reads before writing the next passage: what is used up."""
+    rows = [f"{'the singer: ' if x.get('kind') == 'talk' else ''}{str(x.get('action')).strip()[:110]}"
+            for x in shown if str(x.get("action") or "").strip()]
+    if not rows:
+        return ""
+    return ("\nSHOWN SO FAR in this song (" + str(len(rows)) + " shots; each is used up: no shot of this passage "
+            "shows the same person doing the same thing in the same spot again):\n" +
+            "\n".join(f"- {r}" for r in rows[-SHOWN_MOST:]) + "\n")
+
+
+def _trim_turns(turns: list, limit: int) -> list:
+    """The director's conversation as whole turns (a question, its tries, the answer kept): over `limit` characters
+    the older half goes at once, so the turns left stay what the server last read and its cached state serves
+    them (a history rewritten after every passage is read again from the top every time)."""
+    size = lambda ts: sum(len(m["content"]) for t in ts for m in t)
+    while len(turns) > 1 and size(turns) > limit:
+        turns = turns[max(1, len(turns) // 2):]
+    return turns
+
+
+def _song_repeats(shots: list, shown: list, said: list | None = None) -> list:
     """A music video never shows the same thing twice: a shot whose action says what an earlier shot's did, in this
     passage or any passage before it, is another shot to write. `shown`: the action lines of the song's shots so
     far. Talk shots count among themselves (the singer in the same spot doing the same again). (11-28: a song of
@@ -2232,7 +2254,9 @@ def _song_repeats(shots: list, shown: list) -> list:
     import difflib
     out, seen = [], [(str(x.get("kind")), str(x.get("action")).lower()) for x in shown if x.get("action")]
     for i, s_ in enumerate(shots, 1):
-        act = str(s_.get("action") or "").strip().lower()
+        # (the director's own words: with the names swapped for what each one wears, two shots of one person
+        # were alike whatever they did, and most of a song's shots were sent back for nothing, 11-28)
+        act = str((said[i - 1] if said and i <= len(said) else s_.get("action")) or "").strip().lower()
         if not act:
             continue
         kind = "talk" if s_.get("kind") == "talk" else "other"
@@ -2434,7 +2458,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
     where_of = {}                       # where each one was last shown: a talk shot is there
     state, prev_shot, people_here = "(the start of the chapter)" if t_a < 1 else "", None, []
     new_es, by, new_sheets = [], {}, {}
-    system, talk_ = SHOT_RULES.format(maxp=MAX_PEOPLE, closemax=CLOSE_MAX), []
+    system, talk_, turns_ = SHOT_RULES.format(maxp=MAX_PEOPLE, closemax=CLOSE_MAX), [], []
     if song:
         system += SONG_RULES.format(singer=RGB.person(song["singer"]["name"]) or song["singer"]["name"],
                                     beat=SONG_BEAT if BEAT_DRIVE else "")
@@ -2460,6 +2484,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
         if si != cur:                   # a new scene: its place; the conversation starts again (no old shots to copy)
             cur, home = si, sc_["place"] or home
             pair, people_here, where_of, talk_, screen, last_pose, last_at = None, [], {}, [], {}, {}, {}
+            turns_ = []
             carry = {}                  # each one's pose as left: nothing carried into a new scene
             lasts, cut_where = {}, {}   # the same, in each told place; who was last shown in which told place
             holding = {}                # what each one holds now, per place (at_key): talk shots say it (E22)
@@ -2475,8 +2500,13 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                      f"{home}, with {', '.join(sc_['who']) or 'nobody'}. The whole scene, for context (show only what "
                      f"THIS passage tells, never what comes later in it): {sc_.get('what', '')}"
                      + "{CUTS}"
-                     + (f"\nTHE BLOCKING of this scene (yours, from the scene breakdown; every shot keeps it - the same "
-                        f"people in the same places and order, unless a shot shows someone move): {sc_['blocking']}"
+                     + ((f"\nTHE BLOCKING where this scene OPENS (yours, from the scene breakdown): {sc_['blocking']}\n"
+                         f"A song's people do not stay there: in every passage after the first, each person is at "
+                         f"another spot of the place than in the passage before, near another person or another "
+                         f"thing, doing something new with what they hold; say where in \"people\" (\"at\")."
+                         if song else
+                         f"\nTHE BLOCKING of this scene (yours, from the scene breakdown; every shot keeps it - the same "
+                         f"people in the same places and order, unless a shot shows someone move): {sc_['blocking']}")
                         if sc_.get("blocking") else "")
                      + (f"\nThe scene after it (not this one): at {nxt['place']}: {nxt.get('what', '')}" if nxt else ""))
         lines_ = [x for x in sents if x[1] > pa + 0.05 and x[0] < pb - 0.05]
@@ -2554,6 +2584,8 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
         hs = place_sheet.get(home) or {}
         narr = " ".join(z for *_, k_, z in lines_ if k_ != "quote" or song)    # (a song: its words are its story)
         extra = "".join(r for rx, r in RULE_EXTRA if rx.search(narr))     # the narration's own events only
+        if song:
+            extra = _shown_note(song_shown) + extra
         extra = RGB.direction() + extra    # (a song's author's direction, every passage; the chains read it too)
         told = RULE_TOLD.format(others="; ".join(f"{w} (its fixed things: {(place_sheet.get(w) or {}).get('room') or 'as the narration says'})"
                                                   for w in others)) if others else ""
@@ -2594,6 +2626,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                           if isinstance(x, dict) and x.get("kind") != "talk"
                           else x for x in a.get("shots") or []] if isinstance(a.get("shots"), list) else []
             a["_carry"] = crr
+            a["_said"] = [str(x.get("action") or "") for x in a["shots"] if isinstance(x, dict)]
             for x in a["shots"]:
                 if isinstance(x, dict):
                     x["who"] = list(dict.fromkeys(w for w in (cast_of(v, cast) for v in (x.get("who") or [])) if w))
@@ -2602,7 +2635,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             a["shots"] = [x for x in a["shots"] if isinstance(x, dict)]
             ends_ = boundary_runs(a["shots"], *edge)
             faults = _shot_faults(a, cast, sec, quotes, RGB.places() + [home] + others) + _repeats(a, pics_before, pics_scene) + (
-                _song_faults(a["shots"], sec) + _song_repeats(a["shots"], song_shown) if song else []) + [
+                _song_faults(a["shots"], sec) + _song_repeats(a["shots"], song_shown, a["_said"]) if song else []) + [
                 f"shot {i} is at {x.get('place')}: this scene is at {home}" + (f" and may cut to {', '.join(others)}"
                                                                                if others else "")
                 for i, x in enumerate(a["shots"], 1) if x.get("kind") != "talk" and scenes and i - 1 not in ends_ and
@@ -2628,14 +2661,16 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 animate.igpu("strata", log)
                 animate_up = True
             a, faults, scr, reply = {}, [], dict(screen), ""
-            if sum(len(m_["content"]) for m_ in talk_) > HISTORY_CHARS:
-                talk_[:] = talk_[-4:]   # too long (decode slows with context): go on from the last two passages
+            turns_[:] = _trim_turns(turns_, HISTORY_CHARS)      # too long (decode slows with context)
+            talk_[:] = [m_ for t_ in turns_ for m_ in t_]
+            tried_ = None
             turn = [{"role": "user", "content": q0.replace("{fix}", "")}]
             for try_ in range(3):
                 reply, cached = _converse(BC.LLM_URL, BC.LLM_MODEL, [{"role": "system", "content": system}] + talk_ +
                                           turn, max_tokens=5000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)
                 log(f"  passage {pa:.1f} s: {cached} of the prompt's tokens cached")
                 a, faults, scr = process(reply)
+                tried_ = turn + [{"role": "assistant", "content": reply or ""}]     # (what the server last read)
                 if not faults:
                     break
                 log(f"  passage {pa:.1f} s: try {try_ + 1} broke {len(faults)} rule(s): {faults}")   # (11-01: which rules
@@ -2653,8 +2688,10 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             if a.get("shots"):          # kept with its own key, faults and all (10-27 audit: a faulted passage was
                 cp.write_text(json.dumps({"k": k, "reply": reply, "faults": faults,   # re-asked every run)
                                           "ask": {"system": system, "q": q0}}, indent=1))   # (what a miss changed)
+        said_ = a.pop("_said", None) or []
         if song:
-            song_shown += [{"kind": x.get("kind"), "action": x.get("action")} for x in a.get("shots") or []]
+            song_shown += [{"kind": x.get("kind"), "action": w_ or x.get("action")}
+                           for x, w_ in zip(a.get("shots") or [], said_ + [""] * 99)]
         if faults:
             _problem(book, log, f"passage {pa:.1f}-{pb:.1f} s: the director's shots still break the rules: {faults}")
             for x in a.get("shots") or []:      # what would contradict "people" in the picture leaves the setting
@@ -2669,8 +2706,13 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
         screen.update(scr)
         carry = a.pop("_carry", None) or carry
         if a.get("shots"):               # the conversation goes on with this passage and its answer (the bad tries dropped)
-            talk_ += [{"role": "user", "content": q0.replace("{fix}", "")},
-                      {"role": "assistant", "content": reply or json.dumps(a)}]
+            # 11-28: the turn as the server read it, tries and all: the next passage's prompt then starts with what
+            # is cached. (With the bad tries dropped every passage's first call read the whole history again:
+            # 3,050 of up to 20,000 tokens cached.) A cached passage has only its question and answer.
+            turns_.append(tried_ if not hit and tried_ and tried_[-1]["content"] == (reply or "") else
+                          [{"role": "user", "content": q0.replace("{fix}", "")},
+                           {"role": "assistant", "content": reply or json.dumps(a)}])
+            talk_[:] = [m_ for t_ in turns_ for m_ in t_]
         if CHAINS and any(x.get("kind") == "action" for x in a.get("shots") or []):
             def ask_(msgs):
                 nonlocal animate_up
