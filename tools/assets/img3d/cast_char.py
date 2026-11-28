@@ -197,6 +197,71 @@ def line(args, log_file=None):
         time.sleep(10)
 
 
+MIN_AIR = 0.04                   # the least air between arm and body at elbow height in a drawing (pose_gate.py air_at)
+DRAW_WAIT_S = 900                # a round's drawings from a loaded drawer take seconds; its first load a few minutes
+
+
+class DrawSession:
+    """The drawing model loaded once for a figure's whole draw-gate-shape loop: one line entry at the image station
+    whose drawer reads its jobs from a pipe, fed a round at a time. (Each round was its own entry: the model was
+    loaded again for every three drawings, 115 s of loading and warm-up round 37 s of drawing, 11-27. The shape
+    step runs at the engine station meanwhile, on the other card, so the drawer is never put down for it.)"""
+
+    def __init__(self, tag, rdir, log_file):
+        import threading
+        self.fifo = Path(rdir) / "draw.feed"
+        self.log = Path(log_file)
+        if self.fifo.exists():
+            self.fifo.unlink()
+        os.mkfifo(self.fifo)
+        self.fd = os.open(self.fifo, os.O_RDWR)      # (held open: the drawer sees the feed's end only at close())
+        self.res = None
+        self.at = self.log.stat().st_size if self.log.exists() else 0
+
+        def run():
+            self.res = line(["--line-cmd", "image", "refs", "--id", f"cast_{tag}_draws", "--", "bash", "-c",
+                             f"cd {REPO} && bash {CARD} 05 {QWEN_PY} -I tools/qwen_image.py --serve < {self.fifo}"],
+                            self.log)
+        self.th = threading.Thread(target=run, daemon=True)
+        self.th.start()
+
+    def draw(self, jobs, wait_s=DRAW_WAIT_S):
+        """Feed the jobs and wait for the drawer's answer to each. -> {id: its answer row}."""
+        os.write(self.fd, "".join(json.dumps(j) + "\n" for j in jobs).encode())
+        want, got, t0 = {j["id"] for j in jobs}, {}, time.time()
+        while want - set(got):
+            if self.log.exists():
+                with open(self.log, errors="replace") as f:
+                    f.seek(self.at)
+                    for ln in f:
+                        if ln.startswith("{") and ln.rstrip().endswith("}"):
+                            try:
+                                d = json.loads(ln)
+                            except ValueError:
+                                continue
+                            if d.get("id") in want:
+                                got[d["id"]] = d
+            if want - set(got):
+                if not self.th.is_alive():
+                    raise RuntimeError(f"the drawer ended before its drawings were made: "
+                                       f"{(self.res.stdout if self.res else '')[-400:]}")
+                if time.time() - t0 > wait_s:
+                    raise RuntimeError(f"no drawing in {wait_s} s: {sorted(want - set(got))}")
+                time.sleep(2)
+        self.at = self.log.stat().st_size
+        bad = {k: v["error"] for k, v in got.items() if v.get("error")}
+        if bad:
+            raise RuntimeError(f"drawing failed: {bad}")
+        return got
+
+    def close(self):
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+            self.th.join(timeout=300)
+            self.fifo.unlink(missing_ok=True)
+
+
 def mem_wait(gb=25, max_s=5400):
     """Until the machine has GB of memory available (MemAvailable), at most MAX_S seconds."""
     t0 = time.time()
@@ -775,6 +840,9 @@ def main():
             rdir = draw / f"run{run_n}"
             rdir.mkdir()
             deg = deg0
+            sess = DrawSession(tag, rdir, W / f"draw_run{run_n}.log")
+            import atexit
+            atexit.register(sess.close)          # (a build that stops in the loop still gives the card back)
             for rnd in range(a.rounds):
                 # a round that fails raises the arms 6 degrees and holds the pose map harder; the canvas is wide
                 # enough for the hands at any of these angles. A mesh whose arm is webbed to the body (webbed())
@@ -799,21 +867,26 @@ def main():
                         for s_ in seeds]
                 jl = rdir / f"jobs_r{rnd}.jsonl"
                 jl.write_text("".join(json.dumps(j) + "\n" for j in jobs))
-                p = line(["--line-cmd", "image", "refs", "--id", f"cast_{tag}_draw{run_n}_{rnd}", "--", "bash", "-c",
-                          f"cd {REPO} && bash {CARD} 05 {QWEN_PY} -I tools/qwen_image.py --serve < {jl}"],
-                         W / f"draw_r{rnd}.log")
-                if p.returncode:
-                    raise RuntimeError(f"drawing failed: {p.stdout[-800:]}")
+                try:
+                    sess.draw(jobs)
+                except Exception:
+                    sess.close()
+                    raise
                 passing = []
+                # the elbow's height in the drawing: lower in a child, and under headwear (the mesh gate's own rule)
+                ca0 = child_armpit(a.look) - (HEADWEAR_TALLER if hw_ else 0.0)
                 for j in jobs:
                     g = subprocess.run([sys.executable, str(HERE / "pose_gate.py"), j["path"], "--min-armpit",
-                                        str(child_armpit(a.look))], capture_output=True, text=True)
+                                        str(child_armpit(a.look)), "--min-air", str(MIN_AIR),
+                                        "--elbow", str(round(0.68 - (0.70 - ca0), 3))], capture_output=True, text=True)
                     res = json.loads(g.stdout.strip().splitlines()[-1]) if g.stdout.strip() else {"file": j["path"]}
                     res["pass"] = g.returncode == 0
                     tried.append(res)
                     if res["pass"]:
                         sides = [v for k, v in res.items() if isinstance(v, dict) and "angle_deg" in v]
-                        passing.append((min((s_.get("angle_deg") or 0) * (s_.get("armpit") or 0) for s_ in sides),
+                        # the most air at the elbow first (what the mesh gate fails on), then the widest arms
+                        passing.append(((min(MIN_AIR if s_.get("air") is None else s_["air"] for s_ in sides),
+                                         min((s_.get("angle_deg") or 0) * (s_.get("armpit") or 0) for s_ in sides)),
                                         j["path"]))
                 if hw_ and passing:
                     hg = rdir / f"head_r{rnd}.json"
@@ -831,7 +904,8 @@ def main():
                 for _sc, path in sorted(passing, reverse=True):
                     out = rdir / (Path(path).stem + ".glb")
                     env = ["env", f"ASSETS_TRELLIS_OMP={OMP}"] if OMP else []
-                    p = line(["--line-cmd", "blender", "shape", "--id", f"cast_{tag}_{run_n}_{Path(path).stem}", "--"] + env +
+                    # (at the engine station: the other card, the drawer stays loaded on its own)
+                    p = line(["--line-cmd", "engine", "shape", "--id", f"cast_{tag}_{run_n}_{Path(path).stem}", "--"] + env +
                              [sys.executable, str(HERE / "img3d.py"), path, str(out), "--res", "1024", "--build", "rocm"],
                              W / f"shape_{Path(path).stem}.log")
                     if p.returncode or not out.exists():
@@ -856,6 +930,7 @@ def main():
                         break
                 if chosen:
                     break
+            sess.close()
             CH["gate"] = {"drawings": tried, "meshes": meshes, "chosen": chosen[0] if chosen else None,
                           "rounds": rnd + 1}
             gate_p.write_text(json.dumps(CH["gate"], indent=1))
