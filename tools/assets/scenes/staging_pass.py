@@ -29,6 +29,7 @@ Output: {"in_room": {shot: [names]}, "move_end": {shot: {name: thing}}, "worn_st
 from __future__ import annotations
 
 import hashlib
+import os
 import json
 import re
 import sys
@@ -70,6 +71,7 @@ POSE_WORDS = {"stand_hand_on_mantel": "rests a hand on the mantelpiece", "gestur
 CAMERAS = ["two_shot", "over_the_shoulder", "single", "close"]
 NOT = "not stated"
 SEED = 7
+TEMPERATURE = float(os.environ.get("STAGING_PASS_TEMPERATURE", "0"))   # above 0 the repeats are real
 
 
 def span(timeline: list, t0: float, t1: float) -> str:
@@ -165,12 +167,17 @@ class Asker:
         self.asked = self.calls = self.cached = self.split = 0
 
     def one(self, prompt: str, rep: int) -> str:
+        if rep and TEMPERATURE == 0:
+            # the same prompt, seed and temperature 0: the model's answer is the first one again. (Asked three
+            # times each, 303 questions were 801 calls and 8 minutes of a run, 11-28; in 31 runs no repeat ever
+            # differed.) The repeats are for a temperature above 0.
+            return self.one(prompt, 0)
         key = hashlib.sha256(f"{rep}\n{prompt}".encode()).hexdigest()[:24]
         f = self.cache / f"{key}.txt"
         if f.exists():
             self.cached += 1
             return f.read_text()
-        body = {"model": "default", "messages": [{"role": "user", "content": prompt}], "temperature": 0.0,
+        body = {"model": "default", "messages": [{"role": "user", "content": prompt}], "temperature": TEMPERATURE,
                 "seed": SEED, "max_tokens": 60, "chat_template_kwargs": {"enable_thinking": False}}
         req = Request(self.url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         with urlopen(req, timeout=600) as r:

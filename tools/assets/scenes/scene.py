@@ -294,6 +294,9 @@ def main():
     ap.add_argument("spec")
     ap.add_argument("--cameras", default="")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--keep", action="store_true", help="keep the posed scene in the editor for a next job of the "
+                    "same scene and poses (only its cameras are rendered then)")
+    ap.add_argument("--release", action="store_true", help="let a kept scene go; nothing is rendered")
     ap.add_argument("--timeout", type=float, default=1800)
     a = ap.parse_args()
     t_all = time.time()
@@ -303,11 +306,13 @@ def main():
     (odir / "sched").mkdir(parents=True, exist_ok=True)
     job["out"] = str(odir)
     job["result"] = str(odir / "result.json")
+    if a.keep or a.release:              # (ue/scene_job.py run: the posed scene kept for the next cameras)
+        job["keep"], job["release"] = bool(a.keep), bool(a.release)
     wrote = ensure_raytracing(proj)
     if wrote:
         log(f"wrote ray-tracing settings into {proj.parent / 'Config' / 'DefaultEngine.ini'}: {wrote} "
             f"(the next editor start compiles shaders)")
-    outs = [str(odir / f"{c['name']}.png") for c in job["cameras"]] + [job["result"]]
+    outs = ([] if a.release else [str(odir / f"{c['name']}.png") for c in job["cameras"]]) + [job["result"]]
     sj = {"project": str(proj), "script": str(HERE / "ue" / "scene_job.py"), "job": job, "outputs": outs,
           "timeout_s": a.timeout, "id": f"scene_{spec['id']}", "log_dir": str(odir / "sched")}
     jp = odir / "job.json"

@@ -657,6 +657,47 @@ def make(req: dict, library: Path, seed: int = 11, run=subprocess.run) -> dict:
 PIECE_JOBS = max(1, int(os.environ.get("ASSETS_PIECE_JOBS", "2")))
 
 
+def batch_job(req: dict, seed: int) -> dict | None:
+    """The first drawing of a request as one job of ref_draw.py's batch, or None when its drawing is there, or is
+    not a reference sheet (a panorama, a relief)."""
+    plan = req["plan"]
+    steps = {s_["step"]: s_ for s_ in plan["steps"]}
+    dv = list((steps.get("draw") or {}).get("argv") or [])
+    i = next((k for k, v in enumerate(dv) if str(v).endswith("ref_draw.py")), -1)
+    if i < 0 or dv[i + 1:i + 2] != ["draw"] or (steps.get("spec") or {}).get("spec", {}).get("made_as") == "relief":
+        return None
+    did = plan["draw_id"]
+    if (REFS / steps["draw"].get("ref_id", did) / steps["draw"].get("picture", "three_quarter.png")).exists():
+        return None
+    rest = dv[i + 3:]
+    opt = lambda k, d="": rest[rest.index(k) + 1] if k in rest and rest.index(k) + 1 < len(rest) else d
+    src = rest[rest.index("--sources") + 1:] if "--sources" in rest else []
+    return {"id": dv[i + 2], "desc": opt("--desc"), "recipe": opt("--recipe", "sheet"), "seed": seed,
+            "sources": [x for x in src if not str(x).startswith("--")], "_line": dv[:i - 1], "_py": dv[i - 1],
+            "_tool": dv[i]}
+
+
+def draw_first(uniq: list, seed: int, run, work: Path | None = None) -> int:
+    """Every piece's first drawing in ONE entry of the line, the drawing model loaded once. (Each piece's drawing
+    was its own entry: about 110 s each, nearly all of it loading the model again; five set pieces and three
+    things for the hand were 15 minutes of a run, 11-28.) A try's own draw step finds its drawing there and goes
+    on to the shape; a drawing that failed here is drawn by its try as before. -> how many were asked for."""
+    jobs = [j for j in (batch_job(p["request"], seed) for p in uniq) if j]
+    if len(jobs) < 2:
+        return 0
+    head = jobs[0]
+    cut = head["_line"].index("--line-cmd") if "--line-cmd" in head["_line"] else len(head["_line"])
+    work = Path(work or (C.UE_HOME / "lab" / "img3d_props"))
+    work.mkdir(parents=True, exist_ok=True)
+    jf = work / f"draw_batch_{head['id']}.json"
+    jf.write_text(json.dumps([{k: v for k, v in j.items() if not k.startswith("_")} for j in jobs], indent=1))
+    argv = head["_line"][:cut] + ["--line-cmd", C.IMAGE_STATION, "refs", "--id", f"gen_draw_batch_{head['id']}", "--",
+                                  head["_py"], head["_tool"], "batch", str(jf)]
+    r = run(argv)
+    log(f"{len(jobs)} first drawings in one entry rc={r.returncode}")
+    return len(jobs)
+
+
 def make_all(todo: list, library: Path, seed: int = 11, make_=None, jobs: int | None = None) -> dict:
     """{asset id: make()'s result} for the pieces to make, each asset once (many pieces of one look are one asset),
     PIECE_JOBS at a time: a piece is drawn on one card and shaped on the other, so two in step keep both at work
@@ -665,6 +706,8 @@ def make_all(todo: list, library: Path, seed: int = 11, make_=None, jobs: int | 
     from concurrent.futures import ThreadPoolExecutor
     make_ = make_ or make
     uniq = list({p["request"]["asset_id"]: p for p in todo}.values())
+    if make_ is make:
+        draw_first([p for p in uniq if not record(p["request"]["asset_id"], library)], seed, subprocess.run)
     with ThreadPoolExecutor(max_workers=jobs or PIECE_JOBS) as ex:
         res = list(ex.map(lambda p: make_(p["request"], library, seed), uniq))
     return {p["request"]["asset_id"]: r for p, r in zip(uniq, res)}
