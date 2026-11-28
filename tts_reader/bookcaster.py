@@ -3070,8 +3070,14 @@ def main(argv: list[str] | None = None) -> int:
             print("no finished videos to send")
     elif a.cmd in ("tidy", "archive"):
         from . import tidy as TD
+        ue_home = Path(os.environ.get("ASSETS_UE_HOME", "~/ue")).expanduser()
+        if a.cmd == "tidy" and a.book == "3d":          # the 3D build area alone (shared by every book)
+            TD.tidy_builds(ue_home, do=a.do)
+            return 0
         books = [book_dir(a.book)] if a.book else [d.parent for d in sorted(HOME.glob("*/book.txt"))]
         total, bad = 0, 0
+        if a.cmd == "tidy" and not a.book:
+            total += TD.tidy_builds(ue_home, do=a.do)
         for d in books:
             if a.cmd == "archive":
                 bad += bool(TD.archive(d, Path(a.to or ARCHIVE).expanduser()))
@@ -3113,6 +3119,7 @@ def main(argv: list[str] | None = None) -> int:
                 from . import tidy as TD
                 try:
                     TD.tidy(Path(a.book), do=True, kinds=TD.AUTO)
+                    TD.tidy_builds(Path(os.environ.get("ASSETS_UE_HOME", "~/ue")).expanduser(), do=True)
                 except OSError as e:
                     print(f"tidy: {e}")
             return rc

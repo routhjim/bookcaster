@@ -79,3 +79,33 @@ def test_archive_copies_the_book_without_its_waste(tmp_path):
     assert (c / "work/video/charlora/orla/lora/step_00200.safetensors").exists() and (c / "out/a.mp4").exists()
     assert not (c / "work/video/charlora/orla/lora.prev").exists() and not (c / "work/video/01_ch/mannequin").exists()
     assert (c / "work/video/charlora/tam/lora.prev").exists()
+
+
+def test_3d_build_area_keeps_final_objects_and_unfinished_work(tmp_path):
+    import json, os, time
+    from tts_reader import tidy as TD
+    ue = tmp_path / "ue"
+    w, lib = ue / "lab" / "img3d_props", ue / "library"
+    w.mkdir(parents=True)
+    for did in ("mug_gen_aa_01", "jetty_gen_bb_01", "new_gen_cc_01"):
+        for e in (".glb", ".ply", "_base.png", "_cutout.png", ".json", ".log"):
+            (w / f"{did}{e}").write_bytes(b"x" * 10)
+    (w / "lone.ply").write_bytes(b"x")                              # no model beside it: not the shape model's
+    old = time.time() - 3 * 86400
+    for f in w.iterdir():
+        if not f.name.startswith("new_"):
+            os.utime(f, (old, old))
+    d = lib / "prop" / "mug_gen_aa_01_tr" / "export"
+    d.mkdir(parents=True)
+    (d / "mug_gen_aa_01_tr.glb").write_bytes(b"x")
+    (lib / "manifest.json").write_text(json.dumps({"assets": {
+        "mug_gen_aa_01_tr": {"dir": "prop/mug_gen_aa_01_tr", "checks_passed": True},
+        "jetty_gen_bb_01_tr": {"dir": "prop/jetty_gen_bb_01_tr", "checks_passed": False}}}))
+    got = sorted((p.name, k) for p, k, _ in TD.build_waste(ue))
+    assert got == [("jetty_gen_bb_01.ply", "cloud"), ("mug_gen_aa_01.glb", "shaped"), ("mug_gen_aa_01.ply", "cloud"),
+                   ("mug_gen_aa_01_base.png", "shaped"), ("mug_gen_aa_01_cutout.png", "shaped")], got
+    TD.tidy_builds(ue, do=True, log=lambda *_: None)
+    left = sorted(f.name for f in w.iterdir())
+    assert "mug_gen_aa_01.json" in left and "mug_gen_aa_01.log" in left and "mug_gen_aa_01.glb" not in left
+    assert "jetty_gen_bb_01.glb" in left and "new_gen_cc_01.ply" in left and "lone.ply" in left
+    assert (d / "mug_gen_aa_01_tr.glb").exists()                    # the library is never touched
