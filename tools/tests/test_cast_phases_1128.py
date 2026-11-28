@@ -65,8 +65,10 @@ def test_the_models_are_loaded_once_and_no_step_asks_for_a_card_that_is_held(tmp
     # A: the new figure's sheet before any session is open (it needs the image card), then its body while the
     # drawing model is loading and before the shape generator takes the engine's card
     assert calls[0] == ("orla", ("--until", "choose"), False, False)
-    assert calls[1] == ("orla", ("--until", "mh"), False, True) and FakeSession.made[0] == "Draw"
-    calls.pop(0)
+    # (every figure's body before the shape session exists, a figure made again as much as a new one)
+    assert sorted(calls[1:4]) == sorted((n, ("--until", "mh"), False, True) for n in ("orla", "tam", "bryn"))
+    assert FakeSession.made[0] == "Draw"
+    del calls[0:3]
     # B: every figure's drawings and shape, fed to the kept sessions
     assert calls[1:4] == [("orla", ("--until", "shape"), True, True),
                           ("tam", ("--from", "draw", "--until", "shape"), True, True),
