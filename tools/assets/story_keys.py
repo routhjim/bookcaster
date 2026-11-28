@@ -1111,6 +1111,8 @@ class Story:
         ch = json.loads((bw / "choices.json").read_text()) if (bw / "choices.json").exists() else {}
         bp = (ch.get("mh_build") or {}).get("blueprint") or f"/Game/MetaHumans/{mh}/BP_{mh}"
         fbx = bw / "fbx"                                 # (the base build's body and head of that MetaHuman)
+        if ch.get("body_library"):                       # (a base figure on the library's body of its kind)
+            fbx = C.LIBRARY / "presets" / "bodies" / mh / "fbx"
         ow = self.outfit_words(name, r)
         vid = WD.variant_id(base, r["id"])
         w = self.work / "cast" / pr["slug"] / r["variant"]
