@@ -97,3 +97,30 @@ def test_a_drawer_that_dies_is_said_not_waited_for(tmp_path, monkeypatch):
         assert "drawer ended" in str(exc)
     finally:
         s.close()
+
+
+def test_the_generator_is_started_once_and_a_failed_shape_is_one_more_try(tmp_path, monkeypatch):
+    import importlib
+    import subprocess
+    CC = importlib.import_module("cast_char")
+    started = []
+
+    def fake_line(args, log_file=None):
+        """A shape generator: answers each job row; a picture named bad fails."""
+        started.append(args)
+        with open(args[-1]) as f, open(log_file, "a") as out:
+            for row in f:
+                j = json.loads(row)
+                ok = "bad" not in j["image"]
+                if ok:
+                    Path(j["out"]).write_text("mesh")
+                out.write("[img3d] 00:00:00 some progress line\n")
+                out.write(json.dumps({"id": j["id"], "rc": 0 if ok else 1, "seconds": 0.0}) + "\n")
+                out.flush()
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+    monkeypatch.setattr(CC, "line", fake_line)
+    s = CC.ShapeSession("t", tmp_path, tmp_path / "shape.log")
+    assert s.shape("a", tmp_path / "bad.png", tmp_path / "a.glb")["rc"] == 1      # (said, not raised)
+    assert s.shape("b", tmp_path / "good.png", tmp_path / "b.glb")["rc"] == 0 and (tmp_path / "b.glb").exists()
+    s.close()
+    assert len(started) == 1 and "engine" in started[0] and "--serve" in started[0]

@@ -207,9 +207,12 @@ class DrawSession:
     loaded again for every three drawings, 115 s of loading and warm-up round 37 s of drawing, 11-27. The shape
     step runs at the engine station meanwhile, on the other card, so the drawer is never put down for it.)"""
 
+    FEED = "draw.feed"
+    STRICT = True                    # (a drawing that fails stops the build; a shape that fails is one more try)
+
     def __init__(self, tag, rdir, log_file):
         import threading
-        self.fifo = Path(rdir) / "draw.feed"
+        self.fifo = Path(rdir) / self.FEED
         self.log = Path(log_file)
         if self.fifo.exists():
             self.fifo.unlink()
@@ -219,11 +222,13 @@ class DrawSession:
         self.at = self.log.stat().st_size if self.log.exists() else 0
 
         def run():
-            self.res = line(["--line-cmd", "image", "refs", "--id", f"cast_{tag}_draws", "--", "bash", "-c",
-                             f"cd {REPO} && bash {CARD} 05 {QWEN_PY} -I tools/qwen_image.py --serve < {self.fifo}"],
-                            self.log)
+            self.res = line(self.entry(tag), self.log)
         self.th = threading.Thread(target=run, daemon=True)
         self.th.start()
+
+    def entry(self, tag):
+        return ["--line-cmd", "image", "refs", "--id", f"cast_{tag}_draws", "--", "bash", "-c",
+                f"cd {REPO} && bash {CARD} 05 {QWEN_PY} -I tools/qwen_image.py --serve < {self.fifo}"]
 
     def draw(self, jobs, wait_s=DRAW_WAIT_S):
         """Feed the jobs and wait for the drawer's answer to each. -> {id: its answer row}."""
@@ -250,7 +255,7 @@ class DrawSession:
                 time.sleep(2)
         self.at = self.log.stat().st_size
         bad = {k: v["error"] for k, v in got.items() if v.get("error")}
-        if bad:
+        if bad and self.STRICT:
             raise RuntimeError(f"drawing failed: {bad}")
         return got
 
@@ -260,6 +265,25 @@ class DrawSession:
             self.fd = None
             self.th.join(timeout=300)
             self.fifo.unlink(missing_ok=True)
+
+
+SHAPE_WAIT_S = 1500              # one shape with its weights to load, at full resolution, is a few minutes
+
+
+class ShapeSession(DrawSession):
+    """The generator kept running for a figure's whole loop, at the engine station on the other card (img3d.py
+    --serve): its weights are loaded once, not once for every drawing that is shaped."""
+    FEED = "shape.feed"
+    STRICT = False
+
+    def entry(self, tag):
+        env = ["env", f"ASSETS_TRELLIS_OMP={OMP}"] if OMP else []
+        return ["--line-cmd", "engine", "shape", "--id", f"cast_{tag}_shapes", "--"] + env + [
+            sys.executable, str(HERE / "img3d.py"), "--serve", str(self.fifo)]
+
+    def shape(self, jid, image, out):
+        """-> the answer row of one shape ({"rc", "seconds"}); a failed shape is a row with rc != 0."""
+        return self.draw([{"id": jid, "image": str(image), "out": str(out), "res": 1024}], SHAPE_WAIT_S)[jid]
 
 
 def mem_wait(gb=25, max_s=5400):
@@ -841,8 +865,14 @@ def main():
             rdir.mkdir()
             deg = deg0
             sess = DrawSession(tag, rdir, W / f"draw_run{run_n}.log")
+            if str(HERE) not in sys.path:
+                sys.path.insert(0, str(HERE))
+            import img3d as _I3
+            shapes = ShapeSession(tag, rdir, W / f"shape_run{run_n}.log") if _I3.serve_build() else None
             import atexit
             atexit.register(sess.close)          # (a build that stops in the loop still gives the card back)
+            if shapes:
+                atexit.register(shapes.close)
             for rnd in range(a.rounds):
                 # a round that fails raises the arms 6 degrees and holds the pose map harder; the canvas is wide
                 # enough for the hands at any of these angles. A mesh whose arm is webbed to the body (webbed())
@@ -905,12 +935,23 @@ def main():
                     out = rdir / (Path(path).stem + ".glb")
                     env = ["env", f"ASSETS_TRELLIS_OMP={OMP}"] if OMP else []
                     # (at the engine station: the other card, the drawer stays loaded on its own)
-                    p = line(["--line-cmd", "engine", "shape", "--id", f"cast_{tag}_{run_n}_{Path(path).stem}", "--"] + env +
-                             [sys.executable, str(HERE / "img3d.py"), path, str(out), "--res", "1024", "--build", "rocm"],
-                             W / f"shape_{Path(path).stem}.log")
-                    if p.returncode or not out.exists():
-                        meshes.append({"file": str(out), "error": p.stdout[-300:]})
-                        continue
+                    if shapes:
+                        try:
+                            ans = shapes.shape(f"{tag}_{run_n}_{Path(path).stem}", path, out)
+                        except RuntimeError as exc:          # (the generator itself ended: one process a shape)
+                            log(f"the shape generator ended ({str(exc)[:160]}); shapes run one at a time")
+                            shapes.close()
+                            shapes, ans = None, None
+                        if ans is not None and (ans.get("rc") or not out.exists()):
+                            meshes.append({"file": str(out), "error": json.dumps(ans)[:300]})
+                            continue
+                    if not shapes and not out.exists():
+                        p = line(["--line-cmd", "engine", "shape", "--id", f"cast_{tag}_{run_n}_{Path(path).stem}", "--"] + env +
+                                 [sys.executable, str(HERE / "img3d.py"), path, str(out), "--res", "1024", "--build", "rocm"],
+                                 W / f"shape_{Path(path).stem}.log")
+                        if p.returncode or not out.exists():
+                            meshes.append({"file": str(out), "error": p.stdout[-300:]})
+                            continue
                     ca_ = child_armpit(a.look)                 # (a child's armpit and elbow sit lower: see there)
                     # (headwear stands over the crown: the armpit and the elbow are lower shares of a taller whole.
                     # Nine helmed meshes in a row missed the gate at 0.66 to 0.68 of 0.70, 11-19)
@@ -931,6 +972,8 @@ def main():
                 if chosen:
                     break
             sess.close()
+            if shapes:
+                shapes.close()
             CH["gate"] = {"drawings": tried, "meshes": meshes, "chosen": chosen[0] if chosen else None,
                           "rounds": rnd + 1}
             gate_p.write_text(json.dumps(CH["gate"], indent=1))
