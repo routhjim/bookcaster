@@ -73,9 +73,23 @@ def take_lock(dev, poll=2.0):
     return fd
 
 
+SERVE_BUILD = os.environ.get("ASSETS_TRELLIS_SERVE_BUILD", "rocm2")   # a build whose trellis-cli has --serve
+
+
+def serve_build():
+    """The build to serve from, or None when this machine has none (each shape then runs as its own process)."""
+    b = HOME_T / f"bin-{SERVE_BUILD}"
+    return SERVE_BUILD if (b / "trellis-cli").exists() else None
+
+
 def device_env(dev, build):
     """Environment that shows the port exactly one device: dev (a card's PCI bus or "igpu")."""
     bus = C.IGPU_BUS if dev == "igpu" else dev
+    # (every ROCm shape, a prop's as much as a figure's, runs the build made on this machine when there is one:
+    # the same generator with its host-side steps threaded, about a third quicker a shape, 11-28;
+    # ASSETS_TRELLIS_PLAIN=1 keeps the packaged build)
+    if build == "rocm" and serve_build() and dev != "igpu" and not os.environ.get("ASSETS_TRELLIS_PLAIN"):
+        build = SERVE_BUILD
     bindir = HOME_T / f"bin-{build}"
     env = dict(os.environ)
     if build == "vulkan":
@@ -91,15 +105,6 @@ def device_env(dev, build):
         if dev == "igpu":
             env["HSA_CU_MASK"] = f"{idx}:0-38"              # one CU left for the desktop
     return env, bindir
-
-
-SERVE_BUILD = os.environ.get("ASSETS_TRELLIS_SERVE_BUILD", "rocm2")   # a build whose trellis-cli has --serve
-
-
-def serve_build():
-    """The build to serve from, or None when this machine has none (each shape then runs as its own process)."""
-    b = HOME_T / f"bin-{SERVE_BUILD}"
-    return SERVE_BUILD if (b / "trellis-cli").exists() else None
 
 
 def inner_wall(out, dev, logp, stage_t):
