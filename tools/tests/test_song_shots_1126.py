@@ -28,7 +28,7 @@ def test_talk_shots_take_at_most_half_a_passage():
     assert any("at most half" in x for x in f), f
     assert SF._song_faults([sh(0, "talk"), sh(3, "quiet"), sh(6, "action"), sh(9, "talk")], 12.0) == []
     assert SF._song_faults([sh(0, "talk")], 4.0) == []          # one short line, shown whole
-    assert "_song_faults(a[\"shots\"], sec) + _song_repeats(a[\"shots\"], song_shown) if song else []" in \
+    assert "_song_faults(a[\"shots\"], sec) + _song_repeats(a[\"shots\"], song_shown, a[\"_said\"]) if song else []" in \
         Path(SF.__file__).read_text()                               # (a song only)
     assert "never run back to back" in SF.SONG_RULES and "at most half" in SF.SONG_RULES
 
