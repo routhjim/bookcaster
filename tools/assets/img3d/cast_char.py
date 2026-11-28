@@ -943,8 +943,10 @@ def main():
                 # the elbow's height in the drawing: lower in a child, and under headwear (the mesh gate's own rule)
                 ca0 = child_armpit(a.look) - (HEADWEAR_TALLER if hw_ else 0.0)
                 for j in jobs:
+                    # (under headwear the armpit is a lower share of a taller whole, in the drawing as in the mesh:
+                    # a hatted man's fifteen drawings all read 0.67 to 0.69 of the bare-headed 0.70, 11-28)
                     g = subprocess.run([sys.executable, str(HERE / "pose_gate.py"), j["path"], "--min-armpit",
-                                        str(child_armpit(a.look)), "--min-air", str(MIN_AIR),
+                                        str(round(ca0, 3)), "--min-air", str(MIN_AIR),
                                         "--elbow", str(round(0.68 - (0.70 - ca0), 3))], capture_output=True, text=True)
                     res = json.loads(g.stdout.strip().splitlines()[-1]) if g.stdout.strip() else {"file": j["path"]}
                     res["pass"] = g.returncode == 0

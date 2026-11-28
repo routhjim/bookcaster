@@ -190,7 +190,7 @@ def gate(path, key, min_angle, min_armpit, min_air=0.0, elbow=0.68):
                 continue
             ap, ang = pk
             air = air_at(fg, top, bot, cx, sgn, elbow)
-            p = ang >= min_angle and ap >= min_armpit and (air is None or air >= min_air)
+            p = bool(ang >= min_angle and ap >= min_armpit and (air is None or air >= min_air))
             out[side] = {"armpit": round(ap, 3), "angle_deg": round(ang, 1), "pass": p, "by": "columns",
                          "air": None if air is None else round(air, 3)}
             ok &= p
@@ -200,7 +200,7 @@ def gate(path, key, min_angle, min_armpit, min_air=0.0, elbow=0.68):
         ang = float(np.degrees(np.arctan(abs(k))))
         ap = float((bot - armpit) / H)
         air = air_at(fg, top, bot, cx, sgn, elbow)
-        p = ang >= min_angle and ap >= min_armpit and (air is None or air >= min_air)
+        p = bool(ang >= min_angle and ap >= min_armpit and (air is None or air >= min_air))
         out[side] = {"armpit": round(ap, 3), "angle_deg": round(ang, 1), "pass": p,
                      "air": None if air is None else round(air, 3)}
         ok &= p
