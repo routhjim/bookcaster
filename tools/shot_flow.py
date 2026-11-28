@@ -241,6 +241,12 @@ them. The song's own recording is the whole sound of the film; nobody speaks.
 - Cut with the music: shots change at the start of a line or in the music between lines, and a new section of the
   song brings a new view. A stretch with no singing shows the place and its people.
 - A section heard again is never the same shots again: other angles, other people, the story moved on.
+- No two shots of the whole song show the same thing: every shot's action says something no shot before it said.
+  The singer is one of the people there, not the only one: in every passage at least one shot is another person
+  of the scene alone, doing what the story gives THEM to do with what they hold, and over the song each of the
+  scene's people gets shots of their own.
+- People move as the song goes on: at a new section say where each one is now (another spot of the place, nearer
+  another person, at another thing), so the same person is not in the same spot from the first line to the last.
 """
 # (a song's breakdown only, so no book's cached breakdown is asked again: 11-08, the cabin was "Ship Deck (inside)")
 SIDES_RULE = (" A new place's \"(inside)\" or \"(outside)\" only ever means the inside or the outside of the SAME "
@@ -2214,6 +2220,33 @@ def _song_faults(shots: list, sec: float) -> list:
     return out
 
 
+SONG_SAME = 0.82             # two action lines this alike (difflib) are the same shot again
+
+
+def _song_repeats(shots: list, shown: list) -> list:
+    """A music video never shows the same thing twice: a shot whose action says what an earlier shot's did, in this
+    passage or any passage before it, is another shot to write. `shown`: the action lines of the song's shots so
+    far. Talk shots count among themselves (the singer in the same spot doing the same again). (11-28: a song of
+    nine passages came back as three shots over and over, one line of a toast ten times word for word; the rule
+    "a section heard again is never the same shots again" had no check to hold it.)"""
+    import difflib
+    out, seen = [], [(str(x.get("kind")), str(x.get("action")).lower()) for x in shown if x.get("action")]
+    for i, s_ in enumerate(shots, 1):
+        act = str(s_.get("action") or "").strip().lower()
+        if not act:
+            continue
+        kind = "talk" if s_.get("kind") == "talk" else "other"
+        if any((k == "talk") == (kind == "talk") and difflib.SequenceMatcher(None, act, e).ratio() >= SONG_SAME
+               for k, e in seen):
+            out.append(f"shot {i} shows again what an earlier shot of the song showed (\"{act[:70]}\"): show "
+                       + ("the singer somewhere else in the place, with other people, doing something else"
+                          if kind == "talk" else
+                          "someone else of the scene doing what the story gives them to do, or another thing the "
+                          "lines sing of, or the same person doing something new"))
+        seen.append((str(s_.get("kind")), act))
+    return out
+
+
 LAYOUT_ASK = ("In one or two plain sentences, say where each piece of furniture and each fixture of this room is in the "
               "picture: on the left, in the centre or on the right, and in the foreground or against the back wall. "
               "Furniture and fixtures only, no colours, no light.")
@@ -2410,6 +2443,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
     grp_of = (lambda t: next((bool(x.get("group")) for x in reversed(tl) if float(x["t"]) <= t + 1e-3), False)) \
         if song else None              # (a song's line sung by many: song.py's "group")
     pics_before, pics_scene, screen, last_pose, last_at, carry = [], [], {}, {}, {}, {}
+    song_shown = []                          # a song's shots so far (kind, action): none is shown again
     pair, lasts, cut_where, holding = None, {}, {}, {}
     animate_up = False
     loraed = None                       # the book's people with a built LoRA (told-place shots; asked once)
@@ -2568,7 +2602,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             a["shots"] = [x for x in a["shots"] if isinstance(x, dict)]
             ends_ = boundary_runs(a["shots"], *edge)
             faults = _shot_faults(a, cast, sec, quotes, RGB.places() + [home] + others) + _repeats(a, pics_before, pics_scene) + (
-                _song_faults(a["shots"], sec) if song else []) + [
+                _song_faults(a["shots"], sec) + _song_repeats(a["shots"], song_shown) if song else []) + [
                 f"shot {i} is at {x.get('place')}: this scene is at {home}" + (f" and may cut to {', '.join(others)}"
                                                                                if others else "")
                 for i, x in enumerate(a["shots"], 1) if x.get("kind") != "talk" and scenes and i - 1 not in ends_ and
@@ -2619,6 +2653,8 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             if a.get("shots"):          # kept with its own key, faults and all (10-27 audit: a faulted passage was
                 cp.write_text(json.dumps({"k": k, "reply": reply, "faults": faults,   # re-asked every run)
                                           "ask": {"system": system, "q": q0}}, indent=1))   # (what a miss changed)
+        if song:
+            song_shown += [{"kind": x.get("kind"), "action": x.get("action")} for x in a.get("shots") or []]
         if faults:
             _problem(book, log, f"passage {pa:.1f}-{pb:.1f} s: the director's shots still break the rules: {faults}")
             for x in a.get("shots") or []:      # what would contradict "people" in the picture leaves the setting

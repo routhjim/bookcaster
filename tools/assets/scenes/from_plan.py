@@ -780,7 +780,8 @@ WORK_ACTIONS = ("tool_raised", "striking_down", "hands_at_work")      # standing
 READY_ACTIONS = ("weapon_ready",)     # a fighter's guard (pose.py): placed by the fight, not at a piece
 BLOW_POSES = ("tool_raised", "striking_down")    # a blow the pass may name for a fighter: the clip's, not its start
 PLAY_ACTIONS = ("play_at_shoulder",)  # an instrument played (pose.py): gone on with shot after shot (played_on)
-RAISE_ACTIONS = ("raise_in_hand",)    # what is in the hand lifted up in front (pose.py): no piece of work to stand at
+RAISE_ACTIONS = ("raise_in_hand", "hold_at_chest")
+HOLD_POSE = "hold_at_chest"           # what a hand carries, held up before the chest (pose.py)    # what is in the hand lifted up in front (pose.py): no piece of work to stand at
 ACTION_NAMES = ("stand_hand_on_mantel", "gesture_point", "veil_lift", "look_at_sleeve", "reach_to_forearm") + \
     WORK_ACTIONS + READY_ACTIONS + PLAY_ACTIONS + RAISE_ACTIONS
 
@@ -1941,6 +1942,14 @@ def main():
                     pz = WORK_POSE
                     for c_, _ in g:
                         facts[c_["plan_id"]].setdefault("pass", {}).setdefault("used", []).append(f"{k} {pz}: at work")
+            if pz not in ACTION_NAMES and v.get("pose") == "standing" and k not in crt and \
+                    any(r_.get("at") == "hand" for r_ in (cam0.get("carried") or {}).get(k) or []):
+                # someone who stands with a thing in the hand and nothing else to do holds it up before the chest:
+                # in the picture of any shot from the waist up, and their arm with it (carried at the side, both
+                # were under the frame: 26 shots of a man with a cup and no arms, 11-28)
+                pz = HOLD_POSE
+                for c_, _ in g:
+                    facts[c_["plan_id"]].setdefault("pass", {}).setdefault("used", []).append(f"{k} {pz}: held in view")
             if pz in ACTION_NAMES:                           # what they begin to do as the shot starts
                 c["_pose_choice"] = pz
                 if pz in STAND_ACTIONS and v["pose"] != "sitting":

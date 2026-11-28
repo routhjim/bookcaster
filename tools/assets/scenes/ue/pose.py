@@ -2074,6 +2074,7 @@ def act_weapon_ready(s, p):
 
 
 PLAY_REST_CM = -4.0          # an instrument played at the shoulder rests this far over the left collar
+PLAY_BOW_CM = 26.0           # the hand that plays it: this far from the instrument's middle, square across it
 PLAY_REACH = (0.25, 0.8)     # its hand: no nearer the collar than this (m), no further than this share of the arm
 
 
@@ -2106,9 +2107,13 @@ def act_play_at_shoulder(s, p):
     _curl(s, "l", grip_curl(g) if g else 55, 30)
     if inst:
         _held_report(s, "l", inst, t, h, "play")
-    # the right hand over the instrument's middle, a forearm's breadth to the right and a little up
+    # the right hand beside the instrument's middle, out to the player's right ACROSS it: what it holds lies over
+    # the strings at about a right angle to the neck, as a bow is drawn. (A forearm's breadth straight to the right,
+    # the bow lay nearly along the strings, some forty degrees off the neck, 11-28.)
     mid = add(s.pos["hand_l"], scale(sub(rest, s.pos["hand_l"]), 0.6))
-    hand_r = add(mid, add(add(scale(left, -30.0), scale(fwd, 8.0)), scale(up, 4.0)))
+    o_l, o_f = sum(out[i] * left[i] for i in range(3)), sum(out[i] * fwd[i] for i in range(3))
+    across = unit(add(scale(left, -o_f), scale(fwd, o_l)))       # (level, square to the neck, toward the right hand)
+    hand_r = add(mid, add(scale(across, PLAY_BOW_CM), scale(up, 5.0)))
     _ik(s, "upperarm_r", "lowerarm_r", "hand_r", hand_r, add(hand_r, add(scale(left, -30.0), [0.0, 0.0, -40.0])))
     bow = dict(items[1], hand="r") if len(items) > 1 else None
     t_r = unit(sub(add(mid, scale(up, 3.0)), add(s.pos["hand_r"], scale(left, -1.0))))
@@ -2120,10 +2125,13 @@ def act_play_at_shoulder(s, p):
     _turn(s, 0.0, p.get("play_head_deg", 14.0), p.get("play_head_tilt", 0.0))
 
 
-RAISE_FWD = 0.5              # a thing lifted in the hand: this share of the arm's length out in front of its shoulder,
-RAISE_OUT = 0.3              # ... this share out to its own side (clear of the face from in front),
-RAISE_OVER_CM = -8.0         # ... and this far from the head joint's height: about the chin's (at the eyes' the hand
-#                              was drawn over the brow and across a hat, 11-27)
+RAISE_FWD = 0.62             # a thing lifted in the hand: this share of the arm's length out in front of its shoulder,
+RAISE_OUT = 0.22             # ... this share out to its own side (clear of the face from in front),
+RAISE_OVER_CM = -24.0        # ... and this far from the head joint's height: about the shoulder's, well out before it
+#                              (at the eyes' the hand was drawn over the brow and across a hat, 11-27; at the chin's
+#                              and nearer, a cup sat against the side of a hat in every shot of a toast, 11-28)
+HOLD_FWD, HOLD_OUT, HOLD_UNDER_CM = 0.42, 0.04, 20.0   # a thing held before the chest: out before the shoulder, in
+#                              toward the body's middle, this far under the shoulder
 
 
 def act_raise_in_hand(s, p):
@@ -2144,7 +2152,25 @@ def act_raise_in_hand(s, p):
         add(hand, add(scale(left, sx * 25.0), [0.0, 0.0, -60.0])))
 
 
+def act_hold_at_chest(s, p):
+    """What is in the hand held up before the chest, as a person stands with a cup or a book: the hand of the first
+    thing held out before its shoulder a little under it, the elbow bent at the side; the other arm as the posture
+    left it. (Carried in a hand hanging at the side, it was under the frame of every shot from the waist up, and so
+    was the arm: a man with a cup stood through a song with no arms in the picture, 11-28.)"""
+    items = _held_items(p)
+    side = items[0]["hand"] if items else "r"
+    sx = 1.0 if side == "l" else -1.0
+    left, fwd = _body_axes(s)
+    sh = s.pos[f"upperarm_{side}"]
+    arm = s.length(f"upperarm_{side}", f"lowerarm_{side}") + s.length(f"lowerarm_{side}", f"hand_{side}")
+    hand = add(add(sh, scale(fwd, HOLD_FWD * arm)), scale(left, -sx * HOLD_OUT * arm))
+    hand[2] = sh[2] - HOLD_UNDER_CM
+    _ik(s, f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}", hand,
+        add(hand, add(scale(left, sx * 30.0), [0.0, 0.0, -50.0])))
+
+
 ACTIONS = {"veil_lift": act_veil_lift,
+           "hold_at_chest": act_hold_at_chest,
            "raise_in_hand": act_raise_in_hand,     # what a person begins to do as the shot starts, over any posture
            "play_at_shoulder": act_play_at_shoulder,
            "tool_raised": act_tool_raised, "striking_down": act_striking_down, "hands_at_work": act_hands_at_work,
