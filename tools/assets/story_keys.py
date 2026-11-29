@@ -1044,13 +1044,48 @@ class Story:
             return pic
         return None
 
+    def world_args(self, place) -> list:
+        """How the place's set is built as a solid world, as the set builder's arguments: a place the book's own
+        world holds (<book>/world.json) as a spot of it, else the place's own written world plan; [] with neither."""
+        wf = self.book / "world.json"
+        if wf.exists() and place in (json.loads(wf.read_text()).get("places") or {}):
+            return ["--world", wf]
+        wp = self.d(place) / "world_plan.json"
+        return ["--world-plan", wp] if wp.exists() else []
+
+    def world_plan(self, place) -> bool:
+        """A place in the open is built as a solid world by default: its plan (the big things of the place and round
+        it, by kind, real size and position) is written by the directing model from the place's spec and hour
+        (scenes/world_plan.py) and kept as the place's world_plan.json. A plan that still has faults is not kept:
+        the place is then built from its picture."""
+        d = self.d(place)
+        wp, tmp = d / "world_plan.json", d / "world_plan.try.json"
+        wp.unlink(missing_ok=True)
+        try:
+            sp = json.loads((d / "place_spec.json").read_text())
+        except (OSError, ValueError):
+            return False
+        if sp.get("sheet", sp).get("kind") != "outdoors":
+            return False
+        tod = self.place_time(place)
+        rc = llm(f"world_{self.places[place]['slug']}", d / "world_plan.log", [[
+            PY, HERE / "scenes" / "world_plan.py", d / "place_spec.json", tmp, "--cache", d / "cache"]
+            + (["--time", tod] if tod else [])])
+        if rc or not tmp.exists():
+            log(f"{place}: no solid world plan without faults (world_plan.log); built from its picture")
+            return False
+        tmp.replace(wp)
+        log(f"{place}: built as a solid world of {len(json.loads(wp.read_text()).get('parts') or [])} parts")
+        return True
+
     def step_concept(self, place):
         d = self.d(place)
-        # a place of the story's solid world (<book>/world.json) takes nothing from a picture: none is read for it
+        # a place of a solid world takes nothing from a picture: none is read for it
         # (four minutes of reading and measuring a picture the build then set aside, 11-28)
         wf = self.book / "world.json"
         hero = self.video / "heroes" / f"{slug_of(place)}.png"
-        if wf.exists() and place in (json.loads(wf.read_text()).get("places") or {}):
+        own = wf.exists() and place in (json.loads(wf.read_text()).get("places") or {})
+        if own or self.world_plan(place):
             if hero.exists():                 # (kept beside the place: the keys' reference for its finish, run_of)
                 shutil.copy2(hero, d / "concept.png")
             return True
@@ -1200,9 +1235,7 @@ class Story:
         con = ["--concept", d / "concept.json"] if (d / "concept.json").exists() else []
         # the story's solid world (<book>/world.json, sets/world_parts.py): a place it holds is built as a spot of
         # it, from every side, and takes nothing from a picture
-        wf = self.book / "world.json"
-        if wf.exists() and place in (json.loads(wf.read_text()).get("places") or {}):
-            con = ["--world", wf]
+        con = self.world_args(place) or con
         tod = self.place_time(place) if "--time" in extra else ""
         extra = tuple(x for x in extra if x != "--time") + (("--time", tod) if tod else ())
         sty = ["--style", self.book / "art_style.txt"] if (self.book / "art_style.txt").exists() else []

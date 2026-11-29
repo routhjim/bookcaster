@@ -133,6 +133,19 @@ def _in_solid(xy, sol, pad=0.0) -> bool:
     return abs(lx) <= hx + pad and abs(ly) <= hy + pad
 
 
+def clear_of(xy, sol, pad=0.6) -> list:
+    """The nearest point outside a solid's footprint (pad clear of it) to a point inside it."""
+    cx, cy, hx, hy, _, _, yaw = sol
+    c, s = math.cos(math.radians(-yaw)), math.sin(math.radians(-yaw))
+    dx, dy = xy[0] - cx, xy[1] - cy
+    lx, ly = dx * c - dy * s, dx * s + dy * c
+    if hx - abs(lx) <= hy - abs(ly):
+        lx = math.copysign(hx + pad, lx or 1.0)
+    else:
+        ly = math.copysign(hy + pad, ly or -1.0)
+    return [round(cx + lx * c + ly * s, 1), round(cy - lx * s + ly * c, 1)]
+
+
 def faults(plan, spec: dict) -> list:
     """What is wrong with a plan, in words the model can act on; [] when it can be built."""
     if not isinstance(plan, dict) or plan.get("schema") != WP.SCHEMA:
@@ -213,8 +226,13 @@ def faults(plan, spec: dict) -> list:
         x, y = sp["at"][:2]
         if abs(x) > hw or abs(y) > hd:
             f.append(f'spot "{i}" at [{x:g}, {y:g}] is off the stage ({st[0]:g} by {st[1]:g} m round the origin)')
-        elif any(_in_solid([x, y], sol, 0.2) for sol in built["solids"]):
-            f.append(f'spot "{i}" at [{x:g}, {y:g}] is inside a solid')
+        elif (hit := next((sol for sol in built["solids"] if _in_solid([x, y], sol, 0.2)), None)):
+            # (told only "is inside a solid", the same spot came back three times: said with the solid it is in
+            # and the nearest free point)
+            to = clear_of([x, y], hit)
+            f.append(f'spot "{i}" at [{x:g}, {y:g}] is inside the solid whose middle is at [{hit[0]:g}, {hit[1]:g}]: '
+                     f'a spot is where a thing of its own stands, beside what you build, never in it. Put it at '
+                     f'about [{to[0]:g}, {to[1]:g}], or build no part there if the part is that same thing')
     return f
 
 
