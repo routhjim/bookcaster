@@ -6852,7 +6852,8 @@ def key_boxes(book: Path, s: dict, facts: dict) -> dict:
     return out
 
 
-def check_supplied(book: Path, shots: list, keys: Path, facts: Path | None, quiet_seeds, key_people_: bool) -> tuple:
+def check_supplied(book: Path, shots: list, keys: Path, facts: Path | None, quiet_seeds, key_people_: bool,
+                   far_ok: bool = False) -> tuple:
     """Everything a supplied-keys run reads, checked before it writes anything (11-12 review: a wrong-size third key
     stopped a run after two shots' keys were already replaced). -> (problems, {shot id: (people, boxes)}, seeds)."""
     from PIL import Image
@@ -6887,7 +6888,9 @@ def check_supplied(book: Path, shots: list, keys: Path, facts: Path | None, quie
             continue
         # a picture of a place with nobody in it says so with an empty list, where the plan lists nobody either
         # (a cutaway to a house front could be given neither with facts nor without, 11-12)
-        if not vis and (s.get("who") or s.get("others")):
+        # (far_ok: the key's own facts count nobody, `"count": 0`: a wide picture its people are too small in to be
+        # told apart is rendered as it is, with nobody named; one such key stopped a whole story's render, 11-29)
+        if not vis and (s.get("who") or s.get("others")) and not (far_ok and fj.get("count") == 0):
             bad.append(f"{f}: no \"visible\" people, and the plan lists {(s.get('who') or []) + (s.get('others') or [])}")
             continue
         ppl[s["id"]] = (vis, bx)
@@ -7071,7 +7074,8 @@ def work_book(book: Path, stem: str, root: Path, ids: list, log=print) -> Path:
 def supplied_keys(book: Path, stem: str, plan: Path, keys: Path, ids: list, log=print,
                   review: str = "agent", facts: Path | None = None, hold: bool = False,
                   quiet_seeds: tuple = (), key_people_: bool = False, work_root: Path | None = None,
-                  in_place: bool = False, drop_absent_: bool = False, words: Path | None = None) -> list:
+                  in_place: bool = False, drop_absent_: bool = False, words: Path | None = None,
+                  far_ok: bool = False) -> list:
     """Clips for chosen shots of a planned stretch from SUPPLIED keys (11-11: keys staged in a 3D engine and redrawn
     by the image model): `plan` is a saved plan (plan_*.json, as run() writes it), used as it is - nothing planned,
     drawn or judged before the render; `keys` a folder of <shot id>.png at the clip size. Everything is checked
@@ -7116,7 +7120,7 @@ def supplied_keys(book: Path, stem: str, plan: Path, keys: Path, ids: list, log=
     shots = [s for e in es for s in by.get(e["id"], []) if s["id"] in set(ids)]
     if missing := sorted(set(ids) - {s["id"] for s in shots}):
         raise RuntimeError(f"not in the plan: {missing}")
-    bad, ppl, seeds = check_supplied(book, shots, keys, facts, quiet_seeds, key_people_)
+    bad, ppl, seeds = check_supplied(book, shots, keys, facts, quiet_seeds, key_people_, far_ok)
     sd0 = shot_dir(book, stem)
     if not work_root and not in_place:
         mine = [s["id"] for s in shots
