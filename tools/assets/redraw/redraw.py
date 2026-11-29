@@ -467,7 +467,17 @@ def holds_words(sd: Path, cam: str, ppl: list, cast: dict | None, kind: str) -> 
     let_out = c.get("joints_soft") and not c.get("show_joints")   # (the camera search let the carrying hand out
     #                                      of this frame: no words of a thing the picture has no hand for)
     out = []
+    held = dict(held)
     for k in [p[0] for p in ppl]:
+        # a thing the engine's frame has in a lifted hand though the shot's own words name none (carried on from an
+        # earlier shot) is named as the engine has it: left unsaid, the thing was drawn away and its arm with it,
+        # or the arm at the side (11-29: 28 of 39 hands with a thing in them had no words)
+        if not held.get(k) or str(held[k]).split(" (")[0].strip().lower() in ("nothing", "none"):
+            up = hand_place((subj.get(k) or {}).get("measured") or {})
+            got = [str(x.get("name") or "").strip() for x in (c.get("carried") or {}).get(k) or []
+                   if isinstance(x, dict) and x.get("at") == "hand"]
+            if up and "hanging down" not in up and any(got):
+                held[k] = " and ".join(x for x in got if x)
         act = (((ch.get(k) or {}).get("body_pose") or {}).get("params") or {}).get("action")
         ready, play = act in READY_WORDS, act in PLAY_WORDS
         if (kind == "close" and not (ready or play)) or (let_out and not play) or not held.get(k) or \
@@ -536,6 +546,11 @@ def hand_place(m: dict) -> str:
     if fwd >= 0.2:
         return "in the right hand held out in front of the body at " + ("chest" if j[2] > m.get("waist_z", 1.0) + 0.25
                                                                          else "waist") + " height"
+    # (a hand clear above the waist hangs at no side, though it is under a hand's length before the body: a thing
+    # held at the chest was said to hang below the waist, 11-29)
+    if j[2] > m.get("waist_z", 9e9) + 0.1:
+        return "in the right hand held close before the body at " + ("chest" if j[2] > m["waist_z"] + 0.2
+                                                                       else "waist") + " height"
     return "in the right hand hanging down at the side, below the waist"
 
 
