@@ -713,6 +713,35 @@ def look_person(look: str) -> str:
     return head.strip().rstrip(",")
 
 
+def keys_aside(keys: Path, aside: Path, shots: list) -> Path:
+    """The keys of `shots` (each picture with its facts) copied aside, before their scenes are staged again."""
+    shutil.rmtree(aside, ignore_errors=True)
+    aside.mkdir(parents=True)
+    for i in shots:
+        for f in list(Path(keys).glob(f"{i}_s0.png")) + list(Path(keys).glob(f"{i}.shot_facts.*")):
+            shutil.copy2(f, aside / f.name)
+    return aside
+
+
+def keys_back(keys: Path, aside: Path, rows_p: Path) -> list:
+    """Each shot that had a key (keys_aside) and has none now takes its own back, and the place's list of keys says
+    so. -> those shots."""
+    rows = json.loads(Path(rows_p).read_text()) if Path(rows_p).exists() else []
+    back = []
+    for r in rows:
+        old = Path(aside) / f"{r['shot']}_s0.png"
+        if r.get("key") or not old.exists():
+            continue
+        for f in [old] + list(Path(aside).glob(f"{r['shot']}.shot_facts.*")):
+            shutil.copy2(f, Path(keys) / f.name)
+        r.update(key=True, kept=f"the key it had before the restage (the restage gave none: {r.get('why') or 'no reason'})",
+                 why="")
+        back.append(r["shot"])
+    if back:
+        Path(rows_p).write_text(json.dumps(rows, indent=1))
+    return back
+
+
 def crowd_facts(keys: Path, shots: list, set_dir: Path) -> int:
     """Each key's facts say when its place has a crowd ("crowd": true): the people of the place who stand behind the
     story's people are in the picture and in every clip made from it. Counted against the one person the key
@@ -2241,8 +2270,15 @@ class Story:
                 else:
                     log(f"{p}: the restage's stage FAILED")
         if again:
+            # a shot that had a key keeps it when the restage of its scene gives it none (11-29: a scene staged
+            # again for one shot took the keys of two others that had them, 45 keys before the restage, 43 after)
+            had = {p: keys_aside(self.keys, self.d(p) / "restage_keep",
+                                 [i for i in self.shots_of(p) if (self.keys / f"{i}_s0.png").exists()]) for p in again}
             for p, ok in self.draw_phase(again).items():
                 if ok and self.step_keys(p):
+                    back = keys_back(self.keys, had[p], self.d(p) / "keys.json")
+                    if back:
+                        log(f"{p}: {len(back)} shot(s) keep the key they had before the restage {back}")
                     log(f"{p}: after the restage, {len(self.keyless(p))} shot(s) without a key")
                 else:
                     log(f"{p}: the restage's drawing FAILED")
