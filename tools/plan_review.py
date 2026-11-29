@@ -135,9 +135,16 @@ def _scene_prompt(sc, paras, moments, places, cast):
         "Give a moment only the fields that change. Never change a moment's place.")
 
 
+_DIRECTOR_LLM: dict = {}      # {"llm": (url, model)} while direct() runs on the director's own model
+
+
 def _ask(prompt, url, model):
     from tts_reader.score import _chat
-    reply = _chat(url, model, prompt, max_tokens=4000)
+    if (url, model) == _DIRECTOR_LLM.get("llm"):          # (direct(): the director's own model, one at a time)
+        from tts_reader import bookcaster as BC
+        reply = BC.director_call(lambda u, m_: _chat(u, m_, prompt, max_tokens=4000), len(prompt), 4000)
+    else:
+        reply = _chat(url, model, prompt, max_tokens=4000)
     m = re.search(r"\{.*\}", reply, re.S)
     try:
         return json.loads(m.group(0)) if m else {}
@@ -467,7 +474,13 @@ def direct(book, stem: str, ids: list | None = None, log=print, force: bool = Fa
     rep = {"acts": 0, "rejected": [], "undirected": [], "scenes": sorted(scenes)}
     if scenes:
         log(f"direction: scenes {sorted(scenes)}")
-        rep.update(acts_pass(book, plan, frames, starts_, cast, BC.LLM_URL, BC.LLM_MODEL, log, only_scenes=scenes))
+        du, dm = BC.director_llm(log)             # (the director pass alone: its own model when there is one)
+        if (du, dm) != (BC.LLM_URL, BC.LLM_MODEL):
+            _DIRECTOR_LLM["llm"] = (du, dm)
+        try:
+            rep.update(acts_pass(book, plan, frames, starts_, cast, du, dm, log, only_scenes=scenes))
+        finally:
+            _DIRECTOR_LLM.clear()
     for fr in frames:
         fr.pop("_t", None)
     if scenes:

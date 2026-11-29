@@ -1033,6 +1033,14 @@ def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effo
             ((r.get("usage") or {}).get("prompt_tokens_details") or {}).get("cached_tokens", 0))
 
 
+def _direct(log, messages: list, **kw) -> tuple:
+    """_converse for the director's own requests: on the director's model when the book's box has one
+    (bookcaster.director_call: one at a time, within its context, the usual model when it fails)."""
+    chars = sum(len(str(m.get("content") or "")) for m in messages)
+    # (an answer thought over first is asked for with room to think: max_tokens holds both)
+    return BC.director_call(lambda u, m: _converse(u, m, messages, **kw), chars, int(kw.get("max_tokens", 5000)), log)
+
+
 SIDE = {"left": 0, "centre": 1, "center": 1, "middle": 1, "right": 2}
 IN_BED = re.compile(r"\b(?:in|on)\s+(?:the\s+|his\s+|her\s+|a\s+)?bed\b", re.I)
 POSE_VERB = {"stand": "stands", "sit": "sits", "lie": "lies", "kneel": "kneels", "crouch": "crouches"}
@@ -2665,7 +2673,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             if not animate_up:
                 animate.igpu("strata", log)
                 animate_up = True
-            rb = _converse(BC.LLM_URL, BC.LLM_MODEL, [{"role": "user", "content": qb}],
+            rb = _direct(log, [{"role": "user", "content": qb}],
                            max_tokens=4000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)[0]
             got_b = {"k": bk, "reply": rb, "ask": qb, "fills": []}
             # a plan short of beats is handed back with what it has: the passages it leaves short are the ones
@@ -2678,7 +2686,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 qf = _board_fill_ask(beats_, want_) if beats_ else ""
                 if not qf:
                     break
-                rf = _converse(BC.LLM_URL, BC.LLM_MODEL, talk_b + [{"role": "user", "content": qf}],
+                rf = _direct(log, talk_b + [{"role": "user", "content": qf}],
                                max_tokens=4000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)[0]
                 got_b["fills"].append(rf)
                 beats_ = _board_parse(rf, len(spans_), have=beats_, want=want_)
@@ -2889,7 +2897,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 # the conversation so far (the system prompt, the passages before and their answers) is marked as
                 # what goes on: the questions asked between two passages (chains, opening keys, a mended sentence)
                 # no longer push its state out of the server, and the next passage reads only what is new
-                reply, cached = _converse(BC.LLM_URL, BC.LLM_MODEL, [{"role": "system", "content": system}] + talk_ +
+                reply, cached = _direct(log, [{"role": "system", "content": system}] + talk_ +
                                           turn, max_tokens=5000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT,
                                           prefix=1 + len(talk_))
                 log(f"  passage {pa:.1f} s: {cached} of the prompt's tokens cached")
@@ -2910,7 +2918,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                          {"role": "user", "content": "Your last answer broke the rules: " + "; ".join(faults) +
                           ". Write it again, the whole passage."}]
             if faults:                  # 11-01 user: one sentence asked again, as an extra last step after the retries
-                r2 = _mend(reply, faults, cast, lambda q_: _converse(BC.LLM_URL, BC.LLM_MODEL,
+                r2 = _mend(reply, faults, cast, lambda q_: _direct(log,
                                                                      [{"role": "user", "content": q_}], max_tokens=400)[0], named_in)
                 if r2:
                     a2, f2, s2 = process(r2)
@@ -2950,7 +2958,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 if not animate_up:
                     animate.igpu("strata", log)
                     animate_up = True
-                return _converse(BC.LLM_URL, BC.LLM_MODEL, msgs, max_tokens=1500)[0]
+                return _direct(log, msgs, max_tokens=1500)[0]
             chs = ask_chains(q0, a["shots"], cast, named_in, {w: describe(RGB, w, dress) for w in cast}, ask_,
                              sd / "passages" / f"p{mid_t:06d}.chains.json", log)
             if CHAIN_MOVES:
@@ -2969,7 +2977,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 if not animate_up:
                     animate.igpu("strata", log)
                     animate_up = True
-            return _converse(BC.LLM_URL, BC.LLM_MODEL, msgs, max_tokens=n_)[0]
+            return _direct(log, msgs, max_tokens=n_)[0]
         try:                            # the director's own action lines (the shots carry them with looks for names)
             raw = [x for x in json.loads(re.search(r"\{.*\}", reply, re.S).group(0))["shots"] if isinstance(x, dict)]
         except (AttributeError, ValueError, KeyError, TypeError):
