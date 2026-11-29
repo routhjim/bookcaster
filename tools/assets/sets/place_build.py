@@ -1810,6 +1810,8 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
     said = str(spec.get("_director_room") or spec.get("room") or "").strip().rstrip(".")
     said = re.sub(r"^(outside|inside)\s*:\s*", "", said, flags=re.I)
     out["words"] = f"In the open air{when}" + (f", {said}" if said else "") + (f"; standing there: {held}" if held else "") + "."
+    # the place's surfaces are the world's own, not the period's room walls (room_words)
+    out["surfaces_words"] = WP.surfaces_words(w["structure"], plan["stage_m"], set(plan.get("materials") or {}))
     out["world"] = {"solid": True, "sun": {"dir": list(OPEN_SUN_TOWARD)}, "parts": len(plan.get("parts") or []),
                     # (a camera may stand off the floor of a solid world: on what lies beside it, out over the
                     # water; kept to the floor, a narrow deck's wide stills were all the widest lens from 2 m)
