@@ -705,6 +705,26 @@ def draw_first(uniq: list, seed: int, run, work: Path | None = None) -> int:
     return len(jobs)
 
 
+def spread_shapes(uniq: list, image: str | None = None) -> int:
+    """Every second piece is shaped on the drawing card: the pieces' first drawings are all made first, in one entry
+    (draw_first), and after it that card stood idle while the shapes went one after another on the engine's card
+    (five things for the hand: 5.7 minutes of shapes, 11-29). -> how many were moved. Nothing moves when the image
+    model has no card of its own."""
+    image = image if image is not None else C.IMAGE_STATION
+    if not str(image).startswith("card"):
+        return 0
+    n = 0
+    for p in uniq[1::2]:
+        for st in ((p.get("request") or {}).get("plan") or {}).get("steps") or []:
+            av = st.get("argv") or []
+            if st.get("step") == "shape" and "--line-cmd" in av and av[av.index("--line-cmd") + 1] == "engine":
+                av = list(av)
+                av[av.index("--line-cmd") + 1] = image
+                st.update(argv=av, station=image)
+                n += 1
+    return n
+
+
 def make_all(todo: list, library: Path, seed: int = 11, make_=None, jobs: int | None = None) -> dict:
     """{asset id: make()'s result} for the pieces to make, each asset once (many pieces of one look are one asset),
     PIECE_JOBS at a time: a piece is drawn on one card and shaped on the other, so two in step keep both at work
@@ -714,7 +734,9 @@ def make_all(todo: list, library: Path, seed: int = 11, make_=None, jobs: int | 
     make_ = make_ or make
     uniq = list({p["request"]["asset_id"]: p for p in todo}.values())
     if make_ is make:
-        draw_first([p for p in uniq if not record(p["request"]["asset_id"], library)], seed, subprocess.run)
+        new = [p for p in uniq if not record(p["request"]["asset_id"], library)]
+        if draw_first(new, seed, subprocess.run):
+            spread_shapes(new)
     with ThreadPoolExecutor(max_workers=jobs or PIECE_JOBS) as ex:
         res = list(ex.map(lambda p: make_(p["request"], library, seed), uniq))
     return {p["request"]["asset_id"]: r for p, r in zip(uniq, res)}
