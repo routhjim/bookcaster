@@ -1,0 +1,108 @@
+"""What a place's world sheet is drawn from: the finished set described thing by thing by the directing model
+(stdlib). A drawing model paints what is named and nothing else: told only a place's own words and "rich and
+full", it drew the bare land the words describe. Here the model that directs the film names the things of the set,
+each with where it stands, from the story's words, the hour, the period and the feeling the film's maker asks for.
+
+    python tools/assets/scenes/world_sheet.py PLACE_SPEC.json OUT.txt [--time WORDS] [--mood WORDS] [--period WORDS]
+                                              [--cache DIR] [--url URL]
+
+Cached by the prompt. The drawing made from OUT.txt is read back (concept.py --sheet) and the place's world is
+written from both (world_plan.py).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import sys
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+SEED = 7
+LEAST, MOST = 12, 18        # how many things the description names
+WORDS_MOST = 190
+FEEL = 4                    # how many of them carry the feeling the maker asks for
+
+ASK = """You are the art director of a film. Describe the FINISHED SET of the place "{place}" for a painter who
+paints exactly the things you name and nothing else.
+What the story says of the place: {words}
+{period}{time}{mood}
+Write ONE paragraph of at most {most_words} words that names {least} to {most} separate things of the set, each with
+where it is (near, in the middle distance or far; to the left, in the centre or to the right), what it is made of
+and its colour. A set is BUILT and DRESSED: be generous, a place that is only its bare land is an empty stage.
+- Large things first, at least half of all you name larger than a person: what the people of the story built or set
+  up there or would find there (shelters, pens, walls, gates, carts, stacks, stores, a well, trees, a fire), on
+  both sides and behind the open ground.
+- Then what they work with, sit on, eat at and store things in, standing about in groups.
+- Everything the story's words say is there.
+- At night or dusk, several things that give light and where (fires, lamps, lit windows far off).
+- The land round it and the sky, in one sentence at the end.
+{feel_rule}Everything of the period, nothing later. Open ground in the middle where the people will stand. No people.
+Reply with the paragraph only.
+"""
+
+
+FEEL_RULE = """The feeling the film's maker asks for must be seen at a glance: someone shown the drawing should be able to say
+each part of that feeling back. So for EACH part of it name two or more things that carry it, {feel} at least in all:
+things put up, strung between posts, hung, lit, flown or set out for such a night or day, made by such people from
+what the period had, each large enough to see from across the set. Say them early in the paragraph. Never write a
+word for a feeling, and nothing about the air or the mood.
+"""
+
+
+def prompt(spec: dict, time: str = "", mood: str = "", period: str = "") -> str:
+    s = spec.get("sheet", spec)
+    words = " ".join(dict.fromkeys(x for x in (str(s.get(k) or "").strip() for k in
+                                               ("_director_room", "whole", "room", "outside")) if x))
+    looks = [str(p.get("look") or "").split(";")[0].strip() for p in s.get("pieces") or [] if p.get("look")]
+    if looks:
+        words += " Things of the place: " + "; ".join(looks) + "."
+    return ASK.format(place=s.get("place") or "", words=words, least=LEAST, most=MOST,
+                      feel_rule=FEEL_RULE.format(feel=FEEL) if mood.strip() else "", most_words=WORDS_MOST,
+                      period=f"The period: {period.strip()}.\n" if period.strip() else "",
+                      time=f"The hour: {time.strip()}.\n" if time.strip() else "",
+                      mood=f"The feeling the film's maker asks for: {mood.strip()}.\n" if mood.strip() else "")
+
+
+def clean(txt: str) -> str:
+    """The answer as one paragraph of plain words, or "" when it is none (empty, a list of a few words, far too long)."""
+    t = re.sub(r"<think>.*?</think>", " ", txt or "", flags=re.S)
+    t = re.sub(r"[*#`]+", "", t)
+    t = re.sub(r"\s+", " ", t).strip().strip('"')
+    n = len(t.split())
+    return t if 40 <= n <= WORDS_MOST * 2 else ""
+
+
+def ask(url: str, text: str, cache: Path | None) -> str:
+    key = hashlib.sha256(f"world_sheet/1\n{SEED}\n{text}".encode()).hexdigest()[:24]
+    fp = cache / f"sheet_{key}.txt" if cache else None
+    if fp and fp.exists():
+        return fp.read_text()
+    body = {"model": "default", "messages": [{"role": "user", "content": text}], "temperature": 0.0, "seed": SEED,
+            "max_tokens": 600, "chat_template_kwargs": {"enable_thinking": False}}
+    req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+    with urlopen(req, timeout=900) as r:
+        txt = json.loads(r.read())["choices"][0]["message"]["content"].strip()
+    if fp:
+        cache.mkdir(parents=True, exist_ok=True)
+        fp.write_text(txt)
+    return txt
+
+
+def main():
+    a = sys.argv[1:]
+    opt = lambda k: a[a.index(k) + 1] if k in a else ""          # noqa: E731
+    spec = json.loads(Path(a[0]).read_text())
+    text = prompt(spec, opt("--time"), opt("--mood"), opt("--period"))
+    got = clean(ask(opt("--url") or "http://127.0.0.1:18100/v1/chat/completions", text,
+                    Path(opt("--cache")) if opt("--cache") else None))
+    if not got:
+        print("world sheet: no usable description")
+        return 1
+    Path(a[1]).write_text(got)
+    print(f"world sheet: described in {len(got.split())} words")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

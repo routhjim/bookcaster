@@ -163,8 +163,10 @@ def prompt(spec: dict, concept: dict | None, time: str, mood: str = "") -> str:
                 "is near in it lies to the south (-y), what is far lies to the north (+y). It shows, one thing per "
                 "line (what; how many; where; how large; of what):\n"
                 + "\n".join(f"- {ln}" for ln in concept["shows"]) + "\n"
+                + (f"The drawing was made from this description of the set, which names its things more exactly: "
+                   f"{concept['said']}\n" if concept.get("said") else "")
                 + ("Also " + "; ".join(b for b in bits if b) + ".\n" if any(bits) else "")
-                + "Build EVERY line of it where the drawing has it, with the kind that fits it best, and then what "
+                + "Build EVERY thing of it where the drawing has it, with the kind that fits it best, and then what "
                 "must stand on the sides the drawing does not show (behind the viewer too), in the same manner.\n")
     elif concept:
         things = [f"{x['name']}" + (f" (about {max(x['real_m']):g} m)" if x.get("real_m") else "")

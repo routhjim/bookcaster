@@ -215,7 +215,27 @@ def test_a_world_is_written_from_what_its_drawn_sheet_shows():
     spec = {"place": "Meadow (outside)", "kind": "outdoors", "room": "a meadow by a jetty", "pieces": []}
     t = WPL.prompt(spec, got, "night")
     assert "that drawing built whole" in t and "- a pump; 1; middle distance, right; 1.5 m; green iron" in t
-    assert "its left is west (-x)" in t and "Build EVERY line of it" in t and "its ground: trodden grass" in t
+    assert "its left is west (-x)" in t and "Build EVERY thing of it" in t and "its ground: trodden grass" in t
     assert "DRAWN" not in WPL.prompt(spec, None, "night")
     # a place's older picture reading keeps its own words
     assert "A picture of the place shows" in WPL.prompt(spec, {"around": "land", "far": "low woods"}, "night")
+
+
+def test_the_sheet_is_drawn_from_the_set_described_thing_by_thing():
+    import world_plan as WPL
+    import world_sheet as WS
+    spec = {"place": "Meadow (outside)", "kind": "outdoors", "room": "a meadow by a jetty",
+            "pieces": [{"id": "p1", "kind": "landmark", "look": "an iron pump; painted green"}]}
+    t = WS.prompt(spec, "night", "quiet and wintry", "a made-up age")
+    assert "a meadow by a jetty" in t and "an iron pump" in t and "The hour: night." in t
+    assert "The feeling the film's maker asks for: quiet and wintry." in t and "The period: a made-up age." in t
+    assert "Never write a\nword for a feeling" in t and "No people" in t
+    assert "feeling" not in WS.prompt(spec)
+    # an answer that is no paragraph is none
+    assert WS.clean("**A stool** " + "stands by the pump " * 12) .startswith("A stool stands")
+    assert WS.clean("a stool, a pump") == "" and WS.clean("word " * 900) == ""
+    # the description goes to the world's writer beside what was read off the drawing
+    got = {"shows": ["a stool; 1; near, left; 0.5 m; pale wood"], "said": "A stool of pale wood stands near the pump."}
+    assert "names its things more exactly: A stool of pale wood stands near the pump." in WPL.prompt(spec, got, "night")
+    src = (A / "story_keys.py").read_text()
+    assert "SHEET_SAID.format(" in src and '"world_sheet.py"' in src

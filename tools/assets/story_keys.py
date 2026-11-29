@@ -618,9 +618,48 @@ def check_files(files: list, tag: str, logd: Path) -> bool:
     return on_cards(split_even(files, len(DRAW_CARDS)), cmd, tag, logd)
 
 
+DIRECTOR_ANSWER_S = 5.0          # how long the director's own server has to answer before the box's model directs
+_DIRECTOR_LOCK = __import__("threading").Lock()      # it serves one request at a time: its jobs go one by one
+_DIRECTOR_SAID: set = set()
+
+
+def director_url():
+    """The director's own server (BOOKCASTER_DIRECTOR_URL: a larger model on another machine) when it is set and
+    answers, else None. Asked before every job: it may come and go during a run."""
+    url = os.environ.get("BOOKCASTER_DIRECTOR_URL", "").strip()
+    if not url:
+        return None
+    try:
+        from urllib.request import urlopen
+        with urlopen(url.rsplit("/chat/", 1)[0] + "/models", timeout=DIRECTOR_ANSWER_S) as r:
+            r.read(1)
+        return url
+    except Exception as e:                    # noqa: BLE001  (any failure to answer: the box's own model)
+        if "down" not in _DIRECTOR_SAID:
+            _DIRECTOR_SAID.add("down")
+            log(f"!!! the director's server {url} did not answer ({e.__class__.__name__}): the box's model directs")
+        return None
+
+
 def llm(jid: str, logf: Path, cmds: list) -> int:
-    """Commands that need the directing model, as one line job: the model is started for them and stopped after."""
+    """Commands that need the directing model. Every one of them sends words only, so where the director has a
+    server of its own (director_url) they are asked of it, wherever the film is made: the box's model is not
+    started and the line is not waited for. (The box's smaller model wrote plainer plans than the director's own,
+    and each of its jobs waited for room on the box, 11-29.) Else, or when a command fails there, as one line job:
+    the box's model is started for them and stopped after."""
     import shlex
+    url = director_url()
+    if url:
+        if "up" not in _DIRECTOR_SAID:
+            _DIRECTOR_SAID.add("up")
+            log(f"the directing model is the director's own at {url}")
+        with _DIRECTOR_LOCK:
+            rcs = [sh(list(c) + ["--url", url], logf) for c in cmds]
+        # (1: a script's own "written with faults", which the box's model would not mend; anything else is the
+        # server's failure, and the box's model is asked)
+        if all(rc in (0, 1) for rc in rcs):
+            return 1 if any(rcs) else 0
+        log(f"{jid}: failed at the director's server (rc {rcs}); asked of the box's model")
     script = logf.with_suffix(".sh")
     # the line's resident editor idles for a long while after an engine step and holds the few GB the model is
     # short of: asked to unload first (a busy one finishes its job; it loads again for the next engine step).
@@ -689,6 +728,12 @@ SHEET_WORDS = ("{room} {inside} The finished film set of this place{hour}, drawn
                "the right: what is built there, what stands and lies about, what hangs, what grows, what gives "
                "light, and behind it the land and the sky. {mood}Every thing whole, from the ground up, and clear "
                "to see. Empty: no people. {style}")
+# ... drawn from the set as the directing model describes it thing by thing (scenes/world_sheet.py): from the
+# place's own words alone the sheet was the bare land those words tell of
+SHEET_SAID = ("The finished film set of a place{hour}, {period}drawn rich and full of things: {said} Seen from a "
+              "little way back at eye level, a wide view of the whole set: the open ground in the middle, every "
+              "thing named standing whole from the ground up and clear to see, none left out, the land and the sky "
+              "behind. Empty: no people. {style}")
 SHEET_SIZE = (1344, 768)
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
@@ -1109,12 +1154,26 @@ class Story:
         style = self.book / "art_style.txt"
         per = str(s.get("period") or "").replace("_", " ").strip()
         room = str(s.get("whole") or s.get("room") or "").strip()
-        words = SHEET_WORDS.format(
-            room=(f"{per[0].upper() + per[1:]}: " if per and per != "not stated" else "") + room,
-            inside=re.sub(r"^\s*(inside|outside)\s*:\s*", "", str(s.get("_director_room") or ""), flags=re.I).strip(),
-            hour=f" at {tod}" if tod and tod != "day" else " by day" if tod else "",
-            mood=f"Its feeling: {self.mood()}. " if self.mood() else "",
-            style=key_style(style.read_text(), open_air=True) if style.exists() else "")
+        hour = f" at {tod}" if tod and tod != "day" else " by day" if tod else ""
+        sty = key_style(style.read_text(), open_air=True) if style.exists() else ""
+        # the book's own period (`bookcaster period`), else the place spec's
+        pf = self.book / "period.txt"
+        book_per = pf.read_text().strip() if pf.exists() else ""
+        said_f = d / "world_sheet.said.txt"
+        said_f.unlink(missing_ok=True)
+        llm(f"sheet_{self.places[place]['slug']}", d / "world_sheet_said.log", [[
+            PY, HERE / "scenes" / "world_sheet.py", d / "place_spec.json", said_f, "--cache", d / "cache"]
+            + (["--time", tod] if tod else []) + (["--mood", self.mood()] if self.mood() else [])
+            + (["--period", book_per or per] if (book_per or (per and per != "not stated")) else [])])
+        said = said_f.read_text().strip() if said_f.exists() else ""
+        if said:
+            words = SHEET_SAID.format(hour=hour, said=said, style=sty,
+                                      period=f"in {book_per}, " if book_per else "")
+        else:
+            words = SHEET_WORDS.format(
+                room=(f"{per[0].upper() + per[1:]}: " if per and per != "not stated" else "") + room,
+                inside=re.sub(r"^\s*(inside|outside)\s*:\s*", "", str(s.get("_director_room") or ""), flags=re.I).strip(),
+                hour=hour, mood=f"Its feeling: {self.mood()}. " if self.mood() else "", style=sty)
         png, js = d / "world_sheet.png", d / "world_sheet.json"
         tag = hashlib.sha1(words.encode()).hexdigest()[:8]
         if not (png.exists() and js.exists() and (d / "world_sheet.txt").exists()
@@ -1136,6 +1195,8 @@ class Story:
             if not js.exists():
                 log(f"{place}: its world sheet could not be read (world_sheet.log); its world is written from its words")
                 return None
+            if said:                # (the set as it was described goes to the world's writer with what was read)
+                js.write_text(json.dumps(dict(json.loads(js.read_text()), said=said), indent=1))
             (d / "world_sheet.txt").write_text(words)
         log(f"{place}: its world sheet shows {len(json.loads(js.read_text()).get('shows') or [])} thing(s)")
         return js
