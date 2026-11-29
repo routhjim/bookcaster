@@ -645,6 +645,36 @@ def plan_places(plan: dict, ids: list) -> list:
                               if plan[i][0].get("place")))
 
 
+def keep_looks(before: dict, spec: dict) -> int:
+    """A place's piece keeps the look it was first given: the spec is asked again whenever the plan's shots change,
+    and its words for the same lamp post, bench or door came back new each time, so each new plan had the place's
+    own pieces drawn and shaped again (three of six, 6 minutes, and its seats' stances after them, 11-28). A piece
+    of the new spec is the old one when the plan names it by a phrase the old one had, or when it is the only
+    piece of its kind in both. -> how many pieces took their earlier look (and size)."""
+    old = [p for p in (before.get("sheet", before).get("pieces") or []) if isinstance(p, dict) and p.get("look")]
+    new = [p for p in (spec.get("sheet", spec).get("pieces") or []) if isinstance(p, dict)]
+    low = lambda p: {str(x).strip().lower() for x in p.get("phrases") or []}
+    n, used = 0, set()
+    for p in new:
+        same = [o for o in old if o.get("kind") == p.get("kind") and id(o) not in used]
+        hit = next((o for o in same if low(o) & low(p)), None)
+        if not hit and len(same) == 1 and sum(q.get("kind") == p.get("kind") for q in new) == 1 \
+                and sum(o.get("kind") == p.get("kind") for o in old) == 1:
+            hit = same[0]
+        if not hit:
+            continue
+        used.add(id(hit))
+        if p.get("look") != hit["look"] or p.get("longest_m") != hit.get("longest_m"):
+            n += 1
+        p["look"] = hit["look"]
+        for k in ("longest_m", "hangs_m", "gives_light"):
+            if k in hit:
+                p[k] = hit[k]
+            else:
+                p.pop(k, None)
+    return n
+
+
 class Story:
     def __init__(self, plan_p: Path, book: Path, work: Path, keys: Path, prefix: str):
         self.plan_p, self.book, self.work, self.keys, self.prefix = plan_p, book, work, keys, prefix
@@ -821,6 +851,10 @@ class Story:
 
     def step_spec(self, place):
         d = self.d(place)
+        try:                                 # (the spec of the plan before this one, for the looks it gave)
+            before = json.loads((d / "place_spec.json").read_text())
+        except (OSError, ValueError):
+            before = {}
         rc = llm(f"spec_{self.places[place]['slug']}", d / "spec.log", [[
             PY, HERE / "scenes" / "place_spec.py", self.plan_p, d / "shots.txt", self.timeline, place,
             d / "place_spec.json", "--cache", d / "cache"]])
@@ -831,6 +865,9 @@ class Story:
                                    if p.get("at") and ("ly" in str(p.get("pose")) or "lie" in str(p.get("pose")))))
         sp = json.loads((d / "place_spec.json").read_text())
         sp["_lying_phrases"] = lying
+        kept = keep_looks(before, sp)
+        if kept:
+            log(f"{place}: {kept} piece(s) keep the look they were first given")
         (d / "place_spec.json").write_text(json.dumps(sp, indent=1))
         return True
 
