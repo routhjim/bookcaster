@@ -1542,10 +1542,15 @@ PERSON_WORD = re.compile(r"\b(he|she|they|him|her|them|his|hers|their|man|woman|
                          r"figure|person|people)\b", re.I)
 
 
+NAME_FILLER = {"the", "and", "old", "young", "little", "big", "mrs", "miss", "sir", "lady", "lord", "aunt", "uncle"}
+
+
 def _people_words(text: str, cast=()) -> str:
     """Only the sentences of a picture that are about a person (a cast name or a person word): "a case-book sits on
     the surface" says nothing about anyone's posture."""
-    names = [w for c in cast or () for w in [c, *str(c).split()] if len(w) > 2]
+    # (a name's own words, never its article: "The Mate" made every sentence with "the" in it one about a person,
+    # "a bench sits against the back wall" someone sitting, and 25 shots of one song were sent back for it, 11-28)
+    names = [w for c in cast or () for w in [c, *str(c).split()] if len(w) > 2 and w.lower() not in NAME_FILLER]
     keep = [z for z in re.split(r"(?<=[.;!?])\s+", str(text or ""))
             if PERSON_WORD.search(z) or any(re.search(rf"\b{re.escape(n)}\b", z, re.I) for n in names)]
     return " ".join(keep)
@@ -2231,12 +2236,19 @@ SHOWN_MOST = 80              # the list of a song's shots so far the director re
 SONG_SAME = 0.82             # two action lines this alike (difflib) are the same shot again
 
 
-def _shown_note(shown: list) -> str:
-    """The song's shots so far, as a list the director reads before writing the next passage: what is used up."""
+def _shown_note(shown: list, planned: bool = False) -> str:
+    """The song's shots so far, as a list the director reads before writing the next passage: what is used up.
+    planned: the passage has its beats of the song's plan too, and the list is what those beats must not come out
+    as (the plan alone left the director blind to what its earlier passages had really shot)."""
     rows = [f"{'the singer: ' if x.get('kind') == 'talk' else ''}{str(x.get('action')).strip()[:110]}"
             for x in shown if str(x.get("action") or "").strip()]
     if not rows:
         return ""
+    if planned:
+        return ("\nALREADY SHOT in the passages before this one (" + str(len(rows)) + " shots of this song, in the "
+                "words you gave them). Each is used up. Before you write a shot, read this list: where a beat of "
+                "your plan would come out as one of these again, keep its person and give them another thing to "
+                "do, or show it on someone else:\n" + "\n".join(f"- {r}" for r in rows[-SHOWN_MOST:]) + "\n")
     return ("\nSHOWN SO FAR in this song (" + str(len(rows)) + " shots; each is used up: no shot of this passage "
             "shows the same person doing the same thing in the same spot again):\n" +
             "\n".join(f"- {r}" for r in rows[-SHOWN_MOST:]) + "\n")
@@ -2274,16 +2286,47 @@ BEAT_S = 3.0                 # a passage's beats in the song's plan: one per so 
 
 def _board_ask(rows: list, people: list, singer: str, places: str, what: str, direction: str) -> str:
     """The question for a whole song's plan. rows: [(start, end, section, [its lines])], one per passage."""
-    ps = "\n".join(f"PASSAGE {i}: {a:.0f}-{b:.0f} s, {sec_ or 'no section'}, {max(1, round((b - a) / BEAT_S))} "
+    want = _board_want(rows)
+    ps = "\n".join(f"PASSAGE {i}: {a:.0f}-{b:.0f} s, {sec_ or 'no section'}, {want[i - 1]} "
                    f"beat(s)\n" + ("\n".join(f"    {z}" for z in ls) or "    (music, no singing)")
                    for i, (a, b, sec_, ls) in enumerate(rows, 1))
     return SONG_BOARD_ASK.format(direction=direction.strip(), places=places, people=", ".join(people) or "nobody",
                                  singer=singer, what=what or "(as the lines say)", passages=ps)
 
 
-def _board_parse(reply: str, n: int) -> list:
+def _board_want(rows: list) -> list:
+    """How many beats each passage of a song's plan gets."""
+    return [max(1, round((b - a) / BEAT_S)) for a, b, *_ in rows]
+
+
+BOARD_FILLS = 2              # how often a plan short of beats is handed back to be filled up
+SONG_BOARD_FILL = """Your plan as it stands. Beats that said what an earlier beat said (the same person doing the
+same thing: another spot alone is not another beat) were left out:
+{plan}
+
+These passages are still short of beats:
+{short}
+Write only the missing beats, under the same rules. Before each one, read every beat above: it has another person
+than the beats like it, or the person does another thing (with their hands, with a thing they hold, with someone
+else, or moving from one spot to another). What people do comes from the lines of that passage and from what the
+story gives each of them.
+Answer with JSON only, the short passages alone: {{"passages": [{{"n": 3, "beats": ["...", "..."]}}]}}"""
+
+
+def _board_fill_ask(beats: list, want: list) -> str:
+    """The question that hands a plan short of beats back ("" when no passage is short)."""
+    short = [(i, w - len(b)) for i, (b, w) in enumerate(zip(beats, want), 1) if len(b) < w]
+    if not short:
+        return ""
+    plan = "\n".join(f"PASSAGE {i}:\n" + ("\n".join(f"  - {x}" for x in b) or "  (none yet)")
+                     for i, b in enumerate(beats, 1))
+    return SONG_BOARD_FILL.format(plan=plan, short="\n".join(f"PASSAGE {i}: {k} more beat(s)" for i, k in short))
+
+
+def _board_parse(reply: str, n: int, have: list | None = None, want: list | None = None) -> list:
     """The plan's beats per passage ([[beat, ...]] * n) from the model's answer; a beat that says what an earlier
-    one said (SONG_SAME) is left out, so the plan itself never asks for a shot twice. [] when unusable."""
+    one said (SONG_SAME) is left out, so the plan itself never asks for a shot twice. [] when unusable. have: the
+    plan so far, which the answer's beats are added to; want: the most beats each passage takes."""
     import difflib
     m = re.search(r"\{.*\}", reply or "", re.S)
     try:
@@ -2291,8 +2334,9 @@ def _board_parse(reply: str, n: int) -> list:
     except (ValueError, AttributeError):
         ps = None
     if not isinstance(ps, list):
-        return []
-    out, seen = [[] for _ in range(n)], []
+        return [list(b) for b in have] if have else []
+    out = [list(b) for b in have] if have else [[] for _ in range(n)]
+    seen = [b.lower() for bs in out for b in bs]
     for j, x in enumerate(ps):
         if not isinstance(x, dict):
             continue
@@ -2302,6 +2346,8 @@ def _board_parse(reply: str, n: int) -> list:
             i = j
         for b in x.get("beats") or [] if 0 <= i < n else []:
             b = " ".join(str(b).split())
+            if want and len(out[i]) >= want[i]:
+                break
             if b and not any(difflib.SequenceMatcher(None, b.lower(), e).ratio() >= SONG_SAME for e in seen):
                 out[i].append(b)
                 seen.append(b.lower())
@@ -2579,7 +2625,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                                   for w_ in dict.fromkeys(str(s_.get("place") or home) for s_ in scenes) if w_)
                         or home,
                         " ".join(dict.fromkeys(str(s_.get("what") or "") for s_ in scenes)).strip(), RGB.direction())
-        bp, bk = sd / "passages" / "board.json", MF._h(qb + DIRECT_EFFORT + str(BC.LLM_MODEL))
+        bp, bk = sd / "passages" / "board.json", MF._h(qb + DIRECT_EFFORT + str(BC.LLM_MODEL) + "fill/1")
         got_b = json.loads(bp.read_text()) if bp.exists() else {}
         if got_b.get("k") != bk:
             if not animate_up:
@@ -2587,10 +2633,27 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 animate_up = True
             rb = _converse(BC.LLM_URL, BC.LLM_MODEL, [{"role": "user", "content": qb}],
                            max_tokens=4000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)[0]
-            got_b = {"k": bk, "reply": rb, "ask": qb}
+            got_b = {"k": bk, "reply": rb, "ask": qb, "fills": []}
+            # a plan short of beats is handed back with what it has: the passages it leaves short are the ones
+            # the director then fills with what the song has shown already (18 beats of 51 kept, and 90 shots
+            # sent back as repeats, 11-28)
+            want_ = _board_want(rows_)
+            beats_ = _board_parse(rb, len(spans_), want=want_)
+            talk_b = [{"role": "user", "content": qb}, {"role": "assistant", "content": rb}]
+            for _ in range(BOARD_FILLS):
+                qf = _board_fill_ask(beats_, want_) if beats_ else ""
+                if not qf:
+                    break
+                rf = _converse(BC.LLM_URL, BC.LLM_MODEL, talk_b + [{"role": "user", "content": qf}],
+                               max_tokens=4000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)[0]
+                got_b["fills"].append(rf)
+                beats_ = _board_parse(rf, len(spans_), have=beats_, want=want_)
             bp.parent.mkdir(parents=True, exist_ok=True)
             bp.write_text(json.dumps(got_b, indent=1))
-        beats_ = _board_parse(got_b.get("reply") or "", len(spans_))
+        want_ = _board_want(rows_)
+        beats_ = _board_parse(got_b.get("reply") or "", len(spans_), want=want_)
+        for rf in got_b.get("fills") or []:
+            beats_ = _board_parse(rf, len(spans_), have=beats_, want=want_)
         board = {round(a_ * 10): bs for (a_, _), bs in zip(spans_, beats_)}
         log(f"the song's plan: {sum(len(v) for v in board.values())} beats over {len(spans_)} passages"
             if board else "the song's plan could not be read: each passage is told what was shown so far")
@@ -2703,7 +2766,8 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
         narr = " ".join(z for *_, k_, z in lines_ if k_ != "quote" or song)    # (a song: its words are its story)
         extra = "".join(r for rx, r in RULE_EXTRA if rx.search(narr))     # the narration's own events only
         if song:        # its beats of the song's plan; with no plan, what the song has shown so far
-            extra = (_board_note(board.get(round(pa * 10)) or []) or _shown_note(song_shown)) + extra
+            plan_ = _board_note(board.get(round(pa * 10)) or [])
+            extra = plan_ + _shown_note(song_shown, planned=bool(plan_)) + extra
         extra = RGB.direction() + extra    # (a song's author's direction, every passage; the chains read it too)
         told = RULE_TOLD.format(others="; ".join(f"{w} (its fixed things: {(place_sheet.get(w) or {}).get('room') or 'as the narration says'})"
                                                   for w in others)) if others else ""
