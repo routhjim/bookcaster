@@ -1,5 +1,6 @@
 """A place in the open is built as a solid world by default: its own written plan, or the book's own world."""
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -64,8 +65,9 @@ def test_the_plan_is_asked_to_dress_the_place_and_hills_stand_far():
     plan["parts"][0]["at"] = [200, 0, 0]
     assert WPL.faults(plan, spec) == []
     w = WP.build(plan)
-    steps = [e for e in w["structure"] if e.get("name") == "near hill"]
-    assert len(steps) == WP.HILL_STEPS and steps[1]["size_m"][0] < 0.8 * steps[0]["size_m"][0]   # a slope, not a wall
+    rises = [e for e in w["structure"] if e.get("name") == "near hill"]
+    # rounded rises, never boxes: each a flattened ball standing on the ground, as high as the hill at most
+    assert rises and all(e["kind"] == "ball" and e["size_m"][2] <= 2 * 30 + 1e-6 and e["center"][2] == 0 for e in rises)
 
 
 def test_the_makers_mood_is_said_and_the_dressing_is_kept_small():
@@ -88,3 +90,89 @@ def test_the_makers_mood_is_said_and_the_dressing_is_kept_small():
         return '{"schema": "world/1", "parts": [' + '{"kind": "block"},' * 200
     WPL.write(spec, None, "night", "", None, log=lambda m: None, ask_=ask)
     assert "cut off before its end" in said[1]
+
+
+def _meadow(parts, night=True):
+    return {"schema": "world/1", "stage_m": [20, 20, 8], "ground": [{"name": "meadow", "material": "grass", "z_m": 0}],
+            "parts": parts, "spots": {}, "night": night}
+
+
+FULL = [{"kind": "trees", "name": "copse", "area": [[20, -20], [60, 20]], "count": 9, "height_m": [4, 7]},
+        {"kind": "wall", "name": "field wall", "from": [-30, 14], "to": [30, 14], "height_m": 1.0},
+        {"kind": "rocks", "name": "boulders", "area": [[-10, 15], [10, 40]], "count": 5, "size_m": [0.6, 1.5]},
+        {"kind": "fence", "name": "paddock fence", "from": [-16, -20], "to": [-16, 20], "height_m": 1.1},
+        {"kind": "flock", "name": "herd", "area": [[-50, -15], [-20, 15]], "count": 7, "height_m": 0.7},
+        {"kind": "tent", "name": "tent", "at": [0, -16, 0], "size_m": [2.4, 3, 1.9]},
+        {"kind": "stack", "name": "rick", "at": [6, -18, 0], "diameter_m": 2.5, "height_m": 2.0},
+        {"kind": "fire", "name": "campfire", "at": [4, 4, 0]},
+        {"kind": "lantern", "name": "lantern a", "at": [-5, 5, 1.8]}, {"kind": "lantern", "name": "lantern b", "at": [5, -5, 1.8]},
+        {"kind": "tree", "name": "old tree", "at": [-7, 8, 0], "height_m": 7, "form": "bare"},
+        {"kind": "rock", "name": "boulder", "at": [8, 8, 0], "size_m": 1.2},
+        {"kind": "stars", "name": "stars", "at": [0, 0, 0], "count": 120},
+        {"kind": "hill", "name": "far ridge", "at": [0, 400, 0], "size_m": [600, 200, 50], "material": "grass"}]
+
+
+def test_a_bare_world_is_asked_again_and_a_full_one_is_not():
+    import world_plan as WPL
+    spec = {"place": "Meadow (outside)", "kind": "outdoors", "room": "a meadow by a jetty", "pieces": []}
+    assert WPL.faults(_meadow(FULL), spec) == [] and WPL.thin(_meadow(FULL)) == []
+    bare = _meadow([{"kind": "building", "name": "hut", "at": [6, 4, 0], "size_m": [4, 3, 2.5]},
+                    {"kind": "hill", "name": "far ridge", "at": [0, 400, 0], "size_m": [600, 200, 50]}])
+    assert WPL.faults(bare, spec) == []
+    t = WPL.thin(bare)
+    assert len(t) == 3 and "bare to the" in t[0] and "west" in t[0] and "by the people" in t[1] and "night" in t[2], t
+    assert len(WPL.thin(dict(bare, night=False))) == 2
+    # asked again with what it lacks; a later answer that breaks a rule does not lose the world already written
+    said, answers = [], [json.dumps(bare), "{}", "{}"]
+
+    def ask(url, text, cache):
+        said.append(text)
+        return answers[len(said) - 1]
+    plan, fl, n = WPL.write(spec, None, "night", "", None, log=lambda m: None, ask_=ask)
+    assert "bare to the" in said[1] and plan == dict(bare, posts=True) and fl == [] and n == WPL.MAX_ASKS
+    answers[1] = json.dumps(_meadow(FULL))
+    said.clear()
+    plan, fl, n = WPL.write(spec, None, "night", "", None, log=lambda m: None, ask_=ask)
+    assert n == 2 and fl == [] and len(plan["parts"]) == len(FULL)
+
+
+def test_the_country_kinds_are_built_at_their_size_and_keep_off_the_stage():
+    import world_parts as WP
+    w = WP.build(_meadow(FULL))
+    by = {}
+    for e in w["structure"]:
+        by.setdefault(e.get("name"), []).append(e)
+    # many at once: every tree of the copse inside its area and off the stage, the same at every build
+    trunks = [e for e in by["copse"] if e["kind"] == "pole"]
+    assert len(trunks) == 9 and all(20 <= e["from"][0] <= 60 and -20 <= e["from"][1] <= 20 for e in trunks)
+    assert all(4 * 0.5 <= e["to"][2] <= 7 for e in trunks)
+    assert WP.build(_meadow(FULL))["structure"] == w["structure"]
+    strewn = _meadow([{"kind": "rocks", "name": "strewn", "area": [[-9, -9], [9, 9]], "count": 30}])
+    strewn["spots"] = {"p1": {"at": [6, 6], "facing": [0, -1]}}
+    on = [e["center"] for e in WP.build(strewn)["structure"] if e["kind"] == "ball"]
+    assert len(on) == 30 and all(math.hypot(c[0], c[1]) >= WP.SCATTER_MID_M for c in on)       # the people's middle
+    assert all(math.hypot(c[0] - 6, c[1] - 6) >= WP.SCATTER_SPOT_M for c in on)                  # and the spot
+    assert by["field wall"][0]["size_m"][:1] == [60] and by["field wall"][0]["size_m"][2] == 1.0
+    # the fire and the stars give light of their own; the fire lights the place
+    assert w["materials"]["glow_fire"]["preset"] == "emissive" and w["materials"]["glow_star"]["preset"] == "emissive"
+    assert any(l["position"][:2] == [4, 4] for l in w["lights"])
+    stars = by["stars"]
+    assert len(stars) == 120 and all(e["center"][2] > 0 and abs(math.dist(e["center"], [0, 0, 0]) - WP.STAR_R_M) < 1 for e in stars)
+    # the far ridge: rounded rises side by side, none of them a box
+    assert len(by["far ridge"]) == WP.HILL_DOMES and all(e["kind"] == "ball" and e.get("size_m") for e in by["far ridge"])
+    # the herd: each beast its real height, people cannot walk through them
+    assert max(e["center"][2] + e["diameter_m"] / 2 for e in by["herd"] + by["herd_head"]) <= 0.7 * 1.15
+    assert len(w["solids"]) >= 9 + 7 + 3
+
+
+def test_a_hung_thing_nothing_holds_gets_a_post():
+    import world_parts as WP
+    plan = _meadow([{"kind": "building", "name": "hut", "at": [6, 6, 0], "size_m": [4, 3, 2.5]},
+                    {"kind": "garland", "name": "swag", "from": [4.2, 4.3, 2.2], "to": [-6, 4.3, 2.2]},
+                    {"kind": "lantern", "name": "hung", "at": [-6, -6, 1.8]},
+                    {"kind": "lantern", "name": "stood", "at": [3, -6, 0.3]}])
+    assert not [e for e in WP.build(plan)["structure"] if e.get("name") == "post"]      # (only where the plan asks)
+    w = WP.build(dict(plan, posts=True))
+    posts = [e["from"][:2] for e in w["structure"] if e.get("name") == "post"]
+    # the swag's far end and the hung lantern; the end at the hut's wall hangs from the hut, the low lantern stands
+    assert sorted(posts) == [[-6, -6], [-6, 4.3]], posts

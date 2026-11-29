@@ -30,11 +30,25 @@ HORIZON_M = 2000           # a ground or water at least this wide: the world rea
 MAX_PARTS = 120
 MAX_DRESSING = 30          # how many dressing parts a plan may hold
 DRESSING = ("bench", "table", "barrel", "lantern", "garland", "star")
+# How full a world is. A plan that can be built but stands bare is asked again with what it lacks; the last answer
+# is built as it is (a bare world is still a world: these never send a place back to the picture route).
+SIDES = (("east", 0), ("north", 90), ("west", 180), ("south", 270))
+SIDE_FAR_M = 120.0         # a side is furnished by what stands within this of the stage's edge ...
+SIDE_NEAR_M = 6.0          # ... and at least this far from the stage's middle (on its rim or beyond)
+SIDE_LEAST = 2             # ... at least this many things on every side
+NEAR_M = 12.0              # "by the people": within this of the stage's edge
+NEAR_LEAST = 8             # the things by the people, dressing and all
+NIGHT_LIGHT_M = 25.0       # at night, lights within this of the stage ...
+NIGHT_LIGHTS = 3           # ... at least this many
+FAR_KINDS = ("hill", "stars")          # what furnishes no side: the far land and the sky
+MANY = ("trees", "rocks", "flock")
 TINY_M = 0.3               # a block smaller than this every way is no part of a world
 # real sizes a part's numbers must lie in (metres): a wrong scale is the fault this plan exists to prevent
 RANGES = {"building": {"w": (2.5, 60), "d": (2.5, 80), "h": (2.2, 45)}, "mast": {"height_m": (3, 60)},
           "hull": {"length_m": (3, 120), "beam_m": (1, 25), "depth_m": (0.5, 15)}, "lamp": {"height_m": (1.5, 8)},
-          "ship": {"length_m": (3, 120)}}
+          "ship": {"length_m": (3, 120)}, "tree": {"height_m": (1.5, 40)}, "wall": {"height_m": (0.3, 8)},
+          "fence": {"height_m": (0.5, 3)}, "fire": {"diameter_m": (0.4, 4)}, "flock": {"height_m": (0.2, 2.2)},
+          "stack": {"diameter_m": (0.5, 12), "height_m": (0.4, 10)}}
 
 ASK = """You are laying out a film set as a SOLID 3D WORLD for the place "{place}" of a story.
 What the story says of the place: {words}
@@ -77,8 +91,21 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
 - "pole": a round bar from "at" to "to": [x, y, z], "diameter_m", "material" (a spar, a post, a flagstaff).
 - "lamp": a post with a lit head. "height_m", "lumens" (a lantern 600, a street lamp 1500).
 - "lights": a string of small lamps hanging from "from": [x, y, z] to "to": [x, y, z], "count", "sag_m".
-- "hill": far high land, a broad mound that rises gently from its edge to its top in the middle. "size_m": [x, y, z],
-  "material". Its middle stands at least as far from the stage as half its own width.
+- "hill": far high land, a broad rounded rise. "size_m": [x, y, z], "material". Its middle stands at least as far
+  from the stage as half its own width.
+- "tree": one tree at "at", "height_m", "form": "broad" | "tall" (narrow, like a cypress or a fir) | "bare".
+  "trees": many at once, scattered over "area": [[x, y], [x, y]] (two opposite corners), "count", "height_m":
+  [least, most], "form". Use "trees" for a wood, an orchard, a line of trees, never tree by tree. (Many at once
+  never stand in the middle of the stage or on a spot: the area may cross them.)
+- "rock": one boulder at "at", "size_m" (its width). "rocks": "count" of them over "area", "size_m": [least, most].
+- "wall": a low wall along a line (a field wall, a garden wall, a parapet), "from": [x, y, z] "to": [x, y, z],
+  "height_m", "thick_m", "material". "fence": posts and rails along "from" "to", "height_m".
+- "fire": an open fire on the ground at "at" (a campfire, a brazier's coals): it glows and lights what is near.
+- "tent": "size_m": [width, depth, ridge height], "material". "stack": a rounded heap standing on the ground (hay,
+  straw, sacks, nets), "diameter_m", "height_m", "material".
+- "flock": "count" grazing animals scattered over "area", "height_m" (at the shoulder: a sheep 0.7, a cow 1.4),
+  "material".
+- "stars": the stars of a clear night sky, "count" (150 for a sky full of them). One such part, with "at": [0, 0, 0].
 Dressing, at the people's own scale (a bare place reads as an empty stage: dress it with what the story's words and
 the hour give, several of each where a place would have several):
 - "bench": "size_m": [length, depth, seat height], "material". "table": "size_m": [length, width, height], "material".
@@ -101,6 +128,13 @@ Rules:
 - Where the light of the place comes from at this hour is yours too: lamps and strings of lights where the story
   has them, lit windows at night.
 - Sizes are real. A thing the people stand beside is as large beside them as it would be in life.
+- FILL THE WORLD. A camera may look any way from the stage, and every way it looks it must find something: on EACH
+  of the four sides (north, east, south, west), from the stage's rim out to {far:g} m beyond it, at least {side} things stand
+  (buildings, a row, walls, fences, trees, rocks, tents, stacks, a flock: what that country and that story would
+  have there). Open country is never empty: it has its trees, walls, rocks, paths' edges, beasts and far roofs.
+- By the people, within {near:g} m of the stage's edge, at least {nearn} things stand, the dressing among them.
+- At night at least {lights} lights burn within {lightm:g} m of the stage (lamps, lanterns, a fire, strings of lights,
+  lit windows), a far town or village is a "row" with lit windows, never bare blocks, and a clear sky has "stars".
 """
 
 
@@ -132,7 +166,8 @@ def prompt(spec: dict, concept: dict | None, time: str, mood: str = "") -> str:
     return ASK.format(place=s.get("place") or "", words=words_of(spec), seen=seen,
                       time=f"The hour: {time}.\n" if time else "", spots=spots or "(none)",
                       materials=", ".join(m for m in WP.MATERIALS if not m.startswith(("glow_", "window_"))),
-                      clear=CLEAR_R_M, dress=MAX_DRESSING,
+                      clear=CLEAR_R_M, dress=MAX_DRESSING, far=SIDE_FAR_M, side=SIDE_LEAST, near=NEAR_M,
+                      nearn=NEAR_LEAST, lights=NIGHT_LIGHTS, lightm=NIGHT_LIGHT_M,
                       mood=f"The film's maker asks for this feeling in how the place is built and dressed: {mood.strip()}\n"
                       if mood.strip() else "")
 
@@ -194,14 +229,15 @@ def faults(plan, spec: dict) -> list:
         if k not in WP.KINDS:
             f.append(f'{n}: unknown kind "{k}"; the kinds are {", ".join(WP.KINDS)}')
             continue
-        if k not in ("lights", "row", "garland") and not (isinstance(p.get("at"), list) and len(p["at"]) in (2, 3) and all(_num(v) for v in p["at"])):
+        if k not in ("lights", "row", "garland", "wall", "fence", "stars") + MANY and not (isinstance(p.get("at"), list) and len(p["at"]) in (2, 3) and all(_num(v) for v in p["at"])):
             f.append(f'{n}: "at" must be [x, y, z]')
         names.add(n)
         for m in (p.get(x) for x in ("material", "wall", "roof_material")):
             if m and m not in WP.MATERIALS:
                 f.append(f'{n}: unknown material "{m}"')
         need = {"deck": ("size_m",), "block": ("size_m",), "building": ("size_m",), "hill": ("size_m",),
-                "garland": ("from", "to"),
+                "garland": ("from", "to"), "wall": ("from", "to"), "fence": ("from", "to"),
+                "trees": ("area", "count"), "rocks": ("area", "count"), "flock": ("area", "count"),
                 "hull": ("length_m", "beam_m"), "mast": ("height_m",), "pole": ("to",), "lights": ("from", "to"),
                 "ship": ("length_m",), "row": ("from", "to")}.get(k, ())
         for key in need:
@@ -210,6 +246,13 @@ def faults(plan, spec: dict) -> list:
                 want = 2 if k == "deck" else 3
                 if not (isinstance(v, list) and len(v) >= want and all(_num(x) and x > 0 for x in v[:want])):
                     f.append(f'{n}: "size_m" must be {want} positive numbers')
+            elif key == "area":
+                if not (isinstance(v, list) and len(v) == 2 and all(isinstance(c, list) and len(c) >= 2
+                                                                    and all(_num(x) for x in c[:2]) for c in v)):
+                    f.append(f'{n}: "area" must be two opposite corners [[x, y], [x, y]]')
+            elif key == "count":
+                if not (_num(v) and 1 <= v <= 60):
+                    f.append(f'{n}: "count" must be between 1 and 60')
             elif key in ("to", "from"):
                 if not (isinstance(v, list) and len(v) in (2, 3) and all(_num(x) for x in v)):
                     f.append(f'{n}: "{key}" must be [x, y, z]')
@@ -219,6 +262,8 @@ def faults(plan, spec: dict) -> list:
         vals = dict(zip(("w", "d", "h"), p.get("size_m") or [])) if k == "building" else p
         for key, (lo, hi) in rg.items():
             v = vals.get(key)
+            if isinstance(v, list) and v and all(_num(x) for x in v):       # (a [least, most] of many at once)
+                v = v[0] if not lo <= v[0] <= hi else v[-1]
             if _num(v) and not lo <= v <= hi:
                 f.append(f"{n}: {key} {v:g} m is not a real size for a {k} ({lo:g} to {hi:g} m)")
     if f:
@@ -272,6 +317,63 @@ def faults(plan, spec: dict) -> list:
     return f
 
 
+def _where(p: dict):
+    """The point a part is counted at: its "at", else the middle of its line or area."""
+    for a, b in (("from", "to"),):
+        if isinstance(p.get(a), list) and isinstance(p.get(b), list):
+            return [(p[a][0] + p[b][0]) / 2, (p[a][1] + p[b][1]) / 2]
+    if isinstance(p.get("area"), list):
+        return [(p["area"][0][0] + p["area"][1][0]) / 2, (p["area"][0][1] + p["area"][1][1]) / 2]
+    return list(p["at"])[:2] if isinstance(p.get("at"), list) else None
+
+
+def _lit(p: dict) -> bool:
+    k = p.get("kind")
+    if k in ("lamp", "lantern", "fire", "lights"):
+        return True
+    if k == "row":
+        return (p.get("lit", 0.4) or 0) > 0
+    win = p.get("windows") or {}
+    return k == "building" and bool(win.get("rows") and win.get("cols") and (win.get("lit", 0.5) or 0) > 0)
+
+
+def thin(plan: dict) -> list:
+    """Where a plan that can be built stands bare, in words the model can act on; [] for a full world."""
+    st, out = plan["stage_m"], []
+    hw, hd = st[0] / 2, st[1] / 2
+    per, near, lights = {n: 0 for n, _ in SIDES}, 0, 0
+    for p in plan.get("parts") or []:
+        if p.get("kind") in FAR_KINDS:
+            continue
+        if p.get("kind") in MANY:          # many at once: each where it is built
+            one = WP.build({"schema": WP.SCHEMA, "parts": [p], "spots": plan.get("spots")})
+            pts = [s[:2] for s in one["solids"]]
+        else:
+            pts = [w] if (w := _where(p)) else []
+        for w in pts:
+            off = max(abs(w[0]) - hw, abs(w[1]) - hd)             # how far beyond the stage's edge
+            if off <= NEAR_M:
+                near += 1
+            if _lit(p) and off <= NIGHT_LIGHT_M:
+                lights += 1
+            if off <= SIDE_FAR_M and math.hypot(*w) >= SIDE_NEAR_M and p.get("kind") not in DRESSING:
+                a = math.degrees(math.atan2(w[1], w[0])) % 360
+                per[min(SIDES, key=lambda s: min(abs(a - s[1]), 360 - abs(a - s[1])))[0]] += 1
+    bare = [n for n, _ in SIDES if per[n] < SIDE_LEAST]
+    if bare:
+        out.append(f"the world stands bare to the {', '.join(bare)}: from the stage's rim out to {SIDE_FAR_M:g} m "
+                   f"beyond it at least {SIDE_LEAST} things stand on every side (buildings, a row, walls, fences, trees, rocks, "
+                   "tents, stacks, a flock: what that country and that story would have there); add them there and "
+                   "keep everything you already have")
+    if near < NEAR_LEAST:
+        out.append(f"only {near} thing(s) stand by the people: within {NEAR_M:g} m of the stage's edge at least "
+                   f"{NEAR_LEAST}, the dressing among them; add them and keep everything you already have")
+    if plan.get("night") and lights < NIGHT_LIGHTS:
+        out.append(f"it is night and only {lights} light(s) burn within {NIGHT_LIGHT_M:g} m of the stage: at least "
+                   f"{NIGHT_LIGHTS} (lamps, lanterns, a fire, strings of lights, lit windows)")
+    return out
+
+
 def parse(txt: str):
     m = re.search(r"\{.*\}", txt, re.S)
     try:
@@ -300,10 +402,12 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
           ask_=None):
     """(plan or None, faults, asks): the first answer that can be built, else the last one with its faults."""
     text = prompt(spec, concept, time, mood)
-    plan, fl, said = None, ["no answer"], text
+    plan, fl, said, good = None, ["no answer"], text, None
     for n in range(MAX_ASKS):
         txt = (ask_ or ask)(url, said, cache)
         plan = parse(txt)
+        if isinstance(plan, dict):
+            plan["posts"] = True               # (what it hangs in the air is stood on posts: world_parts._posts)
         fl = faults(plan, spec)
         if plan is None and len(txt) > 2000:
             # (an answer that ran on until it was cut off is no JSON: told only that, the same hundred small
@@ -311,10 +415,16 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             fl = [f"the answer was too long and was cut off before its end: write far fewer parts (at most "
                   f"{MAX_DRESSING} dressing parts, the large masses as few big parts), the whole plan complete"]
         if not fl:
-            return plan, [], n + 1
+            bare = thin(plan)
+            if not bare:
+                return plan, [], n + 1
+            good, fl = (plan, bare), bare          # (kept: a later answer may add things and break a rule)
         log(f"world plan: answer {n + 1} has {len(fl)} fault(s): {fl[:4]}")
         said = (text + "\nYour last answer had these faults; write the whole plan again without them:\n- "
                 + "\n- ".join(fl[:20]) + ("\nYour last answer:\n" + json.dumps(plan)[:6000] if plan else ""))
+    if good:                                       # a bare world is still a world: built as it is, and said
+        log(f"world plan: built bare after {MAX_ASKS} ask(s): {good[1]}")
+        return good[0], [], MAX_ASKS
     return plan, fl, MAX_ASKS
 
 

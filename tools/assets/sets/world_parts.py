@@ -23,7 +23,15 @@ Part kinds (each: "kind", "name", "at": [x, y] or [x, y, z] = the middle of its 
   pole      to [x, y, z] (from "at"), diameter_m, material
   lamp      height_m, lumens, kelvin: a post with a glowing head and its light
   lights    from [x, y, z], to [x, y, z], count, sag_m, nits: a string of small lamps
-  hill      size_m [x, y, z]: far land, a low stepped mound
+  hill      size_m [x, y, z]: far land, a smooth rounded rise
+  tree      height_m, form "broad" | "tall" | "bare"; trees: count of them scattered over "area" [[x, y], [x, y]]
+  rock      size_m (its width); rocks: count of them over "area", size_m [lo, hi]
+  wall      a low wall from [x, y, z] to [x, y, z], height_m, thick_m, material; fence: posts and rails, the same
+  fire      an open fire on the ground: burning logs, its glow and its light
+  tent      size_m [width, depth, ridge height], material
+  stack     a heap (hay, straw, sacks): diameter_m, height_m, material
+  flock     count grazing animals scattered over "area", height_m (at the shoulder), material
+  stars     a clear night sky's stars, count
 Dressing (small, at the people's own scale): bench and table (size_m), barrel (height_m, diameter_m), garland
 (from, to, sag_m: greenery with red berries), star (a hung paper star at "at"), lantern (a hung or standing light
 at "at").
@@ -68,6 +76,10 @@ MATERIALS = {
     "glow_warm": {"preset": "emissive", "color": "#ffb866", "nits": 140.0},
     "window_frame": {"preset": "painted_wood", "color": "#2a211a", "roughness": [0.5, 0.7]},
     "glow_lamp": {"preset": "emissive", "color": "#ffd59a", "nits": 4000.0},
+    "dry_grass": {"preset": "fabric", "color": "#8f8048", "color2": "#a39355", "feature_m": 3.0},
+    "wool": {"preset": "fabric", "color": "#d6cfbc", "color2": "#c4bca8", "feature_m": 0.2},
+    "glow_fire": {"preset": "emissive", "color": "#ff8a3a", "nits": 3000.0},
+    "glow_star": {"preset": "emissive", "color": "#e6ecff", "nits": 1500.0},
     "window_dark": {"preset": "painted_wood", "color": "#14161a", "roughness": [0.1, 0.2]},
 }
 
@@ -79,6 +91,7 @@ MATERIAL_WORDS = {
     "stone": "grey stone", "plaster": "pale cream plaster", "brick": "red-brown brick", "slate": "dark grey slate",
     "tile": "red-brown clay tile", "thatch": "straw-coloured thatch", "canvas": "pale cream canvas",
     "earth": "bare brown earth", "sand": "pale sand", "snow": "white snow", "grass": "green grass",
+    "dry_grass": "dry straw-coloured grass", "wool": "off-white wool",
 }
 SURFACES_MOST = 8                # how many built things the words name, the largest first
 SURFACES_NEAR_M = 3.0            # how far off the stage a built thing may stand and still be named
@@ -122,8 +135,9 @@ def _rot(x, y, yaw):
 
 
 class _Out:
-    def __init__(self):
+    def __init__(self, keep=()):
         self.structure, self.lights, self.solids, self.used = [], [], [], set()
+        self.keep = list(keep)                # [x, y, r]: where scattered things never stand (the people, the spots)
 
     def mat(self, m):
         self.used.add(m)
@@ -148,9 +162,10 @@ class _Out:
         self.structure.append({"kind": "pole", "name": name, "from": [round(v, 3) for v in p0],
                                "to": [round(v, 3) for v in p1], "diameter_m": d, "material": self.mat(mat)})
 
-    def ball(self, name, c, d, mat):
+    def ball(self, name, c, d, mat, size=None):
+        """A ball; size [east, north, up]: its own width each way (pressed flat or drawn out), unturned."""
         self.structure.append({"kind": "ball", "name": name, "center": [round(v, 3) for v in c], "diameter_m": d,
-                               "material": self.mat(mat)})
+                               "material": self.mat(mat), **({"size_m": [round(v, 3) for v in size]} if size else {})})
 
 
 def _at(p):
@@ -398,18 +413,210 @@ def lantern(o, p):
                      "shadows": bool(p.get("shadows", False))})
 
 
-HILL_STEPS = 12
+HILL_DOMES = 5             # the rounded rises one hill is made of, side by side along its length
+STAR_R_M = 900.0           # how far off the stars of a night sky hang
+SCATTER_MID_M = 5.0        # a scattered thing stands at least this far from the middle of the stage, where the
+SCATTER_SPOT_M = 2.0       # people are, and this far from every spot a thing of the place stands on
+
+
+def _rnd(name):
+    """Numbers in 0..1 from a part's name: the same scatter at every build."""
+    seed = [sum(ord(c) * (i + 1) for i, c in enumerate(name)) or 1]
+
+    def r():
+        seed[0] = (seed[0] * 1103515245 + 12345) % 2147483648
+        return seed[0] / 2147483648.0
+    return r
+
+
+def _scatter(o, p, n):
+    """n points over a part's "area" [[x, y], [x, y]], none where the people or the place's own things stand."""
+    (x0, y0), (x1, y1) = [list(v)[:2] for v in p["area"]]
+    z = (list(p.get("at") or [0, 0, 0]) + [0.0, 0.0])[2]
+    r, out, tries = _rnd(p["name"]), [], 0
+    while len(out) < n and tries < n * 30:
+        tries += 1
+        x, y = x0 + (x1 - x0) * r(), y0 + (y1 - y0) * r()
+        if any(math.hypot(x - k[0], y - k[1]) < k[2] for k in o.keep):
+            continue
+        out.append((x, y, z, r))
+    return out
+
+
+def _dome(o, name, c, width, height, mat, depth=None):
+    """A rounded rise: the upper half of a flattened ball, `width` (by `depth`) across at the ground, `height` high."""
+    o.ball(name, c, round(width, 3), mat, size=[width, depth or width, 2 * height])
 
 
 def hill(o, p):
     f, yaw = _local(p)
     sx, sy, sz = p["size_m"]
-    # far land: a mound of many low steps, each well back from the one under it, reads as a slope (four steps a
-    # quarter of its height each stood beside a field as a wall, 11-29)
-    for i in range(HILL_STEPS):
-        k = 1 - (i / HILL_STEPS) ** 0.6
-        o.box(p["name"], f(0, 0, sz * i / HILL_STEPS), [sx * k, sy * k, sz / HILL_STEPS], p.get("material", "grass"),
-              yaw, solid=False)
+    # far land: rounded rises side by side along its length, each its own height (a mound of steps read as a
+    # flight of giant stairs behind a field, 11-29)
+    # (a ball's own widths are unturned: a hill turned by "yaw_deg" keeps its middle and stands unturned)
+    long_x = sx >= sy
+    ln, wd = (sx, sy) if long_x else (sy, sx)
+    n = 1 if ln < 1.4 * wd else HILL_DOMES
+    r = _rnd(p["name"])
+    for i in range(n):
+        t = 0.0 if n == 1 else (i / (n - 1) - 0.5) * ln * 0.7
+        k = 1.0 if n == 1 else 0.55 + 0.45 * r()
+        along = ln if n == 1 else ln * 0.55
+        c = f(t, 0) if long_x else f(0, t)
+        c[2] = min(c[2], 0.0)              # (a rise stands on the ground: lifted, its under half hung in the air)
+        _dome(o, p["name"], c, along if long_x else wd, sz * k, p.get("material", "grass"),
+              depth=wd if long_x else along)
+
+
+def _tree(o, name, c, h, form, r):
+    d = max(0.12, 0.05 * h)
+    if form == "bare":
+        o.pole(name, c, [c[0], c[1], c[2] + h * 0.7], d, "timber")
+        for i in range(4):
+            a = math.radians(90 * i + 40 * r())
+            o.pole(f"{name}_branch", [c[0], c[1], c[2] + h * (0.45 + 0.08 * i)],
+                   [c[0] + math.cos(a) * h * 0.3, c[1] + math.sin(a) * h * 0.3, c[2] + h * (0.8 + 0.05 * i)],
+                   d * 0.5, "timber")
+    elif form == "tall":                   # a narrow tree: its crown one ball over another, each smaller
+        o.pole(name, c, [c[0], c[1], c[2] + h * 0.3], d, "timber")
+        for i, (z, w) in enumerate(((0.38, 0.34), (0.58, 0.27), (0.76, 0.2), (0.9, 0.12))):
+            o.ball(f"{name}_crown", [c[0], c[1], c[2] + h * z], round(h * w, 3), "greenery")
+    else:                                  # a broad crown: a few balls clustered on the trunk's top
+        o.pole(name, c, [c[0], c[1], c[2] + h * 0.55], d, "timber")
+        cw = h * 0.5
+        o.ball(f"{name}_crown", [c[0], c[1], c[2] + h * 0.72], round(cw, 3), "greenery")
+        for i in range(3):
+            a = math.radians(120 * i + 60 * r())
+            o.ball(f"{name}_crown", [c[0] + math.cos(a) * cw * 0.38, c[1] + math.sin(a) * cw * 0.38,
+                                     c[2] + h * (0.62 + 0.08 * r())], round(cw * 0.7, 3), "greenery")
+    o.solids.append([round(c[0], 3), round(c[1], 3), d, d, round(c[2], 3), round(c[2] + h, 3), 0.0])
+
+
+def tree(o, p):
+    _tree(o, p["name"], _at(p), float(p.get("height_m", 6.0)), p.get("form", "broad"), _rnd(p["name"]))
+
+
+def _range(v, lo, hi):
+    return (float(v[0]), float(v[1])) if isinstance(v, list) and len(v) == 2 else \
+        (float(v), float(v)) if isinstance(v, (int, float)) else (lo, hi)
+
+
+def trees(o, p):
+    lo, hi = _range(p.get("height_m"), 4.0, 8.0)
+    for x, y, z, r in _scatter(o, p, int(p.get("count", 8))):
+        _tree(o, p["name"], [x, y, z], lo + (hi - lo) * r(), p.get("form", "broad"), r)
+
+
+def _rock(o, name, c, w, mat):
+    o.ball(name, [c[0], c[1], c[2] + w * 0.15], round(w, 3), mat)       # (sunk: a third of it under the ground)
+    if w > 0.5:
+        o.solids.append([round(c[0], 3), round(c[1], 3), w * 0.45, w * 0.45, round(c[2], 3), round(c[2] + w * 0.65, 3), 0.0])
+
+
+def rock(o, p):
+    _rock(o, p["name"], _at(p), float(p.get("size_m", 1.0)), p.get("material", "stone"))
+
+
+def rocks(o, p):
+    lo, hi = _range(p.get("size_m"), 0.5, 1.6)
+    for x, y, z, r in _scatter(o, p, int(p.get("count", 8))):
+        _rock(o, p["name"], [x, y, z], lo + (hi - lo) * r(), p.get("material", "stone"))
+
+
+def _line(p):
+    a, b = (list(p["from"]) + [0.0])[:3], (list(p["to"]) + [0.0])[:3]
+    ln = math.hypot(b[0] - a[0], b[1] - a[1])
+    return a, b, ln, math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) if ln else 0.0
+
+
+def wall(o, p):
+    """A low wall along a line (a field wall, a garden wall, a parapet)."""
+    a, b, ln, yaw = _line(p)
+    if ln < 0.3:
+        return
+    o.box(p["name"], [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, min(a[2], b[2])],
+          [ln, float(p.get("thick_m", 0.5)), float(p.get("height_m", 1.0))], p.get("material", "stone"), yaw)
+
+
+def fence(o, p):
+    """Posts and two rails along a line."""
+    a, b, ln, yaw = _line(p)
+    if ln < 0.5:
+        return
+    h, m = float(p.get("height_m", 1.1)), p.get("material", "timber")
+    n = max(1, int(round(ln / float(p.get("post_m", 2.2)))))
+    for i in range(n + 1):
+        c = [a[j] + (b[j] - a[j]) * i / n for j in range(3)]
+        o.pole(p["name"], c, [c[0], c[1], c[2] + h], 0.1, m)
+    for k in (0.45, 0.9):
+        o.pole(f"{p['name']}_rail", [a[0], a[1], a[2] + h * k], [b[0], b[1], b[2] + h * k], 0.06, m)
+    o.solids.append([round((a[0] + b[0]) / 2, 3), round((a[1] + b[1]) / 2, 3), ln / 2, 0.08, round(min(a[2], b[2]), 3),
+                     round(min(a[2], b[2]) + h, 3), round(yaw % 360, 2)])
+
+
+def fire(o, p):
+    """An open fire on the ground: crossed logs, its glow, and the light it throws."""
+    c = _at(p)
+    d = float(p.get("diameter_m", 0.9))
+    for i in range(3):
+        a = math.radians(60 * i)
+        dx, dy = math.cos(a) * d / 2, math.sin(a) * d / 2
+        o.pole(p["name"], [c[0] - dx, c[1] - dy, c[2] + 0.06], [c[0] + dx, c[1] + dy, c[2] + 0.14], 0.12, "timber")
+    o.ball(f"{p['name']}_glow", [c[0], c[1], c[2] + 0.22], round(d * 0.5, 3), "glow_fire")
+    o.ball(f"{p['name']}_glow", [c[0], c[1], c[2] + 0.5], round(d * 0.28, 3), "glow_fire")
+    o.lights.append({"type": "point", "position": [round(c[0], 3), round(c[1], 3), round(c[2] + 0.5, 3)],
+                     "lumens": p.get("lumens", 2500), "kelvin": p.get("kelvin", 1900),
+                     "radius_m": p.get("radius_m", 16), "source_radius_m": 0.2, "shadows": bool(p.get("shadows", True))})
+    o.solids.append([round(c[0], 3), round(c[1], 3), d / 2, d / 2, round(c[2], 3), round(c[2] + 0.6, 3), 0.0])
+
+
+def tent(o, p):
+    """A ridge tent: low sides and a pitched cloth roof. "size_m": [width, depth, ridge height]."""
+    w, d, h = p.get("size_m") or (2.4, 3.0, 1.9)
+    eaves = min(0.5, h * 0.25)
+    m = p.get("material", "canvas")
+    building(o, {"name": p["name"], "at": _at(p), "yaw_deg": p.get("yaw_deg", 0.0), "size_m": [w, d, eaves],
+                 "roof": "gable", "ridge": "y", "pitch_deg": math.degrees(math.atan2(h - eaves, w / 2)),
+                 "wall": m, "roof_material": m})
+
+
+def stack(o, p):
+    """A rounded heap standing on the ground (hay, straw, sacks, nets)."""
+    c = _at(p)
+    d, h = float(p.get("diameter_m", 2.0)), float(p.get("height_m", 1.6))
+    m = p.get("material", "thatch")
+    _dome(o, p["name"], c, d, min(h, d / 2), m)
+    if h > d / 2:
+        o.ball(p["name"], [c[0], c[1], c[2] + h - d * 0.35], round(d * 0.7, 3), m)
+    o.solids.append([round(c[0], 3), round(c[1], 3), d / 2, d / 2, round(c[2], 3), round(c[2] + h, 3), 0.0])
+
+
+def flock(o, p):
+    """Grazing animals scattered over an area, each a body, a head and four legs at its real height."""
+    h = float(p.get("height_m", 0.7))
+    m = p.get("material", "wool")
+    for x, y, z, r in _scatter(o, p, int(p.get("count", 8))):
+        a = math.radians(360 * r())
+        ux, uy = math.cos(a), math.sin(a)
+        body, low = h * 0.62, r() < 0.5                       # (half of them with the head down, grazing)
+        for s in (-0.5, 0.5):
+            o.ball(p["name"], [x + ux * s * body * 0.55, y + uy * s * body * 0.55, z + h - body / 2], round(body, 3), m)
+        o.ball(f"{p['name']}_head", [x + ux * body * 1.0, y + uy * body * 1.0, z + (h * 0.45 if low else h * 0.95)],
+               round(h * 0.3, 3), m)
+        for s in (-0.6, 0.6):
+            for t in (-0.2, 0.2):
+                fx, fy = x + ux * s * body * 0.55 - uy * t * body, y + uy * s * body * 0.55 + ux * t * body
+                o.pole(f"{p['name']}_leg", [fx, fy, z], [fx, fy, z + h * 0.5], round(h * 0.09, 3), m)
+        o.solids.append([round(x, 3), round(y, 3), body, body * 0.5, round(z, 3), round(z + h, 3), round(math.degrees(a) % 360, 2)])
+
+
+def stars(o, p):
+    """A clear night sky: small lights scattered over the whole sky, far off, more of them high than low."""
+    r = _rnd(p.get("name") or "stars")
+    for _ in range(int(p.get("count", 160))):
+        az, el = 2 * math.pi * r(), math.radians(6 + 80 * r() ** 1.3)
+        o.ball(p.get("name") or "stars", [STAR_R_M * math.cos(el) * math.cos(az), STAR_R_M * math.cos(el) * math.sin(az),
+                                           STAR_R_M * math.sin(el)], round(1.4 + 2.2 * r() ** 3, 2), "glow_star")
 
 
 def _sub(p, f, yaw, **kw):
@@ -517,13 +724,47 @@ def row(o, p):
 
 KINDS = {"ship": ship, "row": row, "bench": bench, "table": table, "barrel": barrel, "garland": garland,
          "star": star, "lantern": lantern, "block": block, "deck": deck, "building": building, "hull": hull, "mast": mast, "pole": pole, "lamp": lamp,
-         "lights": lights, "hill": hill}
+         "lights": lights, "hill": hill, "tree": tree, "trees": trees, "rock": rock, "rocks": rocks, "wall": wall,
+         "fence": fence, "fire": fire, "tent": tent, "stack": stack, "flock": flock, "stars": stars}
+
+
+POST_FROM_M = 1.0          # a thing hung this high or higher hangs from something
+POST_NEAR_M = 0.7          # ... a solid that reaches its height within this of it, else a post is stood under it
+
+
+def _posts(o, parts):
+    """A post under every hung thing nothing holds up: the ends of a garland or a string of lights, a hung lantern
+    or star (in the air with nothing under them they floated)."""
+    ends = []
+    for p in parts:
+        k = p.get("kind")
+        if k in ("garland", "lights"):
+            ends += [list(p["from"]), list(p["to"])]
+        elif k in ("lantern", "star"):
+            ends.append(_at(p))
+    done = []
+    for e in ends:
+        e = (list(e) + [0.0])[:3]
+        if e[2] < POST_FROM_M or any(math.hypot(e[0] - d[0], e[1] - d[1]) < POST_NEAR_M for d in done):
+            continue
+        held = False
+        for cx, cy, hx, hy, z0, z1, yaw in o.solids:
+            lx, ly = _rot(e[0] - cx, e[1] - cy, -yaw)
+            if abs(lx) <= hx + POST_NEAR_M and abs(ly) <= hy + POST_NEAR_M and z1 >= e[2] - 0.3:
+                held = True
+                break
+        if not held:
+            done.append(e)
+            o.pole("post", [e[0], e[1], 0.0], [e[0], e[1], e[2] + 0.2], 0.09, "timber")
+            o.solids.append([round(e[0], 3), round(e[1], 3), 0.06, 0.06, 0.0, round(e[2] + 0.2, 3), 0.0])
 
 
 def build(plan: dict) -> dict:
     if plan.get("schema") != SCHEMA:
         raise ValueError(f"not a {SCHEMA} plan")
-    o = _Out()
+    o = _Out([[0.0, 0.0, SCATTER_MID_M]] + [
+        [sp["at"][0], sp["at"][1], SCATTER_SPOT_M] for sp in (plan.get("spots") or {}).values()
+        if isinstance(sp, dict) and isinstance(sp.get("at"), list) and len(sp["at"]) >= 2])
     for g in plan.get("ground") or []:      # the far ground and water, out to the horizon
         o.structure.append({"kind": "ground", "name": g.get("name", "ground"), "material": o.mat(g["material"]),
                             "extent_m": g.get("extent_m", 6000), "z_m": g.get("z_m", -0.1),
@@ -532,6 +773,8 @@ def build(plan: dict) -> dict:
         if p.get("kind") not in KINDS:
             raise ValueError(f"unknown part kind {p.get('kind')!r}")
         KINDS[p["kind"]](o, p)
+    if plan.get("posts"):               # (a plan the model wrote; a world written by hand hangs things as it says)
+        _posts(o, plan.get("parts") or [])
     mats = {m: dict(MATERIALS[m]) for m in sorted(o.used)}
     for m, over in (plan.get("materials") or {}).items():   # (a plan's own colour for a material of the list)
         mats.setdefault(m, dict(MATERIALS.get(over.get("like", m), {})))
@@ -559,6 +802,8 @@ def for_place(world: dict, place: str) -> dict | None:
     parts = []
     for q in world.get("parts") or []:
         q = dict(q)
+        if isinstance(q.get("area"), list):
+            q["area"] = [pt(list(v)[:2] + [0.0])[:2] for v in q["area"]]
         for k in ("at", "to", "from", "front", "center"):
             if isinstance(q.get(k), list):
                 q[k] = pt(q[k] if k == "front" or len(q[k]) > 2 else list(q[k]) + [0.0])
