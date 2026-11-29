@@ -289,6 +289,12 @@ def contact_sheet(shots, out):
     return str(out)
 
 
+def result_name(release: bool = False) -> str:
+    """The file a job's result is written to in the scene's folder: result.json is the staged scene's record (the
+    guides, the drawing and its checks read it), never what letting the scene go says."""
+    return "release.json" if release else "result.json"
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("spec")
@@ -305,7 +311,9 @@ def main():
     odir = out_root() / spec["id"]
     (odir / "sched").mkdir(parents=True, exist_ok=True)
     job["out"] = str(odir)
-    job["result"] = str(odir / "result.json")
+    # (letting a kept scene go writes its own file: written over result.json it left every staged group with no
+    # shots, and the drawing step with nothing to draw, 11-28)
+    job["result"] = str(odir / result_name(a.release))
     if a.keep or a.release:              # (ue/scene_job.py run: the posed scene kept for the next cameras)
         job["keep"], job["release"] = bool(a.keep), bool(a.release)
     wrote = ensure_raytracing(proj)

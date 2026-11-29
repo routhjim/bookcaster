@@ -52,4 +52,4 @@ def test_history_goes_by_whole_turns_and_older_half_at_once():
     assert cut == turns[3:] and cut[0][0]["role"] == "user"             # whole turns, the newest kept
     assert len(SF._trim_turns([t(0, 9)], 10)) == 1                      # the last turn always stays
     src = Path(SF.__file__).read_text()
-    assert "THE BLOCKING where this scene OPENS" in src and "turns_.append(tried_ if not hit" in src
+    assert "THE BLOCKING where this scene OPENS" in src and "prefix=1 + len(talk_)" in src and "tried_" not in src
