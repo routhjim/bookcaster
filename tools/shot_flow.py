@@ -2245,7 +2245,8 @@ def _shown_note(shown: list) -> str:
 SONG_BOARD_ASK = """You are planning the music video of a whole song before any of it is shot, so that no two shots
 of it show the same thing. The video is filmed later passage by passage; this plan says what each passage shows.
 {direction}
-THE PLACE: {places}
+THE PLACE and its fixed things (all there is of it: the film's set is built from exactly this):
+{places}
 THE PEOPLE: {people}. The singer is {singer}.
 WHAT HAPPENS in the scene: {what}
 
@@ -2263,7 +2264,10 @@ are seen doing there. A beat shows what that passage's lines sing of, or what th
   before it.
 - Each of the people gets beats of their own across the song, and people move: nobody stays at one spot for the
   whole song.
-- Only people, things and spots this place and story have.
+- WHERE is always at or by one of the place's fixed things listed above, in the words used there, or beside
+  another person. No other spot exists: never a part of the place, a piece of furniture or a thing that the
+  list does not have (a plan that sent people to spots of its own left the set unbuildable). What people hold
+  is what the lines and the story give them.
 Answer with JSON only: {{"passages": [{{"n": 1, "beats": ["...", "..."]}}, {{"n": 2, "beats": ["..."]}}]}}"""
 BEAT_S = 3.0                 # a passage's beats in the song's plan: one per so many seconds
 
@@ -2571,7 +2575,9 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                                               and k_ == "quote"]) for a_, b_ in spans_]
         who_ = list(dict.fromkeys(w for s_ in scenes for w in s_.get("who") or [])) or list(RGB.people())
         qb = _board_ask(rows_, who_, RGB.person(song["singer"]["name"]) or song["singer"]["name"],
-                        "; ".join(dict.fromkeys(str(s_.get("place") or home) for s_ in scenes)) or home,
+                        "\n".join(f"{w_}: {(place_sheet.get(w_) or {}).get('room') or '(as the lines say)'}"
+                                  for w_ in dict.fromkeys(str(s_.get("place") or home) for s_ in scenes) if w_)
+                        or home,
                         " ".join(dict.fromkeys(str(s_.get("what") or "") for s_ in scenes)).strip(), RGB.direction())
         bp, bk = sd / "passages" / "board.json", MF._h(qb + DIRECT_EFFORT + str(BC.LLM_MODEL))
         got_b = json.loads(bp.read_text()) if bp.exists() else {}
