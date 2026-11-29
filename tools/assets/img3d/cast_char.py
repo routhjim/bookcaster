@@ -1617,6 +1617,13 @@ def main():
                                f"{pose_words}",
                      "refs": [a.sheet], "control": {"image": str(pm), "type": "pose", "scale": 0.8}}
                     for s_ in (5, 11)]
+            tried = layer_tried(jobs, a.sheet, ab, HERE / "bl_layer.py")
+            if layer_failed_as(layer_p, tried):
+                # (the same drawings of the same sheet, fitted the same way, failed the same way at every set's
+                # stances: 7 minutes of each run, 11-29)
+                log("OUTER LAYER: it failed before from these same drawings and this same fit: not made again "
+                    "(the entry keeps it as a missing layer)")
+                return
             jl = ld / "jobs.jsonl"
             jl.write_text("".join(json.dumps(j) + "\n" for j in jobs))
             p = line(["--line-cmd", "image", "refs", "--id", f"cast_{tag}_layer_draw", "--", "bash", "-c",
@@ -1654,7 +1661,7 @@ def main():
             elif passed:
                 png_, outd, rep_l = passed[0]
             if not passed:
-                layer_p.write_text(json.dumps({"ok": False, "report": rep_l}, indent=1))
+                layer_p.write_text(json.dumps({"ok": False, "report": rep_l, "tried": tried}, indent=1))
                 raise RuntimeError(f"OUTER LAYER: no drawing gave a layer that hangs from the shoulders "
                                    f"({json.dumps((rep_l or {}).get('checks'))}); the entry keeps it as a missing layer")
             dest_l = f"/Game/Char/Outfit{tag}L"
@@ -1872,6 +1879,25 @@ LAYER_QUESTION = ("In the middle is a character sheet of a person. On the left (
                   "drawings of the outer garment alone, shown on a display figure. Which drawing, A or B, shows that "
                   "outer garment worn the way the person in the middle wears it: over the same shoulder or shoulders, "
                   "falling across the body the same way, to the same length? Answer A or B.")
+
+
+def layer_tried(jobs, sheet, deg, fit_py) -> str:
+    """What an outer layer is made from, as one word: its drawings' words and seeds, the sheet they follow, the arm
+    angle, and the fit's own code. The same word again means the same layer again."""
+    import hashlib
+    h = hashlib.sha1(json.dumps([[j.get("prompt"), j.get("seed"), j.get("size")] for j in jobs] + [deg]).encode())
+    for f in (sheet, fit_py):
+        h.update(Path(f).read_bytes() if f and Path(f).exists() else b"-")
+    return h.hexdigest()[:16]
+
+
+def layer_failed_as(layer_p, tried) -> bool:
+    """Whether the outer layer's record says it failed, made from just what it would be made from now."""
+    try:
+        rec = json.loads(Path(layer_p).read_text())
+    except (OSError, ValueError):
+        return False
+    return rec.get("ok") is False and bool(tried) and rec.get("tried") == tried
 
 
 def layer_pick(ld, sheet, pngs, tag):
