@@ -67,7 +67,9 @@ def test_the_plan_is_asked_to_dress_the_place_and_hills_stand_far():
     w = WP.build(plan)
     rises = [e for e in w["structure"] if e.get("name") == "near hill"]
     # rounded rises, never boxes: each a flattened ball standing on the ground, as high as the hill at most
-    assert rises and all(e["kind"] == "ball" and e["size_m"][2] <= 2 * 30 + 1e-6 and e["center"][2] == 0 for e in rises)
+    for e in rises:
+        top = e["center"][2] + e["size_m"][2] / 2
+        assert e["kind"] == "ball" and 0 < top <= 30 + 1e-6 and e["center"][2] < 0      # a low cap, sunk in the ground
 
 
 def test_the_makers_mood_is_said_and_the_dressing_is_kept_small():
@@ -176,3 +178,18 @@ def test_a_hung_thing_nothing_holds_gets_a_post():
     posts = [e["from"][:2] for e in w["structure"] if e.get("name") == "post"]
     # the swag's far end and the hung lantern; the end at the hut's wall hangs from the hut, the low lantern stands
     assert sorted(posts) == [[-6, -6], [-6, 4.3]], posts
+
+
+def test_a_heap_is_one_mass_and_a_star_no_sheet():
+    import world_parts as WP
+    w = WP.build(_meadow([{"kind": "stack", "name": "rick", "at": [6, -8, 0], "diameter_m": 2.5, "height_m": 2.0},
+                          {"kind": "star", "name": "hung star", "at": [3, 3, 2.5], "diameter_m": 0.5},
+                          {"kind": "hill", "name": "knoll", "at": [0, 300, 0], "size_m": [120, 100, 30]}]))
+    rick = [e for e in w["structure"] if e["name"] == "rick"]
+    assert len(rick) == 1 and abs(rick[0]["center"][2] + rick[0]["size_m"][2] / 2 - 2.0) < 1e-6
+    assert not [e for e in w["structure"] if e["kind"] == "box"]                 # (no flat sheet behind the star)
+    assert len([e for e in w["structure"] if e["name"] == "hung star_ray"]) == 5
+    # a rise meets the ground at its stated width, at a slope
+    k = next(e for e in w["structure"] if e["name"] == "knoll")
+    a, c = k["size_m"][0] / 2, k["size_m"][2] / 2
+    assert abs(a * math.sqrt(1 - (k["center"][2] / c) ** 2) - 60) < 0.5
