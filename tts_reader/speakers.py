@@ -532,6 +532,17 @@ def enforce_dialogue_conventions(segments: list[Segment]) -> int:
 # ---------------------------------------------------------------------------
 
 def post_chat(url: str, body: dict, timeout: float) -> dict:
+    """_post_chat, a request of words only asked of the director's own server where there is one (director.py);
+    a request that holds a picture goes where it was sent."""
+    text = json.dumps(body.get("messages") or [])
+    if "image_url" in text or "base64," in text:
+        return _post_chat(url, body, timeout)
+    from . import director
+    return director.words(lambda u, m: _post_chat(u, dict(body, model=m), timeout), url, str(body.get("model") or ""),
+                          len(text), int(body.get("max_tokens") or 0))
+
+
+def _post_chat(url: str, body: dict, timeout: float) -> dict:
     """POST an OpenAI-style chat request and return the parsed response.
 
     Reasoning models (e.g. Qwen) burn the max_tokens budget "thinking"

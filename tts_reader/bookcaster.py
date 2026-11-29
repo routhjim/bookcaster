@@ -67,7 +67,8 @@ JOB_ENV = ("BOOKCASTER_LLM_URL", "BOOKCASTER_LLM_MODEL", "BOOKCASTER_DIRECTOR_UR
 DIRECTOR_CONTEXT = 64000         # tokens the director's server holds, the answer's included
 DIRECTOR_CHARS_PER_TOKEN = 3.0   # a prompt's size in tokens, taken on the safe side
 DIRECTOR_ANSWER_S = 5.0          # how long the server may take to answer /v1/models
-DIRECTOR_LOCK = threading.Lock()         # it serves one request at a time: the director's calls go one by one
+from . import director as _director_words      # noqa: E402
+DIRECTOR_LOCK = _director_words.LOCK     # it serves one request at a time: the director's calls go one by one
 _DIRECTOR: dict = {}             # this process's choice, made once: {"llm": (url, model)}
 
 

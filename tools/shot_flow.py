@@ -1019,18 +1019,22 @@ def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effo
     that point safe from them (Strata's "strata_prefix": one such point at a time; a server that does not know the
     field ignores it)."""
     from urllib.request import Request, urlopen
-    body = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": max_tokens}
-    if prefix > 0:
-        body["strata_prefix"] = {"messages": min(prefix, len(messages))}
-    if effort:
-        body["reasoning_effort"] = effort
-    else:
-        body["chat_template_kwargs"] = {"enable_thinking": False}
-    req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-    with urlopen(req, timeout=1800) as resp:
-        r = json.loads(resp.read())
-    return (re.sub(r"(?s)^.*</think>", "", r["choices"][0]["message"]["content"] or ""),
-            ((r.get("usage") or {}).get("prompt_tokens_details") or {}).get("cached_tokens", 0))
+
+    def ask(url: str, model: str) -> tuple:
+        body = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": max_tokens}
+        if prefix > 0:
+            body["strata_prefix"] = {"messages": min(prefix, len(messages))}
+        if effort:
+            body["reasoning_effort"] = effort
+        else:
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+        req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        with urlopen(req, timeout=1800) as resp:
+            r = json.loads(resp.read())
+        return (re.sub(r"(?s)^.*</think>", "", r["choices"][0]["message"]["content"] or ""),
+                ((r.get("usage") or {}).get("prompt_tokens_details") or {}).get("cached_tokens", 0))
+    from tts_reader import director      # (words only: asked of the director's own server where there is one)
+    return director.words(ask, url, model, sum(len(str(m.get("content") or "")) for m in messages), max_tokens)
 
 
 def _direct(log, messages: list, **kw) -> tuple:

@@ -32,12 +32,15 @@ def paragraphs(text: str) -> list[str]:
 
 
 def _chat(url: str, model: str, prompt: str, max_tokens: int = 3000) -> str:
-    body = {"model": model, "messages": [{"role": "user", "content": prompt}],
-            "temperature": 0.3, "max_tokens": max_tokens,
-            "chat_template_kwargs": {"enable_thinking": False}}
-    req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-    with urlopen(req, timeout=1800) as resp:
-        return json.loads(resp.read())["choices"][0]["message"]["content"]
+    def ask(url: str, model: str) -> str:
+        body = {"model": model, "messages": [{"role": "user", "content": prompt}],
+                "temperature": 0.3, "max_tokens": max_tokens,
+                "chat_template_kwargs": {"enable_thinking": False}}
+        req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        with urlopen(req, timeout=1800) as resp:
+            return json.loads(resp.read())["choices"][0]["message"]["content"]
+    from . import director          # (words only: asked of the director's own server where there is one)
+    return director.words(ask, url, model, len(prompt), max_tokens)
 
 
 # Music the story's people hear is the scene's music, not a mood laid over it (11-26: a dance at a ball was scored as
