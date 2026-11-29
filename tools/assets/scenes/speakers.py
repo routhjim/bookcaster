@@ -42,6 +42,7 @@ Writes <out>/<scene id>/speakers.json (per shot and round: the check, the camera
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import math
 import re
@@ -2356,6 +2357,7 @@ def main():
     tried = {c["name"]: [] for c in spec["cameras"]}
     tries = {c["name"]: {"same": 0, "single": 0, "mark": 0, "wide": 0, "fallback": 0, "n": 0} for c in spec["cameras"]}
     tried_marks, pending, master = {}, None, None
+    replay, carry = False, set()             # (a mark taken back: see the loop)
     reach_done = not any(v.get("reach") for v in spec["characters"].values())
     least_bad = []                           # shots whose least-bad try is not the last render: rendered again
     start_pos = {k: list(v["position"]) for k, v in spec["characters"].items()}
@@ -2379,6 +2381,28 @@ def main():
         if line:
             line = [spec["characters"][kk]["position"][:2] for kk in keys]
         return subj2
+
+    def mark_files(name):
+        """A shot's still and guides copied aside before a mark is tried for it: [(the file, its copy)]."""
+        import shutil
+        keep = odir / "before_mark"
+        keep.mkdir(exist_ok=True)
+        out = []
+        for f in [Path(shots[name]["path"])] + sorted((odir / "guides").glob(f"{name}_*")):
+            if f.is_file():
+                shutil.copy2(f, keep / f.name)
+                out.append((str(f), str(keep / f.name)))
+        return out
+
+    def mark_restore(snap):
+        """The scene, the people as measured, the shot's record and its files as they stood before the mark."""
+        nonlocal line
+        import shutil
+        spec["characters"], spec["cameras"], line = snap["spec"]["characters"], snap["spec"]["cameras"], snap["line"]
+        master["subjects"] = snap["subjects"]
+        master["shots"] = [snap["shot"] if s_["name"] == snap["shot"]["name"] else s_ for s_ in master["shots"]]
+        for f, cp_ in snap["files"]:
+            shutil.copy2(cp_, f)
 
     def reframe_at(c, subj2, tried_c=()):
         """A camera for the shot with the people at their new marks (the old one looked past the moved person at
@@ -2489,15 +2513,22 @@ def main():
                 c.pop(kk, None)
             least_bad.append(n_)
     for rnd in range(a.rounds + 1):
-        sp = odir / f"spec_round{rnd}.json"
-        sp.write_text(json.dumps(spec, indent=1))
-        run_scene(sp, todo if todo != [c["name"] for c in spec["cameras"]] else None)
-        res_j = json.loads((odir / "result.json").read_text())
-        if master is None or set(todo) == {c["name"] for c in spec["cameras"]}:
-            master = res_j
-        else:                                # merge the re-rendered shots into the full record
-            new = {s["name"]: s for s in res_j["shots"]}
-            master["shots"] = [new.get(s["name"], s) for s in master["shots"]]
+        if replay:
+            # a mark tried for one shot and taken back (below): the records and stills are as they stood before
+            # it, so nothing is rendered; the shot goes on down its ladder
+            replay = False
+        else:
+            sp = odir / f"spec_round{rnd}.json"
+            sp.write_text(json.dumps(spec, indent=1))
+            run_scene(sp, todo if todo != [c["name"] for c in spec["cameras"]] else None)
+            res_j = json.loads((odir / "result.json").read_text())
+            if master is None or set(todo) == {c["name"] for c in spec["cameras"]}:
+                master = res_j
+            else:                            # merge the re-rendered shots into the full record
+                new = {s["name"]: s for s in res_j["shots"]}
+                master["shots"] = [new.get(s["name"], s) for s in master["shots"]]
+                if res_j.get("subjects"):    # (the people as this render measured them: a mark's one shot)
+                    master["subjects"] = res_j["subjects"]
         subjects = master["subjects"]
         set_heads(subjects)
         shots = {s["name"]: s for s in master["shots"]}
@@ -2594,6 +2625,11 @@ def main():
                     shutil.copy(sh["path"], tries_dir / f"{c['name']}_r{rnd}.png")
                 except OSError:
                     pass
+        for c in spec["cameras"]:            # shots whose failing record stands, not rendered this round
+            if c["name"] in carry and c["name"] not in todo and \
+                    not (shots[c["name"]].get("speaker_check") or {}).get("ok", True):
+                fails.append(c)
+        carry = set()
         if line and est_side is None:        # the side of the line from the first camera that passed
             for c in spec["cameras"]:
                 sh_ = shots.get(c["name"]) or {}
@@ -2606,10 +2642,18 @@ def main():
                                  "area_scale": spec["_area_scale"]})
         log(f"round {rnd}: rendered {len(todo)}, failed {[c['name'] + ': ' + '; '.join(shots[c['name']]['speaker_check']['why']) for c in fails]}")
         passing = {n for n, s_ in shots.items() if (s_.get("speaker_check") or {}).get("ok")}
+        if pending and pending.get("rest") and rnd < a.rounds and (
+                pending["shot"] in passing or len(passing) > pending["passing"]):
+            # the mark's own shot passes there: now the shots not rendered at it, before the mark is judged
+            pending.pop("_snap", None)
+            carry = {c["name"] for c in fails}
+            todo = pending.pop("rest")
+            continue
         if pending:                          # a mark tried for a talk shot: kept only if the renders pass more
             better = len(passing) > pending["passing"] or (len(passing) == pending["passing"]
                                                            and pending["shot"] in passing)
-            rec = dict(pending, passing_after=len(passing), kept=better, round=rnd)
+            rec = dict({kk: vv for kk, vv in pending.items() if kk != "_snap"}, passing_after=len(passing),
+                       kept=better, round=rnd)
             report["marks"].setdefault("tries", []).append(rec)
             log(f"mark {pending['k']} -> {pending['to']} for {pending['shot']}: passing {pending['passing']} -> "
                 f"{len(passing)}, {'kept' if better else 'back'}")
@@ -2641,8 +2685,18 @@ def main():
                 for kk in CAM_KEYS:
                     cam_back.pop(kk, None)
                 cam_back.update(pending["camera"])
+                snap = pending.pop("_snap", None)
+                if "rest" not in pending:    # every shot was rendered at the mark: every one again where they stood
+                    todo = [c["name"] for c in spec["cameras"]]
+                elif snap is None:           # other shots' new cameras were rendered at the mark with it: those again
+                    todo = [pending["shot"]] + pending["with"]
+                else:
+                    # only the mark's own shot was rendered there (36 marks of one place, none of them kept, each
+                    # rendered every shot of its group twice: half of a 21-minute staging, 11-28): the scene, its
+                    # record and its stills are put back and nothing is rendered
+                    mark_restore(snap)
+                    todo, replay, carry = [], True, {pending["shot"]}
                 pending = None
-                todo = [c["name"] for c in spec["cameras"]]
                 continue
             pending = None
         if not fails or rnd == a.rounds or all(same_miss(report["shots"][c["name"]]["history"]) for c in fails):
@@ -2725,7 +2779,8 @@ def main():
                 tc = two_shot_candidates(dict(c, show=[subj_k]), shots[n_], None, None, subjects, res, room, line,
                                          est_side, tried[n_], cam_opts(spec, c))
                 cands = [(q, "tight") for q, _ in tc[:1]]
-            if not cands and subj_k and t["mark"] < TRY_MARK and mark_req is None:   # 3: a vague-place person moves
+            if not cands and subj_k and t["mark"] < TRY_MARK and mark_req is None and rnd < a.rounds - 1:
+                # 3: a vague-place person moves (two rounds at most: its own shot there, then the others)
                 pick = next_mark(c, subj_k)
                 if pick:
                     mark_req = (c, pick)
@@ -2785,6 +2840,13 @@ def main():
             pending = {"k": k, "from": list(spec["characters"][k]["position"]), "to": mk, "shot": c["name"],
                        "passing": len(passing), "camera": {kk: c[kk] for kk in CAM_KEYS if kk in c}}
             tried_marks.setdefault(k, []).append(mk)
+            snap_ = {"spec": copy.deepcopy({kk: spec[kk] for kk in ("characters", "cameras")}), "line": line,
+                     "shot": copy.deepcopy(shots[c["name"]]), "subjects": copy.deepcopy(master["subjects"])}
+            for cs_ in snap_["spec"]["cameras"]:       # (the shot's camera as it was before this round's ladder)
+                if cs_["name"] == c["name"]:
+                    for kk in CAM_KEYS:
+                        cs_.pop(kk, None)
+                    cs_.update(copy.deepcopy(pending["camera"]))
             subj2 = move_to_mark(k, mk)
             rf = reframe_at(c, subj2)        # the move and a camera found for it, rendered together
             if rf:
@@ -2802,8 +2864,16 @@ def main():
                 elif md in ("two", "action", "move"):
                     c.pop("ots", None)
                 pending["new_camera"] = dict(q, mode=md)
-            todo = [c_["name"] for c_ in spec["cameras"]]
-        if not todo:
+            # the mark's own shot first (and what other shots already had to try this round); the rest only once
+            # it passes there
+            todo = list(dict.fromkeys([c["name"]] + todo))
+            pending["with"] = [n for n in todo if n != c["name"]]
+            pending["rest"] = [c_["name"] for c_ in spec["cameras"] if c_["name"] not in todo]
+            if not pending["rest"]:
+                pending.pop("rest")
+            elif not pending["with"]:
+                pending["_snap"] = dict(snap_, files=mark_files(c["name"]))
+        if not todo and not replay:
             break
     if least_bad:                            # the least-bad tries rendered again as the keys' engine stills
         sp = odir / "spec_final.json"
@@ -2841,6 +2911,8 @@ def main():
         sh["staged_facts"] = {k: v for k, v in report["staged_facts"].items() if v}
     log(f"staged facts: {report['staged_facts']}")
     (odir / "result.json").write_text(json.dumps(master, indent=1))
+    import shutil
+    shutil.rmtree(odir / "before_mark", ignore_errors=True)      # (the copies a tried mark was taken back from)
     last = {s_["name"]: s_ for s_ in master["shots"]}.get(spec["cameras"][-1]["name"]) or {}
     (odir / "staged.json").write_text(json.dumps({"positions": {k: v["position"] for k, v in
                                                                 spec["characters"].items()},

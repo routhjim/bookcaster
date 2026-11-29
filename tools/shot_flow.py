@@ -1011,11 +1011,17 @@ def _faults(a: dict, cast: list, sec: float) -> list:
     return out
 
 
-def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effort: str = "") -> tuple:
+def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effort: str = "",
+              prefix: int = 0) -> tuple:
     """One turn of a conversation: (reply, prompt tokens the server had cached). `effort` ("low", "medium", ...) lets
-    the model think first; the thinking stays out of the reply (and so out of the conversation)."""
+    the model think first; the thinking stays out of the reply (and so out of the conversation). `prefix`: the first
+    so many messages are a conversation that goes on after other, unrelated requests: the server keeps its state at
+    that point safe from them (Strata's "strata_prefix": one such point at a time; a server that does not know the
+    field ignores it)."""
     from urllib.request import Request, urlopen
     body = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": max_tokens}
+    if prefix > 0:
+        body["strata_prefix"] = {"messages": min(prefix, len(messages))}
     if effort:
         body["reasoning_effort"] = effort
     else:
@@ -2235,6 +2241,13 @@ def _shown_note(shown: list) -> str:
             "\n".join(f"- {r}" for r in rows[-SHOWN_MOST:]) + "\n")
 
 
+def _retry_worth(best, n: int) -> bool:
+    """Is the director asked again after a try with `n` faults? `best`: (faults, reply) of its best try so far, or
+    None after the first. Yes after the first try, and after a later one only when it has fewer faults than the
+    best before it: a try that mends nothing says the next one will not either."""
+    return best is None or n < best[0]
+
+
 def _trim_turns(turns: list, limit: int) -> list:
     """The director's conversation as whole turns (a question, its tries, the answer kept): over `limit` characters
     the older half goes at once, so the turns left stay what the server last read and its cached state serves
@@ -2663,17 +2676,29 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             a, faults, scr, reply = {}, [], dict(screen), ""
             turns_[:] = _trim_turns(turns_, HISTORY_CHARS)      # too long (decode slows with context)
             talk_[:] = [m_ for t_ in turns_ for m_ in t_]
-            tried_ = None
             turn = [{"role": "user", "content": q0.replace("{fix}", "")}]
+            best_ = None
             for try_ in range(3):
+                # the conversation so far (the system prompt, the passages before and their answers) is marked as
+                # what goes on: the questions asked between two passages (chains, opening keys, a mended sentence)
+                # no longer push its state out of the server, and the next passage reads only what is new
                 reply, cached = _converse(BC.LLM_URL, BC.LLM_MODEL, [{"role": "system", "content": system}] + talk_ +
-                                          turn, max_tokens=5000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)
+                                          turn, max_tokens=5000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT,
+                                          prefix=1 + len(talk_))
                 log(f"  passage {pa:.1f} s: {cached} of the prompt's tokens cached")
                 a, faults, scr = process(reply)
-                tried_ = turn + [{"role": "assistant", "content": reply or ""}]     # (what the server last read)
                 if not faults:
                     break
                 log(f"  passage {pa:.1f} s: try {try_ + 1} broke {len(faults)} rule(s): {faults}")   # (11-01: which rules
+                if not _retry_worth(best_, len(faults)):
+                    # (11-28: nine passages of a song each took all three tries and kept every fault of the first,
+                    # five of them the same answer word for word three times: 18 of the director's 27 calls)
+                    log(f"  passage {pa:.1f} s: no fewer faults than the try before: not asked again")
+                    if best_ and best_[0] < len(faults):
+                        reply = best_[1]
+                        a, faults, scr = process(reply)
+                    break
+                best_ = (len(faults), reply)
                 turn += [{"role": "assistant", "content": reply or ""},
                          {"role": "user", "content": "Your last answer broke the rules: " + "; ".join(faults) +
                           ". Write it again, the whole passage."}]
@@ -2706,11 +2731,10 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
         screen.update(scr)
         carry = a.pop("_carry", None) or carry
         if a.get("shots"):               # the conversation goes on with this passage and its answer (the bad tries dropped)
-            # 11-28: the turn as the server read it, tries and all: the next passage's prompt then starts with what
-            # is cached. (With the bad tries dropped every passage's first call read the whole history again:
-            # 3,050 of up to 20,000 tokens cached.) A cached passage has only its question and answer.
-            turns_.append(tried_ if not hit and tried_ and tried_[-1]["content"] == (reply or "") else
-                          [{"role": "user", "content": q0.replace("{fix}", "")},
+            # (11-28: kept with its bad tries, "so the next prompt starts with what is cached", the history taught
+            # the director to hand in an earlier passage's answer again, whole, and nothing more was cached: what
+            # pushed the conversation out of the server were the questions between two passages. See `prefix`.)
+            turns_.append([{"role": "user", "content": q0.replace("{fix}", "")},
                            {"role": "assistant", "content": reply or json.dumps(a)}])
             talk_[:] = [m_ for t_ in turns_ for m_ in t_]
         if CHAINS and any(x.get("kind") == "action" for x in a.get("shots") or []):
