@@ -108,6 +108,32 @@ def test_what_a_person_holds_is_told_except_in_a_close_shot(tmp_path):
     assert redraw.holds_words(tmp_path, "c2", ppl, {}, "medium") == ""
 
 
+def test_a_thing_the_engine_has_in_a_lifted_hand_is_named_though_the_shot_names_none(tmp_path):
+    import json
+    cams = [{"name": n, "carried": {"a": [{"asset": "x", "at": "hand", "hand": "r", "name": "mug"},
+                                          {"asset": "y", "at": "head", "name": "cap"}]}} for n in ("c1",)]
+    cams.append({"name": "c3", "holds": {"a": "nothing"}, "carried": cams[0]["carried"]})
+    (tmp_path / "spec_round0.json").write_text(json.dumps({"cameras": cams}))
+    ppl = [("a", [0.3, 0.1, 0.6, 1.0], 10.0, "standing", 10.0, None)]
+    m = {"head_top_z": 1.8, "chin_z": 1.55, "waist_z": 1.0, "pelvis_xy": [0.0, 0.0], "facing": [0.0, -1.0]}
+
+    def put(hand):
+        (tmp_path / "result.json").write_text(json.dumps({"subjects": {"a": {"measured": dict(m, joints={"hand_r": hand})}}}))
+    put([0.0, -0.3, 1.3])                                           # lifted in front at the chest
+    w = redraw.holds_words(tmp_path, "c1", ppl, {}, "medium")
+    assert "holds in the hands, not worn: mug, in the right hand held out in front of the body at chest height" in w
+    assert "cap" not in w                                           # (a worn thing is not a held one)
+    assert "mug" in redraw.holds_words(tmp_path, "c3", ppl, {}, "medium")       # "nothing" in the words: the engine's
+    assert redraw.holds_words(tmp_path, "c1", ppl, {}, "close") == ""
+    put([0.0, -0.15, 1.23])                                          # close before the body, above the waist
+    assert "mug, in the right hand held close before the body at chest height" in redraw.holds_words(
+        tmp_path, "c1", ppl, {}, "medium")
+    put([0.2, 0.0, 0.8])                                            # down at the side: nothing is said, as before
+    assert redraw.holds_words(tmp_path, "c1", ppl, {}, "medium") == ""
+    (tmp_path / "result.json").unlink()                             # no measured body: nothing is said
+    assert redraw.holds_words(tmp_path, "c1", ppl, {}, "medium") == ""
+
+
 def test_what_a_person_has_on_is_told_in_every_kind_of_shot(tmp_path):
     import json
     (tmp_path / "spec_round0.json").write_text(json.dumps({"cameras": [
