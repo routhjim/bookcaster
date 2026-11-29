@@ -28,6 +28,15 @@ RELIEF_EMIT = 30.0           # a picture's land that gives the picture's own lig
 def spec_for(spec0: dict, glb: Path) -> dict:
     keep = {k: spec0[k] for k in ("class", "description", "tags", "placement", "cameras", "camera_preset", "piece_kind",
                                   "look") if k in spec0}
+    if spec0.get("solid_parts"):
+        # a piece built from plain solids (places/piece_parts.py): its parts' colours are its picture, and what of
+        # it is painted as fire gives light (the piece's own "regions")
+        return dict(keep, id=f"{spec0['id']}_tr", source="generated", keep_uvs=True, source_glb=str(glb),
+                    tier=spec0.get("tier", "mid"), size_m=spec0["size_m"], height_m=spec0["size_m"][2],
+                    size_tolerance=0.05, yaw_deg=0, bump_m=0,
+                    **({"regions": spec0["regions"]} if spec0.get("regions") else {}),
+                    tags=list(keep.get("tags", [])) + ["solid_parts"], replaces=spec0["id"],
+                    licence="internal: built from plain solids by a parts plan of the local language model")
     return dict(keep, id=f"{spec0['id']}_tr", source="generated", keep_uvs=True, source_glb=str(glb), tier="hero",
                 size_m=spec0["size_m"], height_m=spec0["size_m"][2], size_tolerance=0.05, yaw_deg=0, bump_m=0,
                 **({"emit_texture": RELIEF_EMIT} if spec0.get("own_light") else {}),

@@ -458,12 +458,19 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
         # stands (img3d/concept_depth.py relief): nothing is drawn and no shape model is run, only the asset chain.
         # As tall as the set has it, its other sides as the shape's own
         g = [float(v) for v in rl["size_m"]]
-        k = float(seen[2]) / g[2] if seen and len(seen) == 3 and g[2] > 0 else 1.0
+        # (a piece built from plain solids, places/piece_parts.py: its plan was written at its real size, and it
+        # is measured for what its kind must afford as any made piece is)
+        solid = bool(rl.get("solid"))
+        k = float(seen[2]) / g[2] if seen and len(seen) == 3 and g[2] > 0 and not solid else 1.0
         own = bool(rl.get("own_light"))          # (its picture's light is its own: another asset than the lit one)
-        aid = _asset_id(kind, f"{look} relief {hashlib.sha1(Path(str(rl['glb'])).read_bytes()).hexdigest()[:10]} {k:.3f}"
+        aid = _asset_id(kind, f"{look} {'solid' if solid else 'relief'} "
+                        f"{hashlib.sha1(Path(str(rl['glb'])).read_bytes()).hexdigest()[:10]} {k:.3f}"
                         + (" own light" if own else ""))
         spec.update(id=aid, made_as="relief", relief_glb=str(rl["glb"]), size_m=[round(v * k, 3) for v in g],
-                    size_tolerance=0.05, tier="hero", **({"own_light": True} if own else {}))
+                    size_tolerance=0.05, tier="mid" if solid else "hero", **({"own_light": True} if own else {}),
+                    **({"solid_parts": True} if solid else {}))
+        if not solid:
+            spec.pop("regions", None)
         for key in ("longest_m", "shape_res", "yaw_deg"):
             spec.pop(key, None)
         steps = [
@@ -475,8 +482,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
                              str(work / f"{aid}.log"), "--", python, str(tools / "img3d" / "relief_one.py"), aid],
              "result_id": f"{aid}_tr", "gate": "the asset's own checks pass", "on_fail": "none: the same picture "
              "gives the same form"}]
-        return {"kind": kind, "look": look, "size_m": spec["size_m"], "needs": [], "asset_id": f"{aid}_tr",
-                "dry_run": True, "plan": {"draw_id": aid, "max_redraws": 1, "steps": steps}}
+        return {"kind": kind, "look": look, "size_m": spec["size_m"], "needs": needs if solid else [],
+                "asset_id": f"{aid}_tr", "dry_run": True, "plan": {"draw_id": aid, "max_redraws": 1, "steps": steps}}
     if d.get("made_as") == "world":
         # a place in the open is made from where its people stand: one panorama of it from a standing eye, drawn with
         # the place's concept picture as its reference, then a shell of the land with a sky dome and a flat ground
@@ -661,7 +668,9 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                         if r["asset_id"] == h["asset_id"]), {}).get("tags") or [])
                         and not next((r for r in records if r["asset_id"] == h["asset_id"]), {}).get("panorama_people")]
             elif p.get("source") or p.get("_dressing") or K[p["kind"]].get("sized_by") == "longest" or \
-                    K[p["kind"]].get("made_as") == "world" or p.get("kind") == "bystander":
+                    K[p["kind"]].get("made_as") == "world" or p.get("kind") == "bystander" or \
+                    (isinstance(p.get("relief"), dict) and p["relief"].get("solid")):
+                # (and a piece built from plain solids for this place, places/piece_parts.py: that build serves)
                 # (and one of a place's crowd, who is whoever the words say: a ball's guests were found among the
                 # library's bystanders as a servant, and fifteen of that one servant stood in the room, 11-26)
                 # (and a thing the place is dressed with, made from its own words: a room of one age was given a

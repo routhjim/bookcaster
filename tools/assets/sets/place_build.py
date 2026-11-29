@@ -1714,6 +1714,16 @@ def with_world(sp: dict, plan: dict) -> dict:
     return sp
 
 
+def with_solids(sp: dict, listed: dict) -> dict:
+    """The place's pieces that are built from plain solids (places/piece_parts.py: {piece id: {"glb", "size_m"}})
+    carry that shape: made through the asset chain alone, nothing drawn and no shape model run for them
+    (places/pieces.py). A listed shape that is not there is no shape: the piece is made from its picture."""
+    return dict(sp, pieces=[dict(p, relief={"glb": listed[p["id"]]["glb"], "size_m": listed[p["id"]]["size_m"],
+                                            "solid": True})
+                            if p.get("id") in listed and Path(str(listed[p["id"]].get("glb"))).exists()
+                            and not p.get("relief") else p for p in sp.get("pieces") or []])
+
+
 def solids_high(solids: list) -> dict | None:
     """A world's solids as the set's "high_land" (land_high's form): where nobody is stood, where no camera stands,
     and how high each stands for a line of sight."""
@@ -1761,6 +1771,7 @@ def solids_high(solids: list) -> dict | None:
     return out if out["runs"] or out["tall_runs"] else None
 
 
+SCENE_KEY_LUX_EV = 6.0           # scenes/scene.py KEY_LUX_EV: a scene's key in the open, lux per unit of 2^EV100
 WORLD_NIGHT_SKY = 4.0            # a solid world's sky light at night (its real sky is dark: the place must still read)
 WORLD_DAY_SKY = 1.0
 WORLD_CAMERA_R_M = 22.0          # how far from a solid world's stage a camera may stand, where the plan says nothing
@@ -1783,7 +1794,10 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
     out["materials"] = dict(out.get("materials") or {}, **{WORLD_MAT + k: v for k, v in w["materials"].items()})
     own = [l for l in out.get("lights") or [] if l.get("type") not in ("sky", "sun")]
     ev = float(out.get("exposure_ev100") or 5.0)
-    least = OPEN_KEY_LEAST.get(tod, 1.0) * full_lux(ev)
+    # ... and never under the key every scene's still is lit with (scenes/scene.py key_light): the set's own stills
+    # are then what its scenes will show. A field at night with no lamp of its own was built at a quarter of that,
+    # its stills came out black and the place was stopped as unlit (11-29)
+    least = max(OPEN_KEY_LEAST.get(tod, 1.0) * full_lux(ev), SCENE_KEY_LUX_EV * 2.0 ** ev)
     # At night the key that lights the people is not the sky's sun: each still turns the key to the camera's side
     # at the exposure's own strength (scenes/scene.py key_light), and as the sky's sun it made every night a
     # bright blue day (11-28). The sky takes a faint moon of its own instead.
@@ -2255,6 +2269,8 @@ def main():
         spec["_time"] = a[a.index("--time") + 1]
     spec = with_crowd(spec)
     spec, _ = L.take_bases(spec)                       # (a base is no piece to make: places/generate.py reads this)
+    if "--solid-pieces" in a:                          # the pieces built from plain solids (places/piece_parts.py)
+        spec = with_solids(spec, json.loads(Path(a[a.index("--solid-pieces") + 1]).read_text()))
     if "--emit" in a:                                  # the spec as it is built (after the concept check)
         Path(a[a.index("--emit") + 1]).write_text(json.dumps(spec, indent=1))
     lib = Path(a[a.index("--library") + 1]) if "--library" in a else None
