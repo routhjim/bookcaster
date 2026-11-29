@@ -2242,6 +2242,77 @@ def _shown_note(shown: list) -> str:
             "\n".join(f"- {r}" for r in rows[-SHOWN_MOST:]) + "\n")
 
 
+SONG_BOARD_ASK = """You are planning the music video of a whole song before any of it is shot, so that no two shots
+of it show the same thing. The video is filmed later passage by passage; this plan says what each passage shows.
+{direction}
+THE PLACE: {places}
+THE PEOPLE: {people}. The singer is {singer}.
+WHAT HAPPENS in the scene: {what}
+
+THE SONG, in its passages (the time of each, its section of the song, its lines, and how many shots it gets):
+{passages}
+
+For every passage write its shots as short "beats", exactly as many as it asks for. One beat is one sentence: WHO
+(a person by name, or a group), WHERE in the place (a spot of it: at a thing, by a person), and the ONE thing they
+are seen doing there. A beat shows what that passage's lines sing of, or what the story gives that person to do.
+- Every beat of the whole song differs from every other beat: another person, or another spot, or another thing
+  done. Read your earlier beats before you write the next one.
+- A section heard again (a chorus) gets new beats: the story has moved on since it was last heard.
+- A beat of the singer singing starts with "{singer} sings"; at most half of a passage's beats are such beats, and
+  each has the singer at another spot, with other people, or doing another thing with their hands than the ones
+  before it.
+- Each of the people gets beats of their own across the song, and people move: nobody stays at one spot for the
+  whole song.
+- Only people, things and spots this place and story have.
+Answer with JSON only: {{"passages": [{{"n": 1, "beats": ["...", "..."]}}, {{"n": 2, "beats": ["..."]}}]}}"""
+BEAT_S = 3.0                 # a passage's beats in the song's plan: one per so many seconds
+
+
+def _board_ask(rows: list, people: list, singer: str, places: str, what: str, direction: str) -> str:
+    """The question for a whole song's plan. rows: [(start, end, section, [its lines])], one per passage."""
+    ps = "\n".join(f"PASSAGE {i}: {a:.0f}-{b:.0f} s, {sec_ or 'no section'}, {max(1, round((b - a) / BEAT_S))} "
+                   f"beat(s)\n" + ("\n".join(f"    {z}" for z in ls) or "    (music, no singing)")
+                   for i, (a, b, sec_, ls) in enumerate(rows, 1))
+    return SONG_BOARD_ASK.format(direction=direction.strip(), places=places, people=", ".join(people) or "nobody",
+                                 singer=singer, what=what or "(as the lines say)", passages=ps)
+
+
+def _board_parse(reply: str, n: int) -> list:
+    """The plan's beats per passage ([[beat, ...]] * n) from the model's answer; a beat that says what an earlier
+    one said (SONG_SAME) is left out, so the plan itself never asks for a shot twice. [] when unusable."""
+    import difflib
+    m = re.search(r"\{.*\}", reply or "", re.S)
+    try:
+        ps = json.loads(m.group(0)).get("passages") if m else None
+    except (ValueError, AttributeError):
+        ps = None
+    if not isinstance(ps, list):
+        return []
+    out, seen = [[] for _ in range(n)], []
+    for j, x in enumerate(ps):
+        if not isinstance(x, dict):
+            continue
+        try:
+            i = int(x.get("n") or j + 1) - 1
+        except (TypeError, ValueError):
+            i = j
+        for b in x.get("beats") or [] if 0 <= i < n else []:
+            b = " ".join(str(b).split())
+            if b and not any(difflib.SequenceMatcher(None, b.lower(), e).ratio() >= SONG_SAME for e in seen):
+                out[i].append(b)
+                seen.append(b.lower())
+    return out if any(out) else []
+
+
+def _board_note(beats: list) -> str:
+    """A passage's own beats of the song's plan, as the director reads them before writing its shots."""
+    if not beats:
+        return ""
+    return ("\nYOUR PLAN FOR THIS PASSAGE, from the plan you made of the whole song so that nothing in it is shown "
+            "twice. Its shots are these, in this order, one shot each (the timing fitted to the lines; who is "
+            "where and doing what as the beat says):\n" + "\n".join(f"- {b}" for b in beats) + "\n")
+
+
 def _retry_worth(best, n: int) -> bool:
     """Is the director asked again after a try with `n` faults? `best`: (faults, reply) of its best try so far, or
     None after the first. Yes after the first try, and after a later one only when it has fewer faults than the
@@ -2490,7 +2561,34 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
     # (a side variant's sheet is its own side's description and picture, never its base place's: E34)
     cur = None
     forced = tuple(x["start"] for x in scenes) + (tuple(section_starts(tl)) if song else ())   # (a song: per section)
-    for pa, pb in passages(tl, t_a, t_b, forced=tuple(sorted(set(forced))), sent=pts[0]):
+    spans_ = list(passages(tl, t_a, t_b, forced=tuple(sorted(set(forced))), sent=pts[0]))
+    board = {}
+    if song and len(spans_) > 1:
+        # the whole song planned once, before its passages are written one by one: each passage is then given its
+        # own beats of that plan. (11-28: told only what the passages before had shown, as a list, the director
+        # handed the list's own lines in again - 107 shots sent back in one song, and no retry mended one.)
+        rows_ = [(a_, b_, sec_of(a_ + 0.1), [z for x0, x1, spk, k_, z in sents if a_ - 0.05 <= x0 < b_ - 0.05
+                                              and k_ == "quote"]) for a_, b_ in spans_]
+        who_ = list(dict.fromkeys(w for s_ in scenes for w in s_.get("who") or [])) or list(RGB.people())
+        qb = _board_ask(rows_, who_, RGB.person(song["singer"]["name"]) or song["singer"]["name"],
+                        "; ".join(dict.fromkeys(str(s_.get("place") or home) for s_ in scenes)) or home,
+                        " ".join(dict.fromkeys(str(s_.get("what") or "") for s_ in scenes)).strip(), RGB.direction())
+        bp, bk = sd / "passages" / "board.json", MF._h(qb + DIRECT_EFFORT + str(BC.LLM_MODEL))
+        got_b = json.loads(bp.read_text()) if bp.exists() else {}
+        if got_b.get("k") != bk:
+            if not animate_up:
+                animate.igpu("strata", log)
+                animate_up = True
+            rb = _converse(BC.LLM_URL, BC.LLM_MODEL, [{"role": "user", "content": qb}],
+                           max_tokens=4000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)[0]
+            got_b = {"k": bk, "reply": rb, "ask": qb}
+            bp.parent.mkdir(parents=True, exist_ok=True)
+            bp.write_text(json.dumps(got_b, indent=1))
+        beats_ = _board_parse(got_b.get("reply") or "", len(spans_))
+        board = {round(a_ * 10): bs for (a_, _), bs in zip(spans_, beats_)}
+        log(f"the song's plan: {sum(len(v) for v in board.values())} beats over {len(spans_)} passages"
+            if board else "the song's plan could not be read: each passage is told what was shown so far")
+    for pa, pb in spans_:
         sec = pb - pa
         si = max([i for i, x in enumerate(scenes) if x["start"] <= pa + 0.5] or [0])
         sc_ = scenes[si] if scenes else {"place": home, "who": [], "what": "", "cutaways": [], "opens": "",
@@ -2598,8 +2696,8 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
         hs = place_sheet.get(home) or {}
         narr = " ".join(z for *_, k_, z in lines_ if k_ != "quote" or song)    # (a song: its words are its story)
         extra = "".join(r for rx, r in RULE_EXTRA if rx.search(narr))     # the narration's own events only
-        if song:
-            extra = _shown_note(song_shown) + extra
+        if song:        # its beats of the song's plan; with no plan, what the song has shown so far
+            extra = (_board_note(board.get(round(pa * 10)) or []) or _shown_note(song_shown)) + extra
         extra = RGB.direction() + extra    # (a song's author's direction, every passage; the chains read it too)
         told = RULE_TOLD.format(others="; ".join(f"{w} (its fixed things: {(place_sheet.get(w) or {}).get('room') or 'as the narration says'})"
                                                   for w in others)) if others else ""
