@@ -261,10 +261,52 @@ def lab_of(img: torch.Tensor, mask_path: str, rise: float = 0.0) -> dict | None:
 def main():
     if not torch.cuda.is_available():
         raise SystemExit("no GPU visible: checks run on a card, never on the CPU")
-    cfgs = [json.loads(Path(p).read_text()) for p in sys.argv[1:]]
-    cfg = cfgs[0]                                # (the models are the same for every list given: loaded once)
     dev = torch.device("cuda")
     t0 = time.time()
+    if sys.argv[1] == "--watch":
+        return watch(Path(sys.argv[2]), dev, t0)
+    cfgs = [json.loads(Path(p).read_text()) for p in sys.argv[1:]]
+    m = models(cfgs[0], dev, t0)                 # (the models are the same for every list given: loaded once)
+    for cfg in cfgs:
+        check_list(cfg, *m, dev, t0)
+
+
+def inbox_lines(inbox: Path, pos: int) -> tuple:
+    """The whole lines of a growing file from byte pos on -> ([their messages], the new pos); a line still being
+    written waits for the next read."""
+    data = inbox.read_bytes()[pos:] if inbox.exists() else b""
+    end = data.rfind(b"\n") + 1
+    msgs = []
+    for ln in data[:end].splitlines():
+        try:
+            m = json.loads(ln)
+        except ValueError:
+            continue
+        if isinstance(m, dict):
+            msgs.append(m)
+    return msgs, pos + end
+
+
+def watch(inbox: Path, dev, t0, poll_s: float = 1.0, load=None, check=None):
+    """The check lists named in a growing inbox ({"cfg": a list's file}), each checked when it comes, the models
+    loaded once at the first; {"end": true} ends it after the lists already named. (A place's keys are drawn
+    while it is staged, redraw/early.py: checked then too, the drawing phase starts with them judged. Checked
+    after the staging, 46 pictures held the phase seven minutes with every one of them already drawn, 11-29)"""
+    load, check = load or models, check or check_list
+    pos, m, end = 0, None, False
+    while not end:
+        msgs, pos = inbox_lines(inbox, pos)
+        for msg in msgs:
+            end = end or bool(msg.get("end"))
+            if msg.get("cfg") and Path(msg["cfg"]).exists():
+                cfg = json.loads(Path(msg["cfg"]).read_text())
+                m = m or load(cfg, dev, t0)
+                check(cfg, *m, dev, t0)
+        if not end:
+            time.sleep(poll_s)
+
+
+def models(cfg, dev, t0):
     pose = Pose(cfg["pose_model"], dev)
     if cfg.get("selftest"):                      # the torch graph against onnxruntime's output on one input
         z = np.load(cfg["selftest"])
@@ -283,8 +325,7 @@ def main():
         import vl_judge as VJ
         judge = VJ.Judge("cuda")
     print(json.dumps({"phase": "load", "s": round(time.time() - t0, 1)}), flush=True)
-    for cfg in cfgs:
-        check_list(cfg, pose, det, judge, dev, t0)
+    return pose, det, judge
 
 
 FOLLOW_S = float(os.environ.get("KEYCHECK_FOLLOW_S", "0"))     # > 0: the pictures are still being drawn (below)
@@ -314,9 +355,11 @@ def as_they_land(items: list, wait_s: float = FOLLOW_S):
 
 
 def check_list(cfg, pose, det, judge, dev, t0):
-    out = {}
+    # "have": the results of pictures checked before (drawn and checked while their place was staged): kept as
+    # they are, their pictures not checked again
+    out = json.loads(Path(cfg["have"]).read_text()) if cfg.get("have") and Path(cfg["have"]).exists() else {}
     cache = {}
-    for it in as_they_land(cfg["items"]):
+    for it in as_they_land([it for it in cfg["items"] if it["id"] not in out]):
         r = {"people": {}}
         imgs = {"redraw": load(it["redraw"], dev)}
         for kk in ("engine", "depth"):

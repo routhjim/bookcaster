@@ -91,3 +91,31 @@ def test_groups_are_drawn_in_turn_and_the_waiting_ones_left_at_the_end(tmp_path,
     assert E.main() == 0
     out = capsys.readouterr().out
     assert '{"id": "a"' in out and '"id": "b"' not in out and "2 group(s) left" in out
+
+
+def _check(d, ids, action="stands", result=True):
+    d.mkdir(parents=True, exist_ok=True)
+    out = d / "check_result.json"
+    (d / "check.json").write_text(json.dumps({"out": str(out), "pose_model": "m", "items": [
+        {"id": i, "redraw": str(d / f"{i}.png"), "engine": f"/seq/{i}.png", "people": [{"key": "a", "action": action}]}
+        for i in ids]}))
+    if result:
+        out.write_text(json.dumps({i: {"people": {"a": {"neck_ok": True}}} for i in ids}))
+    return d / "check.json"
+
+
+def test_checks_made_early_are_kept_for_the_same_entry_only(tmp_path):
+    early, run = tmp_path / "early", tmp_path / "run"
+    _check(early / "pl_g01", ["g1", "g2"])
+    _check(early / "pl_g02", ["g3"], action="sits")
+    _check(early / "pl_g03", ["g4"], result=False)                # its check never finished
+    cp = _check(run, ["g1", "g2", "g3", "g4", "g5"], result=False)
+    assert SK.early_checked(cp, early, {"g1", "g3", "g4"}) == 1   # g2 was drawn again, g3's entry changed
+    cfg = json.loads(cp.read_text())
+    assert list(json.loads(Path(cfg["have"]).read_text())) == ["g1"] and len(cfg["items"]) == 5
+
+
+def test_no_early_check_leaves_the_list_as_it_was(tmp_path):
+    cp = _check(tmp_path / "run", ["g1"], result=False)
+    before = cp.read_text()
+    assert SK.early_checked(cp, tmp_path / "early", {"g1"}) == 0 and cp.read_text() == before
