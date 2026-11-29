@@ -1169,6 +1169,26 @@ def look_noun(desc: str) -> str:
     return head[-1] if head else "creature"
 
 
+INFANT_AGE = 2       # a person whose look gives an age under this is a baby: carried or laid down, never standing
+
+
+def is_infant(desc: str) -> bool:
+    a = look_age(desc)
+    return a is not None and a < INFANT_AGE and is_person(desc)
+
+
+def infant_words(desc: str) -> str:
+    """A baby's look with its opening said as a picture needs it ("a boy of about 0, no facial hair, wispy hair" ->
+    "a newborn baby boy, wispy hair": the bare number drew a child of six standing, 11-29)."""
+    d = str(desc or "").strip().rstrip(".")
+    sex = "girl" if re.search(r"\b(girl|woman|lady)\b", look_head(d)) else "boy"
+    a = look_age(d) or 0
+    rest = re.split(r",", d, maxsplit=1)[1].strip() if "," in d else ""
+    rest = re.sub(r"^(no facial hair|clean-shaven)\s*,\s*", "", rest)
+    return (f"a newborn baby {sex}, only weeks old" if a < 1 else f"a baby {sex} of about one year") + \
+        (f", {rest}" if rest else "")
+
+
 def sheet_prompt(desc: str, style: str, photos: bool = False) -> str:
     """A person's reference sheet words (its file is named by their hash: ref_path). photos: the sheet is drawn
     from photographs of them (the drawing job carries the pictures as its refs)."""
@@ -1186,6 +1206,14 @@ def sheet_prompt(desc: str, style: str, photos: bool = False) -> str:
                 f"the right the same {n} whole from head to tail, standing, seen from the side. "
                 f"{str(desc).rstrip('.')}. The {n} alone: no person and no other animal in the picture. Even light. "
                 f"{style}. No text, no lettering, no signature.")
+    if is_infant(desc):
+        # a baby is drawn as a baby lies: the sheet of a person "full length, standing" stood it up as a child
+        return (f"Character sheet of one tiny baby, two views side by side on a plain light background: on the left "
+                f"a large view of the baby's head and shoulders facing the viewer, the round face filling the frame; "
+                f"on the right the same baby whole, lying on its back, seen from above, small in the frame. "
+                f"{infant_words(desc)}. A very small infant with a round soft face, a large head for its body and "
+                f"short limbs, who cannot sit, stand or walk: never a child and never standing. The baby alone: no "
+                f"other person, no hands. Even light. {style}. No text, no lettering, no signature.")
     # A full-length figure alone left the face ~20 px tall once shrunk
     # to a reference, so every close-up invented a new face.
     return (f"Character sheet of one person, two views side by side on a plain "
