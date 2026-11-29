@@ -101,6 +101,8 @@ for nm, txt in (("check_looks", asked[0]), ("the look ask", consts), ("the perio
                 ("BREAKDOWN_ASK", S.BREAKDOWN_ASK), ("the 3D shot rules", MF.__dict__.get("FIGHT_SHOT_ASK", "") or
                                                      (HERE / "mannequin_flow.py").read_text()[(HERE / "mannequin_flow.py").read_text().index("Write:\n- \"left\""):][:2500])):
     check(f"{nm}: no story example", not re.search(names, txt), re.findall(names, txt))
+check("the looks are those of the story's own land and time", "people of the story's own land and time" in consts
+      and "skin tone, hair colour and features kept exactly as given" in asked[0])
 check("check_looks keeps each one's sex", "keep each one's sex exactly as given" in asked[0])
 print({"fails": fails})
 sys.exit(1 if fails else 0)
