@@ -398,12 +398,18 @@ def lantern(o, p):
                      "shadows": bool(p.get("shadows", False))})
 
 
+HILL_STEPS = 12
+
+
 def hill(o, p):
     f, yaw = _local(p)
     sx, sy, sz = p["size_m"]
-    for i in range(4):                                      # (far land: a stepped mound reads as a slope)
-        k = 1 - i * 0.22
-        o.box(p["name"], f(0, 0, sz * i / 4), [sx * k, sy * k, sz / 4], p.get("material", "grass"), yaw, solid=False)
+    # far land: a mound of many low steps, each well back from the one under it, reads as a slope (four steps a
+    # quarter of its height each stood beside a field as a wall, 11-29)
+    for i in range(HILL_STEPS):
+        k = 1 - (i / HILL_STEPS) ** 0.6
+        o.box(p["name"], f(0, 0, sz * i / HILL_STEPS), [sx * k, sy * k, sz / HILL_STEPS], p.get("material", "grass"),
+              yaw, solid=False)
 
 
 def _sub(p, f, yaw, **kw):

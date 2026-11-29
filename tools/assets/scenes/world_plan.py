@@ -25,6 +25,7 @@ import world_parts as WP  # noqa: E402
 SEED = 7
 MAX_ASKS = 3
 CLEAR_R_M = 1.5            # the middle of the stage is kept clear of solids: the people stand there
+HILL_OFF_M = 60.0          # a hill's nearest edge is at least this far beyond the stage
 HORIZON_M = 2000           # a ground or water at least this wide: the world reaches the horizon
 MAX_PARTS = 220
 # real sizes a part's numbers must lie in (metres): a wrong scale is the fault this plan exists to prevent
@@ -36,7 +37,8 @@ ASK = """You are laying out a film set as a SOLID 3D WORLD for the place "{place
 What the story says of the place: {words}
 {seen}{time}
 Write the big solid things of the place and of everything round it, out to the horizon, each by its kind, its REAL
-size in metres and where it stands. Small things (furniture, tools, things people hold) are not yours: leave them out.
+size in metres and where it stands, and then DRESS the place: the smaller things that make it that place at that
+hour and season in the story (see "Dressing" below). Things people hold or wear are not yours: leave them out.
 Surfaces need no detail, only the right shape, size, place and material.
 
 Frame: metres; x = east, y = north, z = up. The people of the story stand on a flat floor round the origin [0, 0],
@@ -72,7 +74,16 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
 - "pole": a round bar from "at" to "to": [x, y, z], "diameter_m", "material" (a spar, a post, a flagstaff).
 - "lamp": a post with a lit head. "height_m", "lumens" (a lantern 600, a street lamp 1500).
 - "lights": a string of small lamps hanging from "from": [x, y, z] to "to": [x, y, z], "count", "sag_m".
-- "hill": far high land. "size_m": [x, y, z], "material".
+- "hill": far high land, a broad mound that rises gently from its edge to its top in the middle. "size_m": [x, y, z],
+  "material". Its middle stands at least as far from the stage as half its own width.
+Dressing, at the people's own scale (a bare place reads as an empty stage: dress it with what the story's words and
+the hour give, several of each where a place would have several):
+- "bench": "size_m": [length, depth, seat height], "material". "table": "size_m": [length, width, height], "material".
+- "barrel": "height_m", "diameter_m", "material".
+- "lantern": a small lit lantern hung or standing at "at": [x, y, z] (its own height above the floor), "lumens".
+- "garland": greenery hung from "from": [x, y, z] to "to": [x, y, z], "sag_m" (along a rail, over a door, between posts).
+- "star": a lit paper star hung at "at": [x, y, z], "diameter_m".
+A thing that has a spot (see "spots") is made on its own: never build it as a part too.
 Materials: {materials}.
 
 Rules:
@@ -167,13 +178,14 @@ def faults(plan, spec: dict) -> list:
         if k not in WP.KINDS:
             f.append(f'{n}: unknown kind "{k}"; the kinds are {", ".join(WP.KINDS)}')
             continue
-        if k not in ("lights", "row") and not (isinstance(p.get("at"), list) and len(p["at"]) in (2, 3) and all(_num(v) for v in p["at"])):
+        if k not in ("lights", "row", "garland") and not (isinstance(p.get("at"), list) and len(p["at"]) in (2, 3) and all(_num(v) for v in p["at"])):
             f.append(f'{n}: "at" must be [x, y, z]')
         names.add(n)
         for m in (p.get(x) for x in ("material", "wall", "roof_material")):
             if m and m not in WP.MATERIALS:
                 f.append(f'{n}: unknown material "{m}"')
         need = {"deck": ("size_m",), "block": ("size_m",), "building": ("size_m",), "hill": ("size_m",),
+                "garland": ("from", "to"),
                 "hull": ("length_m", "beam_m"), "mast": ("height_m",), "pole": ("to",), "lights": ("from", "to"),
                 "ship": ("length_m",), "row": ("from", "to")}.get(k, ())
         for key in need:
@@ -207,6 +219,14 @@ def faults(plan, spec: dict) -> list:
             a, sz = p["at"], p["size_m"]
             floor = floor or (a[0] - sz[0] / 2 <= -hw + 0.05 and a[0] + sz[0] / 2 >= hw - 0.05
                               and a[1] - sz[1] / 2 <= -hd + 0.05 and a[1] + sz[1] / 2 >= hd - 0.05)
+    for p in parts:
+        if p["kind"] == "hill":                    # (a hill's flank 30 m from the stage stood there as a wall, 11-29)
+            a, sz = p["at"], p["size_m"]
+            far = max(abs(a[0]) - sz[0] / 2 - hw, abs(a[1]) - sz[1] / 2 - hd)
+            if far < HILL_OFF_M:
+                f.append(f'{p.get("name") or "a hill"}: its edge comes within {max(far, 0):.0f} m of the stage: a hill '
+                         f"is far land, its nearest edge at least {HILL_OFF_M:g} m beyond the stage; move it out or "
+                         "make it smaller")
     if not floor:
         f.append("no floor under the whole stage: one deck with its top at z = 0 that covers the stage "
                  f"({st[0]:g} by {st[1]:g} m round the origin), or a ground at z_m 0")
