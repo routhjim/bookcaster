@@ -72,7 +72,7 @@ MF._dress = lambda *a, **k: {}
 
 asks = []
 real_conv = S._converse
-def conv2(url, model, messages, max_tokens=5000, effort=""):
+def conv2(url, model, messages, max_tokens=5000, effort="", **kw):
     asks.append(messages[-1]["content"])
     return converse(url, model, messages, max_tokens, effort)
 S._converse = conv2
