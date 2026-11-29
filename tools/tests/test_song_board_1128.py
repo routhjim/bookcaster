@@ -11,9 +11,10 @@ ROWS = [(0.0, 12.0, "verse 1", ["Orla mends the net.", "Tam counts the floats."]
 
 
 def test_the_question_names_every_passage_with_its_lines_and_its_number_of_beats():
-    q = SF._board_ask(ROWS, ["Orla", "Tam", "Bryn"], "Orla", "The Jetty", "They ready the boat.", "bright and glad")
+    q = SF._board_ask(ROWS, ["Orla", "Tam", "Bryn"], "Orla", "The Jetty: a bollard on the left, a bench on the right", "They ready the boat.", "bright and glad")
     assert "PASSAGE 1: 0-12 s, verse 1, 4 beat(s)" in q and "Tam counts the floats." in q
     assert "PASSAGE 3: 21-27 s, chorus, 2 beat(s)" in q and "(music, no singing)" in q
+    assert "a bollard on the left" in q and "No other spot exists" in q
     assert "Orla sings" in q and "bright and glad" in q and "Orla, Tam, Bryn" in q
 
 
