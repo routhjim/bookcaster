@@ -1241,13 +1241,45 @@ class Story:
         sty = ["--style", self.book / "art_style.txt"] if (self.book / "art_style.txt").exists() else []
         # (the things the place's picture was drawn dressed with: each one placed in the set or said where it is)
         drs = ["--dress", d / "dress.json"] if con and con[0] == "--concept" and (d / "dress.json").exists() else []
+        # the place's pieces built from plain solids (solid_pieces): each carries its shape into every build
+        sol = ["--solid-pieces", d / "solid_pieces.json"] if (d / "solid_pieces.json").exists() else []
         return sh([PY, HERE / "sets" / "place_build.py", d / "place_spec.json", self.places[place]["set"]] + con
-                  + drs + sty + list(extra), d / "place_build.log")
+                  + drs + sty + sol + list(extra), d / "place_build.log")
+
+    def solid_pieces(self, place) -> int:
+        """The things that stand in a place are built from plain solids by default, indoors and out: each one's
+        parts (boxes, bars, balls at real size) are named by the directing model and its shape written from them
+        (places/piece_parts.py), so nothing is drawn and no shape model is run for it. -> how many are. A piece
+        with no plan without faults is drawn and shaped from its picture as before."""
+        d = self.d(place)
+        sp, tmp = d / "solid_pieces.json", d / "solid_pieces.try.json"
+        sp.unlink(missing_ok=True)
+        tmp.unlink(missing_ok=True)
+        if self._build(place, "--emit", d / "place_spec_c.json"):
+            return 0
+        llm(f"parts_{self.places[place]['slug']}", d / "solid_pieces.log", [[
+            PY, HERE / "places" / "piece_parts.py", d / "place_spec_c.json", tmp, "--dir", d / "solid",
+            "--cache", d / "cache"]])
+        if not tmp.exists():
+            log(f"{place}: no piece could be planned as solids (solid_pieces.log); made from their pictures")
+            return 0
+        tmp.replace(sp)
+        return len(json.loads(sp.read_text()))
 
     def step_pieces(self, place):
         d = self.d(place)
+        n = self.solid_pieces(place)
         self._build(place, "--emit", d / "place_spec_c.json")
         rc = sh([PY, HERE / "places" / "generate.py", d / "place_spec_c.json"], d / "generate.log")
+        if n:
+            # a solid piece that was not made (its checks, what its kind must afford) is made from its picture
+            sh([PY, HERE / "places" / "piece_parts.py", d / "place_spec_c.json", d / "solid_pieces.json", "--check"],
+               d / "solid_check.log")
+            kept = len(json.loads((d / "solid_pieces.json").read_text()))
+            log(f"{place}: {kept} piece(s) built from plain solids" + (f", {n - kept} not made so: from their pictures" if kept < n else ""))
+            if kept < n:
+                self._build(place, "--emit", d / "place_spec_c.json")
+                rc = sh([PY, HERE / "places" / "generate.py", d / "place_spec_c.json"], d / "generate.log")
         if rc:
             log(f"{place}: some pieces were not made (generate.log); the set is built with what there is")
         return True
