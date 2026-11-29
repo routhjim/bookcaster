@@ -344,6 +344,10 @@ LOOK_ALONE_ASK = ("A prop maker is given this sentence to make one object from: 
 GLOW_ASK = ("In a scene this happens: {act}\nA thing in it: {what}\nAt that moment, is this thing glowing, burning or "
             "shining with its own heat or light: because the words say so, or because what is being done to it "
             "can only be done to it hot from a fire? Answer with exactly one word: yes or no.")
+GLOW_ANY_ASK = ("In a scene these things happen, one after another:\n{acts}\nA thing in them: {what}\nAt any of these "
+                "moments, is this thing glowing, burning or shining with its own heat or light: because the words say "
+                "so, or because what is being done to it can only be done to it hot from a fire? Answer with exactly "
+                "one word: yes or no.")
 GLOW_COLOUR_ASK = ("In a scene these things happen, in order:\n{acts}\nA thing in it glows with its own heat or light: "
                    "{what}\nWhat colour is its glow while it glows, as these words have it; and where they do not "
                    "say, the colour such a thing glows when it is as hot as that? Answer with one or two plain "
@@ -545,11 +549,33 @@ def things(plan: dict, ids: list, place: str, timeline: list, url: str, cache: P
     # and it rides with the thing ("glow": the colour) to the staging's light and the key's words. (The thing's
     # look is the story's cold one: a bar being hammered lay dark on the anvil in every key, 11-18)
     glows = {}                               # the thing -> its shots where it glows
+    # first once for the thing over all its shots: a thing that glows in none of them is not asked about shot by
+    # shot (a book, a parcel and a fiddle were asked about in every shot that had them: 50 questions of one place
+    # for two things that could glow, 11-28)
+    acts_of = {}
     for i in ids:
         a = (plan[i][0].get("action") or "").strip()
         for ts in out[i].values():
             for t in ts:
                 if t["on"] in ("worked", "held") and a:
+                    wl = t["what"] + (f" ({t['look'].strip().rstrip('.')})" if str(t.get("look") or "").strip() else "")
+                    acts_of.setdefault(wl, {})[a] = 1
+    dark = set()
+    for wl, acts in acts_of.items():
+        if len(acts) < 2:
+            continue
+        try:
+            if ask(url, GLOW_ANY_ASK.format(acts="\n".join(f"- {x}" for x in acts), what=wl), cache) \
+                    .strip().lower().startswith("no"):
+                dark.add(wl)
+        except OSError:
+            pass
+    for i in ids:
+        a = (plan[i][0].get("action") or "").strip()
+        for ts in out[i].values():
+            for t in ts:
+                if t["on"] in ("worked", "held") and a and t["what"] + (
+                        f" ({t['look'].strip().rstrip('.')})" if str(t.get("look") or "").strip() else "") not in dark:
                     # (asked in one question, "its colour, or no", a bar the shot's words called glowing was no)
                     try:
                         # (with its look: a lantern whose look said it glowed, held in a shot whose words only
