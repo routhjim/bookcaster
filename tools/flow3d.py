@@ -225,7 +225,8 @@ def _sheet_facts(plan, style, refs):
     for n, desc in chars.items():
         j = by_id.get(f"ref_{video.slug(n)}")
         if j and not R.is_creature(desc):
-            out.append((j, {"name": n, "age": age(n, desc), "gender": R.gender_of(desc)}))
+            out.append((j, {"name": n, "age": age(n, desc), "gender": R.gender_of(desc),
+                            **({"infant": True} if video.is_infant(desc) else {})}))
     base = {f["name"]: j["path"] for j, f in out}
     oj = {j["id"]: j for j in video.outfit_jobs(plan, style, refs)}
     for n, rows in (plan.get("wardrobe") or {}).items():
@@ -248,6 +249,8 @@ def _sheet_verdicts(items) -> dict:
     for j, f in items:
         ask_h = {"age": "How old does this person look, judging by the face and skin? Answer with one number.",
                  "gender": "Is this person a man or a woman? Answer man or woman."}
+        if f.get("infant"):       # a baby: a number of years is no answer, and nobody reads a baby's sex
+            ask_h = {"infant": "Is this a tiny baby, an infant under two years old? Answer yes or no."}
         q.append({"id": j["id"] + "|h", "image": j["path"], "crop": [0, 0, 0.5, 1], "ask": ask_h})
         if f.get("dress"):
             # the outfit's SHORT name (10-21: the planner's long "...worn over his original jerkin" text made the judge
@@ -272,11 +275,14 @@ def _sheet_verdicts(items) -> dict:
             fails[j["id"]] = ["not checked: no judge answer"]
             continue
         m = re.search(r"\d+", str(h.get("age", "")))
-        if f.get("age") and m:
+        if f.get("infant"):
+            if not str(h.get("infant", "")).lower().startswith("yes"):
+                fl.append("age: reads older, look a tiny baby")
+        elif f.get("age") is not None and m:
             tol = AGE_TOL[0] if f["age"] < 25 else AGE_TOL[1]
             if abs(int(m.group()) - f["age"]) > tol:
                 fl.append(f"age: reads {m.group()}, look {f['age']:.0f}")
-        if f.get("gender") in ("man", "woman") and h.get("gender") and f["gender"] not in str(h["gender"]).lower():
+        if not f.get("infant") and f.get("gender") in ("man", "woman") and h.get("gender") and f["gender"] not in str(h["gender"]).lower():
             fl.append(f"gender: reads {h['gender']}, look {f['gender']}")
         if f.get("dress"):
             key_ = "dress2" if b.get("dress2") else "dress"      # the distinguishing question decides when asked
@@ -357,7 +363,9 @@ def check_sheets(plan, style, refs, log=print, tries: int = 2) -> dict:
                 for x in fails[j["id"]]:
                     if x.startswith("age"):        # the image model needs age WORDS (10-20: "a youth of 18, smooth
                         a_ = f["age"]               # beardless boyish face, barely grown" fixed Edric; a number did not)
-                        fix.append(f"{f['name']} is {a_:.0f} years old: " + (
+                        fix.append(f"{f['name']} is a tiny baby only weeks old, lying down, with a round soft face "
+                                   "and a large head for its small body: not a child, not standing"
+                                   if f.get("infant") else f"{f['name']} is {a_:.0f} years old: " + (
                             "a teenage youth, smooth beardless boyish face, soft young features, barely grown"
                             if a_ < 21 else "a young adult, smooth youthful skin, no lines" if a_ < 30 else
                             "an elderly person, deeply lined face, white or grey hair" if a_ >= 60 else
