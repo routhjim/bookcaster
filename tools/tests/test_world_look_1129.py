@@ -35,5 +35,5 @@ def test_things_of_one_material_are_said_together_and_a_changed_colour_is_not_na
 
 def test_a_solid_worlds_keys_are_held_to_the_engine_frame_and_the_places_picture():
     src = (A / "story_keys.py").read_text()
-    assert 'elif (ss.get("world") or {}).get("solid"):' in src and 'run["strength_bg"] = ROOM_BG' in src
+    assert 'elif (ss.get("world") or {}).get("solid"):' in src and 'run["strength_bg"] = SHEET_BG if' in src and "else ROOM_BG" in src
     assert 'out["surfaces_words"] = WP.surfaces_words(' in (A / "sets" / "place_build.py").read_text()

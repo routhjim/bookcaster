@@ -395,12 +395,18 @@ def garland(o, p):
 
 
 def star(o, p):
-    """A paper star hung at a point: a small glowing shape (the drawing gives it its points)."""
+    """A paper star hung at a point: a small glowing heart with rays in the plane it is seen in."""
     c = _at(p)
     d = p.get("diameter_m", 0.45)
-    o.ball(p["name"], c, d, "paper_gold")
-    o.box(f"{p['name']}_fin", [c[0], c[1], c[2] - d * 0.7], [d * 1.4, 0.03, d * 1.4], "paper_gold",
-          float(p.get("yaw_deg") or 0.0), solid=False)
+    yaw = math.radians(float(p.get("yaw_deg") or 0.0))
+    ux, uy = math.cos(yaw), math.sin(yaw)
+    o.ball(p["name"], c, round(d * 0.45, 3), "paper_gold")
+    # (a flat square behind the ball was what a camera saw: a glowing sheet, 11-29)
+    for i in range(5):
+        a = math.radians(90 + 72 * i)
+        r = d * 0.75
+        o.pole(f"{p['name']}_ray", c, [c[0] + ux * math.cos(a) * r, c[1] + uy * math.cos(a) * r, c[2] + math.sin(a) * r],
+               round(d * 0.16, 3), "paper_gold")
 
 
 def lantern(o, p):
@@ -443,9 +449,17 @@ def _scatter(o, p, n):
     return out
 
 
+RISE_SINK = 1.5            # how far under the ground a rise's ball is sunk, in rise heights: only its low cap shows
+
+
 def _dome(o, name, c, width, height, mat, depth=None):
-    """A rounded rise: the upper half of a flattened ball, `width` (by `depth`) across at the ground, `height` high."""
-    o.ball(name, c, round(width, 3), mat, size=[width, depth or width, 2 * height])
+    """A rounded rise `width` (by `depth`) across at the ground and `height` high: the low cap of a flattened ball
+    sunk in the ground, so its edge meets the ground at a slope. (The upper half of a ball met it upright: far
+    hills stood behind a field as great boulders, 11-29.)"""
+    up = height * (1 + RISE_SINK)                                  # the ball's half height
+    k = 1 / math.sqrt(1 - (RISE_SINK / (1 + RISE_SINK)) ** 2)      # its width, for `width` where it meets the ground
+    o.ball(name, [c[0], c[1], c[2] - height * RISE_SINK], round(width * k, 3), mat,
+           size=[width * k, (depth or width) * k, 2 * up])
 
 
 def hill(o, p):
@@ -581,13 +595,11 @@ def tent(o, p):
 
 
 def stack(o, p):
-    """A rounded heap standing on the ground (hay, straw, sacks, nets)."""
+    """A rounded heap standing on the ground (hay, straw, sacks, nets): one shape, wider than a ball below."""
     c = _at(p)
     d, h = float(p.get("diameter_m", 2.0)), float(p.get("height_m", 1.6))
-    m = p.get("material", "thatch")
-    _dome(o, p["name"], c, d, min(h, d / 2), m)
-    if h > d / 2:
-        o.ball(p["name"], [c[0], c[1], c[2] + h - d * 0.35], round(d * 0.7, 3), m)
+    # (a heap is one mass: a ball set on a low mound read as a great ball floating over the ground, 11-29)
+    o.ball(p["name"], [c[0], c[1], c[2] + h * 0.1], round(d, 3), p.get("material", "thatch"), size=[d, d, h * 1.8])
     o.solids.append([round(c[0], 3), round(c[1], 3), d / 2, d / 2, round(c[2], 3), round(c[2] + h, 3), 0.0])
 
 

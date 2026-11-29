@@ -519,8 +519,39 @@ def read(concept: Path, spec: dict, ask) -> dict:
             + (f" The light: {surf['light'][0].lower() + surf['light'][1:]}." if surf["light"] else "")}
 
 
+# A place's world sheet (the rich drawing a solid world is written from, story_keys.world_sheet): what it shows, in
+# the reader's own lines, for the world's writer. Nothing is measured or cut out here.
+SHEET_ASK = ("This is a drawing of a film set with nobody in it. List everything that stands, lies or hangs in it, "
+             "the nearest and largest first, one per line, at most 24 lines, each line as: what it is; how many; "
+             "where it is (near, middle distance or far; left, centre or right); about how large in metres; what it "
+             "is made of and its colour. Count lights and lit windows too. No other text.")
+SHEET_MOST = 24
+
+
+def read_sheet(picture: Path, ask) -> dict:
+    a = ask([{"id": "shows", "image": str(picture), "ask": {"shows": SHEET_ASK}, "max_new_tokens": 700},
+             {"id": "surf", "image": str(picture), "ask": {k: ASKS[k] for k in ("light", "far", "floor")},
+              "max_new_tokens": 30},
+             {"id": "around", "image": str(picture), "ask": {"around": AROUND_ASK}, "max_new_tokens": 6}])
+    lines = [re.sub(r"^[\s\-\*\d\.\)]+", "", ln).strip() for ln in
+             str((a.get("shows") or {}).get("shows") or "").splitlines()]
+    surf = {k: re.sub(r"\s+", " ", str((a.get("surf") or {}).get(k) or "")).strip().rstrip(".")
+            for k in ("light", "far", "floor")}
+    return {"sheet": str(picture), "shows": [ln for ln in lines if len(ln) > 3][:SHEET_MOST],
+            "around": around_of((a.get("around") or {}).get("around")), "light": surf["light"], "far": surf["far"],
+            "ground": surf["floor"]}
+
+
 def main():
     import characters as CH
+    if sys.argv[1] == "--sheet":             # concept.py --sheet PICTURE OUT.json: what a place's world sheet shows
+        try:
+            res = read_sheet(Path(sys.argv[2]), CH.vl_ask)
+        finally:
+            CH.vl_close()
+        Path(sys.argv[3]).write_text(json.dumps(res, indent=1))
+        print(json.dumps({"shows": len(res["shows"])}))
+        sys.exit(0 if res["shows"] else 1)
     if sys.argv[1] == "--clean":             # concept.py --clean PICTURE: exit 0 when it shows one bare wall only
         try:
             r = CH.vl_ask([{"id": "c", "image": sys.argv[2], "max_new_tokens": 4, "ask": {"other": CLEAN_ASK}}])
