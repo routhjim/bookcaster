@@ -2703,6 +2703,10 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("style", nargs="*", help="plain words, e.g. 'solo piano, romantic era'")
     s.add_argument("--clear", action="store_true", help="back to the default (the planner picks per scene)")
     s.add_argument("--sample", action="store_true", help="compose a 30 s sample in this style")
+    s = sub.add_parser("mood", help="set or show the feeling you want in how the story's places are built and dressed")
+    s.add_argument("book")
+    s.add_argument("mood", nargs="*", help="plain words, e.g. 'warm and festive, lantern light'")
+    s.add_argument("--clear", action="store_true")
     s = sub.add_parser("period", help="set or show the story's time period (every picture is drawn in it)")
     s.add_argument("book")
     s.add_argument("period", nargs="*", help="plain words, e.g. 'early medieval Northern Europe, around 1000 AD'")
@@ -2956,6 +2960,16 @@ def main(argv: list[str] | None = None) -> int:
         elif a.period:
             f.write_text(" ".join(a.period).strip() + "\n", encoding="utf-8")
         print(f"time period for {d.name}: {f.read_text().strip() if f.exists() else '(not set: the 3D plan reads it from the text)'}")
+    elif a.cmd == "mood":
+        d = book_dir(a.book)
+        f = d / "mood.txt"
+        if a.clear and f.exists():
+            f.unlink()
+        elif a.mood:
+            f.write_text(" ".join(a.mood).strip() + "\n", encoding="utf-8")
+        print(f"mood of the places of {d.name}: {f.read_text().strip() if f.exists() else '(not set: the story alone decides)'}")
+        if a.clear or a.mood:
+            print("  used when a place in the open is next built: `bookcaster video <book> --flow 3d --rebuild places`")
     elif a.cmd == "art":
         d = book_dir(a.book)
         if a.clear or a.style:
