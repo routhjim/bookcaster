@@ -176,6 +176,13 @@ check("a key of a place with nobody in it, for a shot the plan gives nobody, is 
       not bad and ppl.get(EMPTY["id"]) == ([], {}), (bad, ppl))
 bad, ppl, _ = S.check_supplied(b, [QUIET], k, None, (), True)
 check("an empty list for a shot the plan gives people stops the run", len(bad) == 1 and "the plan lists" in bad[0], bad)
+bad, ppl, _ = S.check_supplied(b, [QUIET], k, None, (), True, far_ok=True)
+check("far_ok alone does not pass it: the facts must count nobody themselves", len(bad) == 1, bad)
+(k / f"{QUIET['id']}.shot_facts.json").write_text(json.dumps({"visible": [], "count": 0}))
+bad, ppl, _ = S.check_supplied(b, [QUIET], k, None, (), True, far_ok=True)
+check("a key whose facts count nobody is taken with far_ok", not bad and ppl.get(QUIET["id"]) == ([], {}), (bad, ppl))
+bad, ppl, _ = S.check_supplied(b, [QUIET], k, None, (), True)
+check("and stops the run without it", len(bad) == 1, bad)
 k = make_keys([QUIET["id"]])
 ok, msg = raises(lambda: S.supplied_keys(b, STEM, make_plan([QUIET], ES), k, [QUIET["id"]], log=log,
                                          quiet_seeds=("7", "x")), "seeds")

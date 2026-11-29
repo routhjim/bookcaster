@@ -146,5 +146,5 @@ def run(book: Path, stem: str, t0: float, t1: float, hero, mix: Path, log=print,
                    text=True, env=engine_env())
     SF._step(book, f"3d video: {len(have)} shots from their engine keys")
     SF.supplied_keys(book, stem, plan, keys, [s["id"] for s in have], log, review=review or "agent", hold=True,
-                     key_people_=True, in_place=True)
+                     key_people_=True, in_place=True, far_ok=True)
     return SF.assemble_stretch(book, stem, plan, have[0]["id"], have[-1]["id"], op, log)
