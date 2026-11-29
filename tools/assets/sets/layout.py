@@ -127,8 +127,10 @@ class Scene:
                            "x": ue_dir(x), "z": ue_dir(z), "mat": mat, "f": folder})
         self._count(folder)
 
-    def sphere(self, c, d, mat, folder):
-        self.prims.append({"m": "sphere", "c": ue_pt(c), "s": [d, d, d], "mat": mat, "f": folder})
+    def sphere(self, c, d, mat, folder, size=None):
+        # (size: its own width each way, east, north and up: a ball pressed flat or drawn out)
+        self.prims.append({"m": "sphere", "c": ue_pt(c), "s": list(size) if size else [d, d, d],
+                           "mat": mat, "f": folder})
         self._count(folder)
 
 
@@ -668,7 +670,8 @@ def expand(spec, assets):
         elif k == "pole":           # a round bar between two points (a mast, a post, a rope)
             S.cyl(el["from"], el["to"], el["diameter_m"], el["material"], f"Solids/{el.get('name', 'pole')}")
         elif k == "ball":
-            S.sphere(el["center"], el["diameter_m"], el["material"], f"Solids/{el.get('name', 'ball')}")
+            S.sphere(el["center"], el["diameter_m"], el["material"], f"Solids/{el.get('name', 'ball')}",
+                     size=el.get("size_m"))
         else:
             raise ValueError(f"unknown structure kind {k}")
     env = light_items(S, spec.get("lights", []))

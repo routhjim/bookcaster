@@ -34,7 +34,7 @@ def test_every_part_becomes_solids_the_set_builder_takes():
     assert 100 < len(ex["prims"]) < 3000                       # (a whole world in few plain shapes)
     assert all(e["material"] in w["materials"] for e in w["structure"])
     far = next(e for e in w["structure"] if e.get("name") == "far_hill")
-    assert far.get("tile") is False                            # (far land in one piece)
+    assert far["kind"] == "ball" and far.get("size_m")         # (far land: one rounded rise, never tiles or steps)
     mast = next(s for s in w["solids"] if abs(s[0] - 4) < 1e-6 and abs(s[1] - 1.5) < 1e-6)
     assert mast[5] == 9                                        # (a mast stops a camera as high as it stands)
     assert any(l["type"] == "point" for l in w["lights"])      # (a lamp lights the place)
