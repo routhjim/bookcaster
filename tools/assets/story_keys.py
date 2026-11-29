@@ -157,6 +157,8 @@ def key_style(style: str, open_air: bool = False) -> str:
     return (head.strip(" ,.") + (": " + ", ".join(keep) if keep else "")).rstrip(".") + "." if head.strip() else ""
 
 
+SHEET_BG = 0.5                   # ... of a world written from its own drawn sheet: the sheet is the keys' reference
+                                 # and the engine's plain solids are painted over as it shows them (user, 11-29)
 ROOM_BG = 0.3                    # how far a room's background may be redrawn from the engine's frame
 
 
@@ -679,6 +681,16 @@ DRESS_WORDS = ("The same room as the reference picture, seen from the same place
                "in fine detail: {dressing}. {room} Interior view, wide shot of the whole room, eye level. {period} "
                "Empty: no people. {style}")
 
+# a solid world's sheet: the place drawn full and dressed, which its world is then written from and its keys are
+# finished by (the plan-time picture of a place is often a far view of its country, with no ground to stand on)
+SHEET_WORDS = ("{room} {inside} The finished film set of this place{hour}, drawn rich and full: seen from a little "
+               "way back at eye level, the ground where the people will stand in front and in the middle, and on it "
+               "and round it everything such a place has at that hour, many things, near and far, to the left and to "
+               "the right: what is built there, what stands and lies about, what hangs, what grows, what gives "
+               "light, and behind it the land and the sky. {mood}Every thing whole, from the ground up, and clear "
+               "to see. Empty: no people. {style}")
+SHEET_SIZE = (1344, 768)
+
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
 OPEN_WORDS = ("{room} Part of it: {inside} A wide view of the whole place from well back, at eye level: open ground in "
               "front, everything that stands there seen whole from the ground up and small in the picture, the land "
@@ -1072,9 +1084,12 @@ class Story:
         if sp.get("sheet", sp).get("kind") != "outdoors":
             return False
         tod = self.place_time(place)
+        sheet = self.world_sheet(place, sp, tod)
         rc = llm(f"world_{self.places[place]['slug']}", d / "world_plan.log", [[
             PY, HERE / "scenes" / "world_plan.py", d / "place_spec.json", tmp, "--cache", d / "cache"]
             + (["--time", tod] if tod else [])
+            # (the place's own drawing, read: the world is that drawing built)
+            + (["--concept", sheet] if sheet else [])
             # (the feeling the film's maker asked for in its places: `bookcaster mood`)
             + (["--mood", self.mood()] if self.mood() else [])])
         if rc or not tmp.exists():
@@ -1084,6 +1099,47 @@ class Story:
         log(f"{place}: built as a solid world of {len(json.loads(wp.read_text()).get('parts') or [])} parts")
         return True
 
+    def world_sheet(self, place, sp: dict, tod: str):
+        """A solid world's sheet: the place drawn full and dressed, in the book's style and the maker's mood
+        (world_sheet.png), and what the drawing shows read from it line by line (world_sheet.json, which its
+        world is written from). The keys take the drawing as their reference (run_of). -> the read file, or None
+        when no drawing could be made or read (the world is then written from the place's words alone)."""
+        d = self.d(place)
+        s = sp.get("sheet", sp)
+        style = self.book / "art_style.txt"
+        per = str(s.get("period") or "").replace("_", " ").strip()
+        room = str(s.get("whole") or s.get("room") or "").strip()
+        words = SHEET_WORDS.format(
+            room=(f"{per[0].upper() + per[1:]}: " if per and per != "not stated" else "") + room,
+            inside=re.sub(r"^\s*(inside|outside)\s*:\s*", "", str(s.get("_director_room") or ""), flags=re.I).strip(),
+            hour=f" at {tod}" if tod and tod != "day" else " by day" if tod else "",
+            mood=f"Its feeling: {self.mood()}. " if self.mood() else "",
+            style=key_style(style.read_text(), open_air=True) if style.exists() else "")
+        png, js = d / "world_sheet.png", d / "world_sheet.json"
+        tag = hashlib.sha1(words.encode()).hexdigest()[:8]
+        if not (png.exists() and js.exists() and (d / "world_sheet.txt").exists()
+                and (d / "world_sheet.txt").read_text() == words):
+            png.unlink(missing_ok=True)
+            js.unlink(missing_ok=True)
+            pid = f"sheet_{self.prefix}_{self.places[place]['slug']}_{tag}"
+            pic = C.LIBRARY / "_refs" / pid / "picture.png"
+            if not pic.exists():
+                line(C.IMAGE_STATION, "refs", f"draw_{pid}", d / "world_sheet.log",
+                     [PY, HERE / "refs" / "ref_draw.py", "picture", pid, "--desc", words,
+                      "--size", SHEET_SIZE[0], SHEET_SIZE[1], "--seed", 11])
+            if not pic.exists():
+                log(f"{place}: no world sheet could be drawn (world_sheet.log); its world is written from its words")
+                return None
+            shutil.copy2(pic, png)
+            line("igpu", "choose", f"sheet_{self.places[place]['slug']}", d / "world_sheet.log",
+                 [VENV_PY, HERE / "scenes" / "concept.py", "--sheet", png, js])
+            if not js.exists():
+                log(f"{place}: its world sheet could not be read (world_sheet.log); its world is written from its words")
+                return None
+            (d / "world_sheet.txt").write_text(words)
+        log(f"{place}: its world sheet shows {len(json.loads(js.read_text()).get('shows') or [])} thing(s)")
+        return js
+
     def step_concept(self, place):
         d = self.d(place)
         # a place of a solid world takes nothing from a picture: none is read for it
@@ -1092,7 +1148,12 @@ class Story:
         hero = self.video / "heroes" / f"{slug_of(place)}.png"
         own = wf.exists() and place in (json.loads(wf.read_text()).get("places") or {})
         if own or self.world_plan(place):
-            if hero.exists():                 # (kept beside the place: the keys' reference for its finish, run_of)
+            # kept beside the place, the keys' reference for its finish (run_of): the sheet its world was written
+            # from, else its plan-time picture
+            sheet = d / "world_sheet.png"
+            if not own and sheet.exists():
+                shutil.copy2(sheet, d / "concept.png")
+            elif hero.exists():
                 shutil.copy2(hero, d / "concept.png")
             return True
         if not hero.exists():
@@ -1853,7 +1914,10 @@ class Story:
             # a solid world's stage is built too (its deck, walls and rails are the engine's own): its background is
             # held as near the engine's frame as a room's, and the place's own picture is a reference for its finish.
             # At the open's share a deckhouse wall changed colour and finish from shot to shot (11-29)
-            run["strength_bg"] = ROOM_BG
+            # ... but a world written from its own drawn sheet is plain solids the sheet shows finished: the keys
+            # paint them over as the sheet has them
+            run["strength_bg"] = SHEET_BG if (self.d(place) / "world_sheet.json").exists() and \
+                (self.d(place) / "world_plan.json").exists() else ROOM_BG
             hero = self.d(place) / "concept.png"
             if hero.exists() and not run["extra_refs"]:
                 run["extra_refs"] = [str(hero)]

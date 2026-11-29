@@ -193,3 +193,29 @@ def test_a_heap_is_one_mass_and_a_star_no_sheet():
     k = next(e for e in w["structure"] if e["name"] == "knoll")
     a, c = k["size_m"][0] / 2, k["size_m"][2] / 2
     assert abs(a * math.sqrt(1 - (k["center"][2] / c) ** 2) - 60) < 0.5
+
+
+def test_a_world_is_written_from_what_its_drawn_sheet_shows():
+    """The place's sheet is read line by line and the world's writer is told to build every line of it."""
+    import concept as CO
+    import world_plan as WPL
+    asked = []
+
+    def judge(items):
+        asked.extend(items)
+        return {"shows": {"shows": "1. a stool; 3; near, left; 0.5 m; pale wood\n- a pump; 1; middle distance, right; "
+                                   "1.5 m; green iron\n\n* a cot; 1; far, centre; 2 m; grey canvas"},
+                "surf": {"light": "A lamp on the pump, warm yellow.", "far": "Low woods", "floor": "trodden grass"},
+                "around": {"around": "land"}}
+    got = CO.read_sheet(Path("sheet.png"), judge)
+    assert got["shows"] == ["a stool; 3; near, left; 0.5 m; pale wood", "a pump; 1; middle distance, right; 1.5 m; green iron",
+                            "a cot; 1; far, centre; 2 m; grey canvas"]
+    assert got["light"] == "A lamp on the pump, warm yellow" and got["ground"] == "trodden grass" and got["around"] == "land"
+    assert all(i["image"] == "sheet.png" for i in asked)
+    spec = {"place": "Meadow (outside)", "kind": "outdoors", "room": "a meadow by a jetty", "pieces": []}
+    t = WPL.prompt(spec, got, "night")
+    assert "that drawing built whole" in t and "- a pump; 1; middle distance, right; 1.5 m; green iron" in t
+    assert "its left is west (-x)" in t and "Build EVERY line of it" in t and "its ground: trodden grass" in t
+    assert "DRAWN" not in WPL.prompt(spec, None, "night")
+    # a place's older picture reading keeps its own words
+    assert "A picture of the place shows" in WPL.prompt(spec, {"around": "land", "far": "low woods"}, "night")

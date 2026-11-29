@@ -153,7 +153,20 @@ def spot_ids(spec: dict) -> list:
 def prompt(spec: dict, concept: dict | None, time: str, mood: str = "") -> str:
     s = spec.get("sheet", spec)
     seen = ""
-    if concept:
+    if concept and concept.get("shows"):
+        # the place's world sheet, read line by line (scenes/concept.py read_sheet): the world is that drawing built
+        bits = [f"its ground: {concept['ground']}" if concept.get("ground") else "",
+                f"far off: {concept['far']}" if concept.get("far") else "",
+                f"the light: {concept['light']}" if concept.get("light") else ""]
+        seen = ("The place has been DRAWN, full and dressed, and the world you write is that drawing built whole. The "
+                "drawing is seen from the south looking north: its left is west (-x), its right is east (+x), what "
+                "is near in it lies to the south (-y), what is far lies to the north (+y). It shows, one thing per "
+                "line (what; how many; where; how large; of what):\n"
+                + "\n".join(f"- {ln}" for ln in concept["shows"]) + "\n"
+                + ("Also " + "; ".join(b for b in bits if b) + ".\n" if any(bits) else "")
+                + "Build EVERY line of it where the drawing has it, with the kind that fits it best, and then what "
+                "must stand on the sides the drawing does not show (behind the viewer too), in the same manner.\n")
+    elif concept:
         things = [f"{x['name']}" + (f" (about {max(x['real_m']):g} m)" if x.get("real_m") else "")
                   for x in concept.get("seen") or [] if x.get("name")]
         bits = [f"round it: {concept['around']}" if concept.get("around") else "",
