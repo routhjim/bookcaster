@@ -618,9 +618,48 @@ def check_files(files: list, tag: str, logd: Path) -> bool:
     return on_cards(split_even(files, len(DRAW_CARDS)), cmd, tag, logd)
 
 
+DIRECTOR_ANSWER_S = 5.0          # how long the director's own server has to answer before the box's model directs
+_DIRECTOR_LOCK = __import__("threading").Lock()      # it serves one request at a time: its jobs go one by one
+_DIRECTOR_SAID: set = set()
+
+
+def director_url():
+    """The director's own server (BOOKCASTER_DIRECTOR_URL: a larger model on another machine) when it is set and
+    answers, else None. Asked before every job: it may come and go during a run."""
+    url = os.environ.get("BOOKCASTER_DIRECTOR_URL", "").strip()
+    if not url:
+        return None
+    try:
+        from urllib.request import urlopen
+        with urlopen(url.rsplit("/chat/", 1)[0] + "/models", timeout=DIRECTOR_ANSWER_S) as r:
+            r.read(1)
+        return url
+    except Exception as e:                    # noqa: BLE001  (any failure to answer: the box's own model)
+        if "down" not in _DIRECTOR_SAID:
+            _DIRECTOR_SAID.add("down")
+            log(f"!!! the director's server {url} did not answer ({e.__class__.__name__}): the box's model directs")
+        return None
+
+
 def llm(jid: str, logf: Path, cmds: list) -> int:
-    """Commands that need the directing model, as one line job: the model is started for them and stopped after."""
+    """Commands that need the directing model. Every one of them sends words only, so where the director has a
+    server of its own (director_url) they are asked of it, wherever the film is made: the box's model is not
+    started and the line is not waited for. (The box's smaller model wrote plainer plans than the director's own,
+    and each of its jobs waited for room on the box, 11-29.) Else, or when a command fails there, as one line job:
+    the box's model is started for them and stopped after."""
     import shlex
+    url = director_url()
+    if url:
+        if "up" not in _DIRECTOR_SAID:
+            _DIRECTOR_SAID.add("up")
+            log(f"the directing model is the director's own at {url}")
+        with _DIRECTOR_LOCK:
+            rcs = [sh(list(c) + ["--url", url], logf) for c in cmds]
+        # (1: a script's own "written with faults", which the box's model would not mend; anything else is the
+        # server's failure, and the box's model is asked)
+        if all(rc in (0, 1) for rc in rcs):
+            return 1 if any(rcs) else 0
+        log(f"{jid}: failed at the director's server (rc {rcs}); asked of the box's model")
     script = logf.with_suffix(".sh")
     # the line's resident editor idles for a long while after an engine step and holds the few GB the model is
     # short of: asked to unload first (a busy one finishes its job; it loads again for the next engine step).
