@@ -161,6 +161,17 @@ def recorded(library: Path, base: str) -> list:
     return out
 
 
+PASSAGE_END = "\n>>>\n"
+
+
+def shared_chars(prompt: str) -> int:
+    """How many characters of a question are the part the questions after it share (its heading and the passage it
+    asks about, to the end of the passage); 0 when it has no passage. (232 questions of one place, each read whole:
+    ten minutes of a run, 11-28.)"""
+    i = prompt.find(PASSAGE_END)
+    return i + len(PASSAGE_END) if i > 0 else 0
+
+
 class Asker:
     def __init__(self, url: str, cache: Path, repeats: int):
         self.url, self.cache, self.repeats = url, cache, repeats
@@ -179,6 +190,9 @@ class Asker:
             return f.read_text()
         body = {"model": "default", "messages": [{"role": "user", "content": prompt}], "temperature": TEMPERATURE,
                 "seed": SEED, "max_tokens": 60, "chat_template_kwargs": {"enable_thinking": False}}
+        n = shared_chars(prompt)
+        if n:       # the passage many questions share is read once (Strata's "strata_prefix"; unknown elsewhere: ignored)
+            body["strata_prefix"] = {"message": 0, "chars": n}
         req = Request(self.url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         with urlopen(req, timeout=600) as r:
             txt = json.loads(r.read())["choices"][0]["message"]["content"].strip()
