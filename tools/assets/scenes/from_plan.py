@@ -184,7 +184,21 @@ def too_near(p: list, others: list, own_r: float = 0.0) -> bool:
     return any(math.dist(p, o[:2]) < PERSON_GAP_M + own_r + (o[2] if len(o) > 2 else 0.0) for o in others)
 
 
-def held_on(in_hand: dict, rows: dict, said: set, present: set) -> dict:
+def named_later(things: dict, ids: list, names: dict, made: dict) -> list:
+    """For each shot of `ids`, in order: {person key: the made things a LATER shot gives them in a hand} (the pass's
+    "things": {shot id: {name: [{"what", "on"}]}}). held_on keeps a thing through the shots that say nothing of its
+    holder only up to the last shot that names it."""
+    out, seen = [], {}
+    for sid in reversed(ids):
+        out.append({k: set(v) for k, v in seen.items()})
+        for n, ts in (things.get(sid) or {}).items():
+            if n in names:
+                seen.setdefault(names[n], set()).update(
+                    made[t["what"]] for t in ts or [] if t.get("on") == "held" and t.get("what") in made)
+    return out[::-1]
+
+
+def held_on(in_hand: dict, rows: dict, said: set, present: set, later: dict | None = None) -> dict:
     """A shot's carried things with what people still have in their hands from the shots before: the pass speaks of
     a shot's own people only, so someone it says nothing of in this shot (a line spoken by another, with them in
     the background) keeps what they held; someone it does speak of has what it says, nothing when it says nothing;
@@ -203,6 +217,10 @@ def held_on(in_hand: dict, rows: dict, said: set, present: set) -> dict:
             now = [dict(r) for r in was]
         in_hand[k] = now
     for k, kept in in_hand.items():
+        if k not in said and kept and later is not None:
+            # a thing no later shot gives them again was in the hand for that one shot: it is put down (a rope a
+            # man hauled on once stood in his hand through his next three shots, across his face, 11-29)
+            kept = in_hand[k] = [r for r in kept if r.get("asset") in (later.get(k) or ())]
         if k not in said and kept:
             out.setdefault(k, []).extend(dict(r) for r in kept)
     return out
@@ -1264,6 +1282,7 @@ def main():
     for i_, sid_ in enumerate(ids):
         named_in.setdefault(visit[i_], set()).update(
             names[q["name"]] for q in plan[sid_][0].get("people") or [] if q.get("name") in names)
+    later_ = named_later((sp or {}).get("things") or {}, ids, names, made_)
     for n, sid in enumerate(ids, 1):
         sh = plan[sid][0]
         sp = sp or {}
@@ -1709,7 +1728,7 @@ def main():
                         at_["center"][0], at_["center"][1], round(at_["center"][2] + at_["half"][2], 3)],
                         **({"glow": t_["glow"]} if t_.get("glow") else {})})
         obj_ = held_on(in_hand, obj_, {names[n_] for n_ in ((sp or {}).get("things") or {}).get(sid) or {}
-                                       if n_ in names}, set(state))
+                                       if n_ in names}, set(state), later_[n - 1])
         obj_ = {k_: v_ for k_, v_ in obj_.items() if v_}
         if obj_:                              # (scene_job puts each on the person's head or in their hand)
             cam["carried"] = obj_
