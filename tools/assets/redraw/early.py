@@ -6,6 +6,10 @@ its pictures from an image server kept loaded for the whole staging. {"end": tru
 finished, the groups still waiting are left to the drawing phase, which draws them on every card.
 
     python -I tools/assets/redraw/early.py INBOX --set SET --guides-py PY --image-py PY --py PY
+                                          [--check-inbox FILE --pose-model FILE]
+
+With --check-inbox each group's check list is written too (accept.py checks) and named in that file, for the check
+that runs beside this job on the iGPU.
 
 Run from the checkout's root on its card (orbit/card.sh). The server's own lines go to this job's log, so the
 drawing phase reads which pictures were drawn the way it reads a drawer's log.
@@ -45,7 +49,15 @@ def rows_for(m: dict, opt: dict) -> list:
         print(f"early: jobs failed for {m['out']}", flush=True)
         return []
     f = Path(m["out"]) / "image_jobs.jsonl"
-    return [x for x in f.read_text().splitlines() if x.strip()] if f.exists() else []
+    rows = [x for x in f.read_text().splitlines() if x.strip()] if f.exists() else []
+    if rows and opt.get("--check-inbox"):
+        # what each picture is checked for, handed to the check that runs beside this job (keycheck.py --watch)
+        cj = Path(m["out"]) / "check.json"
+        if subprocess.run([opt["--py"], "tools/assets/redraw/accept.py", "checks", m["run"], str(cj), "--pose-model",
+                           opt["--pose-model"]]).returncode == 0:
+            with open(opt["--check-inbox"], "a") as h:
+                h.write(json.dumps({"cfg": str(cj)}) + "\n")
+    return rows
 
 
 def main() -> int:

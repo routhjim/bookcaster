@@ -473,6 +473,29 @@ def settle(fed: dict, logs: dict, again: set) -> tuple:
     return move, left
 
 
+def early_checked(check_p: Path, early: Path, kept: set) -> int:
+    """The checks made while the place was staged, kept for the drawing phase's check list check_p: the result of
+    each kept picture (ids `kept`) whose list entry is the same in every word but where its picture is. They are
+    written beside the list and named in it ("have": keycheck.py leaves those pictures out). -> how many."""
+    cfg = json.loads(check_p.read_text())
+    mine = {}
+    for it in cfg["items"]:
+        mine[it["id"]] = json.dumps(dict(it, redraw=""), sort_keys=True)
+    have = {}
+    for f in sorted(early.glob("*/check.json")):
+        rp = Path(json.loads(f.read_text())["out"])
+        res = json.loads(rp.read_text()) if rp.exists() else {}
+        for it in json.loads(f.read_text())["items"]:
+            i = it["id"]
+            if i in kept and i in res and mine.get(i) == json.dumps(dict(it, redraw=""), sort_keys=True):
+                have[i] = res[i]
+    if have:
+        hp = check_p.with_name(check_p.stem + "_have.json")
+        hp.write_text(json.dumps(have, indent=1))
+        check_p.write_text(json.dumps(dict(cfg, have=str(hp)), indent=1))
+    return len(have)
+
+
 def early_kept(rows: list, early: Path) -> list:
     """The drawing jobs still to draw, of rows: a job whose picture was drawn while the place was staged (the same
     job in every word but where its picture goes, and reported drawn in that drawer's log) has that picture copied
@@ -515,7 +538,19 @@ class Early:
         station, kind = CARD_LINE.get(EARLY_CARD, ("image", "refs"))
         cmd = (f"cd {root} && bash {CARD_SH} {EARLY_CARD} {GUIDES_PY} -I tools/assets/redraw/early.py {self.inbox} "
                f"--set {story.set_dir(place)} --guides-py {GUIDES_PY} --image-py {IMAGE_PY} --py {PY}")
-        self.th = threading.Thread(target=lambda: line(station, kind, f"early_{story.places[place]['slug']}",
+        slug = story.places[place]["slug"]
+        self.checks, self.cth = self.dir / "checks.jsonl", None
+        if CHECK_ON == "igpu":
+            # the pictures are checked as they are drawn, on the iGPU (nothing else of the staging is there)
+            self.checks.write_text("")
+            cmd += f" --check-inbox {self.checks} --pose-model {POSE_MODEL}"
+            inner = (f"env HSA_CU_MASK=$HIP_VISIBLE_DEVICES:0-38 DETECT_DEVICE=cuda KEYCHECK_FOLLOW_S={FOLLOW_S:.0f} "
+                     f"{IGPU_PY} -I tools/assets/redraw/keycheck.py --watch {self.checks}")
+            self.cth = threading.Thread(target=lambda: line(
+                "igpu", "check", f"earlycheck_{slug}", self.dir / "check.log",
+                ["bash", "-c", f"cd {root} && bash {CARD_SH} igpu bash -c {inner!r}"]))
+            self.cth.start()
+        self.th = threading.Thread(target=lambda: line(station, kind, f"early_{slug}",
                                                        self.dir / "early.log", ["bash", "-c", cmd]))
         self.th.start()
 
@@ -536,6 +571,10 @@ class Early:
     def close(self) -> None:
         self._say({"end": True})
         self.th.join()
+        if self.cth:
+            with self.checks.open("a") as f:
+                f.write(json.dumps({"end": True}) + "\n")
+            self.cth.join()
 
 
 def current_keys(rows: list, keys_done: bool, shots: list) -> list:
@@ -1744,13 +1783,18 @@ class Story:
             return again
         for c in cs:                         # (what each picture is checked for is known before it is drawn)
             checks(c, "check.json")
-        first, was = [], 0
+        first, was, judged = [], 0, 0
         for c in cs:
             rows = rows_of([c["out"] / "image_jobs.jsonl"])
             was += len(rows)
-            first += early_kept(rows, c["out"].parent / "early") if c["only"] is None else rows
+            left = early_kept(rows, c["out"].parent / "early") if c["only"] is None else rows
+            kept = {json.loads(r)["id"] for r in rows} - {json.loads(r)["id"] for r in left}
+            if kept and (c["out"] / "check.json").exists():
+                judged += early_checked(c["out"] / "check.json", c["out"].parent / "early", kept)
+            first += left
         if was > len(first):
-            log(f"drawing: {was - len(first)} of {was} picture(s) were drawn while their place was staged")
+            log(f"drawing: {was - len(first)} of {was} picture(s) were drawn while their place was staged, "
+                f"{judged} of them checked then too")
         log(f"drawing: {len(first)} picture(s) of {len(cs)} place(s) on {len(DRAW_CARDS)} card(s), checked on "
             f"{'the iGPU as they land' if CHECK_ON == 'igpu' else 'the cards after'}")
         beside = CHECK_ON == "igpu"
