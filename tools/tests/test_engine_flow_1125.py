@@ -76,7 +76,8 @@ with tempfile.TemporaryDirectory() as td:
           and ("sub", "--stop-editor") in calls, calls)
     r = next(c for c in calls if c[0] == "render")
     check("the render is the shots flow's own, of the keyed shots, in the book, each key saying who it shows",
-          r[1] == ["m1_s1", "m2_s1"] and r[2] == {"review": "user", "hold": True, "key_people_": True, "in_place": True}, r)
+          r[1] == ["m1_s1", "m2_s1"] and r[2] == {"review": "user", "hold": True, "key_people_": True, "in_place": True,
+                                         "far_ok": True}, r)
     check("the cut runs from the first keyed shot to the last, named as the 3D flow's, for the window asked",
           ("cut", "m1_s1", "m2_s1") in calls and out.name == "cut_2_8_3d.mp4" and calls[0] == ("plan", "plan", (2.0, 8.0)), (out, calls[0]))
     made.update(ids=[], rc=3)

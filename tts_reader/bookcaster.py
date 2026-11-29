@@ -2055,10 +2055,14 @@ def unit_name(book: Path) -> str:
     return "bookcaster-" + re.sub(r"[^A-Za-z0-9_-]", "-", book.name)[:40]
 
 
+# `bookcaster video --flow 3d --rebuild [places|keys]`: the steps of the keys run asked for again
+REBUILD_REDO = {"places": ("spec",), "keys": ("redraw",)}
+
+
 @_runner
 def run_mannequin_job(book: Path, chapter: str | None, span: str | None, keys_only: bool = False,
                       guide: str | None = None, flow: str = "mannequin", render: str | None = None,
-                      review: str | None = None, rebuild: bool = False) -> int:
+                      review: str | None = None, rebuild: str | bool = False) -> int:
     """The mannequin flow (tools/mannequin_flow.py) over one chapter's stretch, as the book's job: needs the 3D plan
     + stage (the moments' shots and motion); draws the hero images and keys, runs LTX, assembles out/*_mannequin.mp4."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -2092,8 +2096,8 @@ def run_mannequin_job(book: Path, chapter: str | None, span: str | None, keys_on
         kw = {"render": tuple(float(x) for x in render.split(":"))} if render and planned else {}
         if review and planned:                                # 11-05: the action chains' review cards
             kw["review"] = review
-        if rebuild and flow == "3d":                          # the stretch's places built again from their spec
-            kw["redo"] = ("spec",)
+        if rebuild and flow == "3d":                          # the stretch's places built again from their spec,
+            kw["redo"] = REBUILD_REDO[rebuild if rebuild in REBUILD_REDO else "places"]   # or only their keys drawn
         out = MF.run(book, stem, t0, t1, None, mix, log, until="keys" if keys_only else None, guide=guide, **kw)
         if not keys_only and not render and (span is None or covers_chapter(book, stem, out)):  # a whole chapter is the chapter's video
             chapter_video(book, stem, out, log, send=span is None)   # a CLI span run is never sent on its own
@@ -2434,7 +2438,7 @@ def start_job(book: Path, level: str = "music", music_only: bool = False,
               sfx_only: bool = False, flow3d: str | None = None, chapter: str | None = None,
               auto_approve: bool = False, jellyfin: bool = False, keys_only: bool = False,
               span: str | None = None, guide: str | None = None, render: str | None = None,
-              review: str | None = None, rebuild: bool = False) -> None:
+              review: str | None = None, rebuild: str | bool = False) -> None:
     from . import boxlease
     unit = unit_name(book)
     if _unit_active(unit):
@@ -2477,7 +2481,8 @@ def start_job(book: Path, level: str = "music", music_only: bool = False,
             (["--keys-only"] if keys_only else []) + (["--span", span] if span else []) + \
             (["--render", render] if render else []) + \
             (["--review", review] if review else []) + \
-            (["--guide", guide] if guide else []) + (["--rebuild"] if rebuild else [])
+            (["--guide", guide] if guide else []) + \
+            (["--rebuild", rebuild if rebuild in REBUILD_REDO else "places"] if rebuild else [])
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         if old is None:
@@ -2681,9 +2686,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--jellyfin", action="store_true", help="3d: send the finished video to Jellyfin")
     s.add_argument("--keys-only", action="store_true",
                    help="3d: draw + check every keyframe and make the keyframe preview video (out/*_keys.mp4); no LTX")
-    s.add_argument("--rebuild", action="store_true",
+    s.add_argument("--rebuild", nargs="?", const="places", choices=sorted(REBUILD_REDO),
                    help="3d: build the stretch's places again from their spec (set, crowd, staging, keys), though "
-                        "they were finished; the cast's figures and the library's pieces are kept")
+                        "they were finished; the cast's figures and the library's pieces are kept. `--rebuild keys`: "
+                        "only the keys are drawn again from the staging as it stands (a picture whose words did not "
+                        "change is kept)")
     s.add_argument("--guide", choices=["depth", "full", "pins"],
                    help="mannequin: how a landing action's staging steers its clip - depth (the staged depth video, "
                         "light), full (the depth video at full strength), pins (start/hit/end keys drawn on the staging)")
@@ -2814,7 +2821,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--jellyfin", action="store_true")
     s.add_argument("--keys-only", action="store_true")
     s.add_argument("--guide")
-    s.add_argument("--rebuild", action="store_true")
+    s.add_argument("--rebuild", nargs="?", const="places", choices=sorted(REBUILD_REDO))
     a = ap.parse_args(argv)
     if a.cmd in RETIRED_CMDS or (a.cmd == "video" and a.flow == "mannequin"):
         sys.exit(RETIRED.format(what=f"`bookcaster {a.cmd}`" + (" --flow mannequin" if a.cmd == "video" else "")))
