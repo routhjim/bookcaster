@@ -372,6 +372,7 @@ def find_post():
 
 PARK = "parked"                  # what a kept scene's generator yields when its stills are made
 KEPT = sys.__dict__.setdefault("_scene_job_kept", {})   # (the editor's own: this file is run afresh for every job)
+GRIPS = sys.__dict__.setdefault("_scene_job_grips", {})   # a held thing's grip by its mesh, measured once an editor
 POSE_FREE = ("cameras", "result", "out", "id", "keep", "release")   # what a job may change and still be the scene as posed
 
 
@@ -606,6 +607,10 @@ def _run(job, keep=False):
 
         def model_grip(asset_):
             cm_ = (job.get("carried") or {}).get(asset_)
+            if cm_ and "grip" not in cm_ and cm_.get("mesh") in GRIPS:
+                # (read from its mesh for every job that posed someone holding it: every vertex of a made thing
+                # copied out again, for each thing in hand, at each of a place's 87 stagings, 11-28)
+                cm_["grip"] = GRIPS[cm_["mesh"]]
             if cm_ and "grip" not in cm_:
                 cm_["grip"] = None
                 try:
@@ -616,6 +621,7 @@ def _run(job, keep=False):
                         st_ = max(1, len(vs_) // 6000)
                         pts_ += [[vs_[n_].x / 100.0, vs_[n_].y / 100.0, vs_[n_].z / 100.0] for n_ in range(0, len(vs_), st_)]
                     cm_["grip"] = PO.grip_from_points(pts_)
+                    GRIPS[cm_["mesh"]] = cm_["grip"]
                 except Exception as e_:                        # the size's own convention stands (pose.grip_frame)
                     r.setdefault("notes", []).append(f"grip of {asset_} not measured: {e_}")
             return (cm_ or {}).get("grip")
@@ -626,6 +632,7 @@ def _run(job, keep=False):
             for h_ in pr_.get("held") or []:
                 if model_grip(h_.get("asset")):
                     h_["grip"] = model_grip(h_["asset"])
+        r["times_s"]["grips"] = round(time.time() - t, 2)
         # a blow is aimed at the worked thing's top as this job lays it (below: its box's thinnest side upright, its
         # bottom on the work top), read from its mesh's own box. 11-18: the aim was reckoned from the recorded size's
         # thinnest side (27 cm) while the laid model was 19 cm thick, and the face hung 7.75 cm over the work
@@ -680,6 +687,7 @@ def _run(job, keep=False):
                 fx_ = (bp.get("params") or {}).get("fixture")
                 if fx_ and "pts_ue" in fx_:
                     fx_["points_read"] = len(fx_.pop("pts_ue"))
+        r["times_s"]["pose_build"] = round(time.time() - t - r["times_s"]["grips"], 2)   # (with the reads before it)
 
         def pose_all():
             for key, f in (job.get("figures") or {}).items():     # a rigged figure holds its clip's frame
