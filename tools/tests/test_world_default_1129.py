@@ -43,3 +43,26 @@ def test_which_world_a_place_is_built_from(tmp_path):
     (tmp_path / "world.json").write_text(json.dumps({"places": {"Meadow (outside)": {}}}))
     assert s.world_args("Meadow (outside)") == ["--world", tmp_path / "world.json"]       # (the book's own first)
     assert s.world_args("Jetty (outside)")[0] == "--world-plan"
+
+
+def test_the_plan_is_asked_to_dress_the_place_and_hills_stand_far():
+    """Every dressing kind the builder has is offered to the plan's writer, and a hill is far land."""
+    import world_plan as WPL
+    import world_parts as WP
+    spec = {"place": "Meadow (outside)", "kind": "outdoors", "room": "a meadow by a jetty", "pieces": []}
+    t = WPL.prompt(spec, None, "night")
+    for k in WP.KINDS:
+        assert f'"{k}"' in t, k
+    plan = {"schema": "world/1", "stage_m": [20, 20, 8], "ground": [{"name": "meadow", "material": "grass", "z_m": 0}],
+            "parts": [{"kind": "hill", "name": "near hill", "at": [60, 0, 0], "size_m": [80, 200, 30], "material": "grass"},
+                      {"kind": "garland", "name": "swag", "from": [-4, 6, 2.2], "to": [4, 6, 2.2], "sag_m": 0.3},
+                      {"kind": "lantern", "name": "lantern", "at": [5, 5, 1.8]},
+                      {"kind": "bench", "name": "bench", "at": [-5, 5, 0], "size_m": [1.6, 0.4, 0.45]}],
+            "spots": {}}
+    f = WPL.faults(plan, spec)
+    assert len(f) == 1 and "near hill" in f[0] and "far land" in f[0], f
+    plan["parts"][0]["at"] = [200, 0, 0]
+    assert WPL.faults(plan, spec) == []
+    w = WP.build(plan)
+    steps = [e for e in w["structure"] if e.get("name") == "near hill"]
+    assert len(steps) == WP.HILL_STEPS and steps[1]["size_m"][0] < 0.8 * steps[0]["size_m"][0]   # a slope, not a wall
