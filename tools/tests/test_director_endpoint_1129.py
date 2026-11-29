@@ -102,3 +102,12 @@ def test_the_directors_calls_use_it_and_the_picture_calls_do_not():
     assert "director_call" in (ROOT / "tools" / "plan_review.py").read_text()
     assert (ROOT / "tools" / "mannequin_flow.py").read_text().count("BC.director_call(") == 2
     assert "BOOKCASTER_DIRECTOR_URL" in (ROOT / "README.md").read_text()
+
+
+def test_the_shot_flows_director_request_runs(monkeypatch):
+    import shot_flow as SF
+    setup(monkeypatch)
+    got = []
+    monkeypatch.setattr(SF, "_converse", lambda u, m, msgs, **kw: (got.append((u, m, kw)) or "ok", 0))
+    assert SF._direct(lambda m: None, [{"role": "user", "content": "hello"}], max_tokens=400) == ("ok", 0)
+    assert got == [(LOCAL[0], LOCAL[1], {"max_tokens": 400})]

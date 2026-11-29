@@ -1036,6 +1036,7 @@ def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effo
 def _direct(log, messages: list, **kw) -> tuple:
     """_converse for the director's own requests: on the director's model when the book's box has one
     (bookcaster.director_call: one at a time, within its context, the usual model when it fails)."""
+    from tts_reader import bookcaster as BC
     chars = sum(len(str(m.get("content") or "")) for m in messages)
     # (an answer thought over first is asked for with room to think: max_tokens holds both)
     return BC.director_call(lambda u, m: _converse(u, m, messages, **kw), chars, int(kw.get("max_tokens", 5000)), log)
