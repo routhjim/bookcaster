@@ -2249,6 +2249,8 @@ def main():
         plan = WP.for_place(json.loads(Path(a[a.index("--world") + 1]).read_text()), str(spec.get("place") or ""))
         if plan:
             spec = with_world(spec, plan)
+    if "--world-plan" in a:                            # the place's own solid world (scenes/world_plan.py)
+        spec = with_world(spec, json.loads(Path(a[a.index("--world-plan") + 1]).read_text()))
     if "--time" in a:                                  # the place's time of day (scenes/place_spec.py time_of_day)
         spec["_time"] = a[a.index("--time") + 1]
     spec = with_crowd(spec)
