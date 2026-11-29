@@ -373,6 +373,10 @@ def find_post():
 PARK = "parked"                  # what a kept scene's generator yields when its stills are made
 KEPT = sys.__dict__.setdefault("_scene_job_kept", {})   # (the editor's own: this file is run afresh for every job)
 GRIPS = sys.__dict__.setdefault("_scene_job_grips", {})   # a held thing's grip by its mesh, measured once an editor
+POSES = sys.__dict__.setdefault("_scene_job_poses", {})   # a built pose by its animation's path: (what it was
+#                                                          built from, its report, its reference skeleton). A scene
+#                                                          staged again with one person moved built every person's
+#                                                          pose again, 4 s of each of a place's 93 stagings (11-29)
 POSE_FREE = ("cameras", "result", "out", "id", "keep", "release")   # what a job may change and still be the scene as posed
 
 
@@ -675,8 +679,25 @@ def _run(job, keep=False):
                 if spec.get("near_to") in job["characters"] and spec["near_to"] != key:
                     # a pose that rests on the one they are with aims at that person's own body as it stands
                     bp.setdefault("params", {})["partner"] = PO.partner_points(a, comps(spec["near_to"])[1])
-                anim, info = PO.build(a, body, bp["pose"], bp.get("params"), f"/Game/Scene/Poses/AS_{job['id']}_{key}",
-                                      keep=keep_)
+                path_ = f"/Game/Scene/Poses/AS_{job['id']}_{key}"
+                lo_, ro_ = a.get_actor_location(), a.get_actor_rotation()
+                # the same person, standing in the same spot, turned the same way, asked for the same pose of the
+                # same things: the pose built for them last time, as it was
+                word_ = json.dumps([body.get_skinned_asset().get_path_name(),
+                                    [round(v_, 2) for v_ in (lo_.x, lo_.y, lo_.z, ro_.pitch, ro_.yaw, ro_.roll)],
+                                    {k_: v_ for k_, v_ in spec.items() if not k_.startswith("_")}],
+                                   sort_keys=True, default=str)
+                was_ = POSES.get(path_)
+                anim = EAL.load_asset(path_) if was_ and was_[0] == word_ and EAL.does_asset_exist(path_) else None
+                if anim is not None:
+                    info, keep_["ref"] = json.loads(was_[1]), was_[2]
+                    r["times_s"]["poses_kept"] = r["times_s"].get("poses_kept", 0) + 1
+                else:
+                    anim, info = PO.build(a, body, bp["pose"], bp.get("params"), path_, keep=keep_)
+                    try:
+                        POSES[path_] = (word_, json.dumps(info), keep_.get("ref"))
+                    except (TypeError, ValueError):            # (a report that is not plain data: built each time)
+                        POSES.pop(path_, None)
                 bp["_anim"] = anim
                 bp["_ref"] = keep_.get("ref")          # the reference skeleton, for a re-solve on the posed body
                 r["subjects"][key]["pose_build"] = info

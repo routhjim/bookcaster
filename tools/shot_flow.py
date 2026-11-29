@@ -2139,6 +2139,40 @@ def _length_hint(i: int, a_: float, b: float, d: float, n: int) -> str:
     return ", or ".join(opts) or "make it longer"
 
 
+START_GIVE = 0.6                 # the most a start is moved to make a short shot long enough
+
+
+def _mend_starts(shots: list, sec: float) -> int:
+    """A shot a little too short takes the time it lacks from a neighbour that has it to spare: the next shot starts
+    later, or this one earlier. Only between shots that are not talk (a talk shot sits on its line), and only by
+    START_GIVE at most. -> how many starts moved. (11-29: "shot 2 runs 1.7 s" sent three passages of a song back to
+    the director twice each, who wrote the same starts again.)"""
+    try:
+        st = [float(x.get("start")) for x in shots]
+    except (AttributeError, TypeError, ValueError):
+        return 0
+    if len(st) < 2 or any(b <= a_ for a_, b in zip(st, st[1:])) or st[-1] >= sec:
+        return 0
+    free = [x.get("kind") != "talk" for x in shots]
+    moved = 0
+    for i in range(len(st) - 1):                         # (the last shot runs to the passage's end: as it is)
+        ends = st[1:] + [sec]
+        lack = SHOT_MIN - (ends[i] - st[i])
+        if not free[i] or lack <= 0.05 or lack > START_GIVE:
+            continue
+        if free[i + 1] and ends[i + 1] - st[i + 1] - lack >= SHOT_MIN:
+            st[i + 1] = round(st[i + 1] + lack, 2)
+        elif i > 0 and free[i - 1] and st[i] - st[i - 1] - lack >= SHOT_MIN:
+            st[i] = round(st[i] - lack, 2)
+        else:
+            continue
+        moved += 1
+    if moved:
+        for x, t in zip(shots, st):
+            x["start"] = t
+    return moved
+
+
 def boundary_runs(shots: list, before: str = "", after: str = "") -> dict:
     """{index: place} of a boundary passage's shots that belong to the neighbouring scene (E26): the run of non-talk
     shots it OPENS with at `before` (the scene before's place) and the run it CLOSES with at `after` (the next one's).
@@ -2809,6 +2843,8 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             a["shots"] = [compose(x, cast, crs, scr, res, crr.setdefault(at_key(x.get("place")), {}))
                           if isinstance(x, dict) and x.get("kind") != "talk"
                           else x for x in a.get("shots") or []] if isinstance(a.get("shots"), list) else []
+            _mend_starts([x for x in a["shots"] if isinstance(x, dict)] if all(
+                isinstance(x, dict) for x in a["shots"]) else [], sec)
             a["_carry"] = crr
             a["_said"] = [str(x.get("action") or "") for x in a["shots"] if isinstance(x, dict)]
             for x in a["shots"]:
