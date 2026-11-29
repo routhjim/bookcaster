@@ -69,7 +69,7 @@ def test_the_plan_is_asked_to_dress_the_place_and_hills_stand_far():
     # rounded rises, never boxes: each a flattened ball standing on the ground, as high as the hill at most
     for e in rises:
         top = e["center"][2] + e["size_m"][2] / 2
-        assert e["kind"] == "ball" and 0 < top <= 30 + 1e-6 and e["center"][2] < 0      # a low cap, sunk in the ground
+        assert e["kind"] == "ball" and 0 < top <= 80 / WP.HILL_FLAT + 1e-6 and e["center"][2] < 0   # a low cap, sunk
 
 
 def test_the_makers_mood_is_said_and_the_dressing_is_kept_small():

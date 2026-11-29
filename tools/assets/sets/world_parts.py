@@ -419,6 +419,7 @@ def lantern(o, p):
                      "shadows": bool(p.get("shadows", False))})
 
 
+HILL_FLAT = 6.0            # a rise is at least this many times as wide as it is high
 HILL_DOMES = 5             # the rounded rises one hill is made of, side by side along its length
 STAR_R_M = 900.0           # how far off the stars of a night sky hang
 SCATTER_MID_M = 5.0        # a scattered thing stands at least this far from the middle of the stage, where the
@@ -470,6 +471,8 @@ def hill(o, p):
     # (a ball's own widths are unturned: a hill turned by "yaw_deg" keeps its middle and stands unturned)
     long_x = sx >= sy
     ln, wd = (sx, sy) if long_x else (sy, sx)
+    # rolling land is far wider than it is high: asked 40 m high on 100 m, each rise stood as a great dome (11-29)
+    sz = min(sz, wd / HILL_FLAT)
     n = 1 if ln < 1.4 * wd else HILL_DOMES
     r = _rnd(p["name"])
     for i in range(n):
