@@ -1053,6 +1053,10 @@ class Story:
         wp = self.d(place) / "world_plan.json"
         return ["--world-plan", wp] if wp.exists() else []
 
+    def mood(self) -> str:
+        f = self.book / "mood.txt"
+        return " ".join(f.read_text().split())[:400] if f.exists() else ""
+
     def world_plan(self, place) -> bool:
         """A place in the open is built as a solid world by default: its plan (the big things of the place and round
         it, by kind, real size and position) is written by the directing model from the place's spec and hour
@@ -1070,7 +1074,9 @@ class Story:
         tod = self.place_time(place)
         rc = llm(f"world_{self.places[place]['slug']}", d / "world_plan.log", [[
             PY, HERE / "scenes" / "world_plan.py", d / "place_spec.json", tmp, "--cache", d / "cache"]
-            + (["--time", tod] if tod else [])])
+            + (["--time", tod] if tod else [])
+            # (the feeling the film's maker asked for in its places: `bookcaster mood`)
+            + (["--mood", self.mood()] if self.mood() else [])])
         if rc or not tmp.exists():
             log(f"{place}: no solid world plan without faults (world_plan.log); built from its picture")
             return False

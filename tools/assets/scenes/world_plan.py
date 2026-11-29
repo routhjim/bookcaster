@@ -3,7 +3,7 @@ round it out to the horizon, each by kind, real size and position (sets/world_pa
 and re-asked with the faults stated (never patched by hand); cached by the prompt.
 
     python tools/assets/scenes/world_plan.py PLACE_SPEC.json OUT.json [--concept CONCEPT.json] [--time WORDS]
-                                             [--cache DIR] [--url URL]
+                                             [--cache DIR] [--url URL] [--mood WORDS]
 
 The model decides what stands where and how large; code builds every part as plain solids at that size. Structure
 and scale only: what a surface looks like is the drawing step's.
@@ -27,7 +27,10 @@ MAX_ASKS = 3
 CLEAR_R_M = 1.5            # the middle of the stage is kept clear of solids: the people stand there
 HILL_OFF_M = 60.0          # a hill's nearest edge is at least this far beyond the stage
 HORIZON_M = 2000           # a ground or water at least this wide: the world reaches the horizon
-MAX_PARTS = 220
+MAX_PARTS = 120
+MAX_DRESSING = 30          # how many dressing parts a plan may hold
+DRESSING = ("bench", "table", "barrel", "lantern", "garland", "star")
+TINY_M = 0.3               # a block smaller than this every way is no part of a world
 # real sizes a part's numbers must lie in (metres): a wrong scale is the fault this plan exists to prevent
 RANGES = {"building": {"w": (2.5, 60), "d": (2.5, 80), "h": (2.2, 45)}, "mast": {"height_m": (3, 60)},
           "hull": {"length_m": (3, 120), "beam_m": (1, 25), "depth_m": (0.5, 15)}, "lamp": {"height_m": (1.5, 8)},
@@ -35,7 +38,7 @@ RANGES = {"building": {"w": (2.5, 60), "d": (2.5, 80), "h": (2.2, 45)}, "mast": 
 
 ASK = """You are laying out a film set as a SOLID 3D WORLD for the place "{place}" of a story.
 What the story says of the place: {words}
-{seen}{time}
+{seen}{time}{mood}
 Write the big solid things of the place and of everything round it, out to the horizon, each by its kind, its REAL
 size in metres and where it stands, and then DRESS the place: the smaller things that make it that place at that
 hour and season in the story (see "Dressing" below). Things people hold or wear are not yours: leave them out.
@@ -83,6 +86,8 @@ the hour give, several of each where a place would have several):
 - "lantern": a small lit lantern hung or standing at "at": [x, y, z] (its own height above the floor), "lumens".
 - "garland": greenery hung from "from": [x, y, z] to "to": [x, y, z], "sag_m" (along a rail, over a door, between posts).
 - "star": a lit paper star hung at "at": [x, y, z], "diameter_m".
+At most {dress} dressing parts in all, none smaller than 0.3 m: things one would notice from across the place.
+Never scatter many copies of one small thing (what lies strewn on the ground is the ground's own look, not a part).
 A thing that has a spot (see "spots") is made on its own: never build it as a part too.
 Materials: {materials}.
 
@@ -111,7 +116,7 @@ def spot_ids(spec: dict) -> list:
     return [p["id"] for p in s.get("pieces") or [] if p.get("id")]
 
 
-def prompt(spec: dict, concept: dict | None, time: str) -> str:
+def prompt(spec: dict, concept: dict | None, time: str, mood: str = "") -> str:
     s = spec.get("sheet", spec)
     seen = ""
     if concept:
@@ -127,7 +132,9 @@ def prompt(spec: dict, concept: dict | None, time: str) -> str:
     return ASK.format(place=s.get("place") or "", words=words_of(spec), seen=seen,
                       time=f"The hour: {time}.\n" if time else "", spots=spots or "(none)",
                       materials=", ".join(m for m in WP.MATERIALS if not m.startswith(("glow_", "window_"))),
-                      clear=CLEAR_R_M)
+                      clear=CLEAR_R_M, dress=MAX_DRESSING,
+                      mood=f"The film's maker asks for this feeling in how the place is built and dressed: {mood.strip()}\n"
+                      if mood.strip() else "")
 
 
 def _num(v) -> bool:
@@ -170,6 +177,15 @@ def faults(plan, spec: dict) -> list:
     parts = plan.get("parts")
     if not isinstance(parts, list) or not parts:
         return ['"parts" must list the solid things of the place']
+    small = [p for p in parts if isinstance(p, dict) and p.get("kind") in DRESSING]
+    tiny = [p.get("name") or "a part" for p in parts if isinstance(p, dict) and p.get("kind") == "block"
+            and isinstance(p.get("size_m"), list) and len(p["size_m"]) == 3 and all(_num(v) for v in p["size_m"])
+            and max(p["size_m"]) < TINY_M]
+    if len(small) > MAX_DRESSING:
+        f.append(f"{len(small)} dressing parts: at most {MAX_DRESSING}, the ones one would notice from across the place")
+    if tiny:
+        f.append(f"{len(tiny)} blocks smaller than {TINY_M} m ({', '.join(tiny[:3])}, ...): too small to be parts; "
+                 "leave them out (what lies strewn on the ground is the ground's own look)")
     if len(parts) > MAX_PARTS:
         f.append(f"{len(parts)} parts: at most {MAX_PARTS}; far things as fewer, larger masses")
     names = set()
@@ -280,13 +296,20 @@ def ask(url: str, text: str, cache: Path | None) -> str:
     return txt
 
 
-def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | None, log=print):
+def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | None, log=print, mood: str = "",
+          ask_=None):
     """(plan or None, faults, asks): the first answer that can be built, else the last one with its faults."""
-    text = prompt(spec, concept, time)
+    text = prompt(spec, concept, time, mood)
     plan, fl, said = None, ["no answer"], text
     for n in range(MAX_ASKS):
-        plan = parse(ask(url, said, cache))
+        txt = (ask_ or ask)(url, said, cache)
+        plan = parse(txt)
         fl = faults(plan, spec)
+        if plan is None and len(txt) > 2000:
+            # (an answer that ran on until it was cut off is no JSON: told only that, the same hundred small
+            # blocks came back three times, 11-29)
+            fl = [f"the answer was too long and was cut off before its end: write far fewer parts (at most "
+                  f"{MAX_DRESSING} dressing parts, the large masses as few big parts), the whole plan complete"]
         if not fl:
             return plan, [], n + 1
         log(f"world plan: answer {n + 1} has {len(fl)} fault(s): {fl[:4]}")
@@ -301,10 +324,11 @@ def main():
     out = Path(a[1])
     concept = json.loads(Path(a[a.index("--concept") + 1]).read_text()) if "--concept" in a else None
     time = a[a.index("--time") + 1] if "--time" in a else ""
+    mood = a[a.index("--mood") + 1] if "--mood" in a else ""
     url = a[a.index("--url") + 1] if "--url" in a else "http://127.0.0.1:18100/v1/chat/completions"
     cache = Path(a[a.index("--cache") + 1]) if "--cache" in a else None
-    out.with_suffix(".prompt.txt").write_text(prompt(spec, concept, time))
-    plan, fl, n = write(spec, concept, time, url, cache)
+    out.with_suffix(".prompt.txt").write_text(prompt(spec, concept, time, mood))
+    plan, fl, n = write(spec, concept, time, url, cache, mood=mood)
     if plan is None:
         print("world plan: no answer that is JSON")
         return 1

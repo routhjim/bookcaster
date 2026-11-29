@@ -66,3 +66,25 @@ def test_the_plan_is_asked_to_dress_the_place_and_hills_stand_far():
     w = WP.build(plan)
     steps = [e for e in w["structure"] if e.get("name") == "near hill"]
     assert len(steps) == WP.HILL_STEPS and steps[1]["size_m"][0] < 0.8 * steps[0]["size_m"][0]   # a slope, not a wall
+
+
+def test_the_makers_mood_is_said_and_the_dressing_is_kept_small():
+    import world_plan as WPL
+    spec = {"place": "Meadow (outside)", "kind": "outdoors", "room": "a meadow by a jetty", "pieces": []}
+    assert "feeling" not in WPL.prompt(spec, None, "night")
+    assert "this feeling in how the place is built and dressed: quiet and wintry" in WPL.prompt(spec, None, "night", "quiet and wintry")
+    plan = {"schema": "world/1", "stage_m": [20, 20, 8], "ground": [{"name": "meadow", "material": "grass", "z_m": 0}],
+            "parts": [{"kind": "block", "name": f"pebble {i}", "at": [5 + i * 0.1, 5, 0], "size_m": [0.2, 0.2, 0.1],
+                       "material": "stone"} for i in range(5)]
+            + [{"kind": "lantern", "name": f"lantern {i}", "at": [6, -8 + i * 0.4, 1.8]} for i in range(WPL.MAX_DRESSING + 1)],
+            "spots": {}}
+    f = WPL.faults(plan, spec)
+    assert any("dressing parts: at most" in x for x in f) and any("too small to be parts" in x for x in f), f
+    # an answer that ran on until it was cut off is told so
+    said = []
+
+    def ask(url, text, cache):
+        said.append(text)
+        return '{"schema": "world/1", "parts": [' + '{"kind": "block"},' * 200
+    WPL.write(spec, None, "night", "", None, log=lambda m: None, ask_=ask)
+    assert "cut off before its end" in said[1]
