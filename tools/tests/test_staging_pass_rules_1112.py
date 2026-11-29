@@ -284,7 +284,7 @@ def test_worn_and_carried_things_are_kept_as_the_director_gives_them_and_checked
     got = PS.things(plan, ["s1", "s2"], "a room", [], "http://x", tmp_path)
     assert [t["what"] for t in got["s1"]["Ann"]] == ["hat", "lamp"] and "Bob" not in got["s1"]   # (a place's part, a blank and a stranger are out)
     assert got["s1"]["Ann"][1]["goes_on"] is None and got["s1"]["Ann"][0]["goes_on"] == "head"
-    assert got["s2"]["Ann"][0] == {"what": "hat", "on": "held", "goes_on": "head", "size_cm": None}  # (no usable size)
+    assert got["s2"]["Ann"][0] == {"what": "hat", "on": "held", "goes_on": "head", "size_cm": 30.0}  # (no usable size: the thing's own, from where it has one)
 
 
 def test_a_held_part_of_a_fixed_thing_is_no_prop_and_a_held_thing_gets_its_look_alone(tmp_path, monkeypatch):

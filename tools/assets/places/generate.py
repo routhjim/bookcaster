@@ -46,6 +46,27 @@ def record(aid: str, library: Path) -> Path | None:
 LINE_ENV = ("ASSETS_TRELLIS_OMP", "ASSETS_SHELL_PY")   # what a shape job needs from this run's environment
 
 
+def chain_failed(aid: str, library: Path) -> bool:
+    """The detached bake and import chain of this try has ended without a record: its own account says failed."""
+    try:
+        return json.loads((library / "prop" / aid / "logs" / "sched.json").read_text()).get("state") == "failed"
+    except (OSError, ValueError):
+        return False
+
+
+def wait_record(aid: str, library: Path, wait_s: float | None = None, nap=time.sleep) -> bool:
+    """Waits for the piece's library record, as long as its chain can still give one. (A chain that had failed
+    was waited out to the end all the same: a card reset during one bake held a whole place for 40 minutes, 11-28.
+    The try then fails at once and the next one is made.)"""
+    t_end = time.time() + (CHAIN_WAIT_S if wait_s is None else wait_s)
+    while not record(aid, library) and time.time() < t_end:
+        if chain_failed(aid, library):
+            log(f"{aid}: its bake and import chain failed; not waited for")
+            return False
+        nap(5)
+    return bool(record(aid, library))
+
+
 def line_env() -> list:
     """`env K=V ...` for a line job: the line runs jobs in its own environment, so the shape step's settings are
     passed in the command (without ASSETS_SHELL_PY an outdoor world ran under a python with no trimesh, 11-17)."""
@@ -145,9 +166,7 @@ def reshape_shell(aid: str, library: Path, run) -> dict:
     r = run([sys.executable, str(HERE.parent / "run_asset.py"), "--line-cmd", C.IMAGE_STATION, "shape", "--id",
              f"gen_reshape_{did}", "--log", str(C.UE_HOME / "lab" / "img3d_props" / f"{did}.log"), "--"] + env
             + [sys.executable, str(HERE.parent / "img3d" / "shell_one.py"), did])
-    t_end = time.time() + CHAIN_WAIT_S
-    while not record(aid, library) and time.time() < t_end:
-        time.sleep(10)
+    wait_record(aid, library)
     if r.returncode or not record(aid, library):
         return {"asset_id": aid, "ok": False, "why": "the shell could not be made again"}
     rp = record(aid, library)
@@ -266,9 +285,7 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False) -> d
     log(f"{did}: shape rc={r.returncode}")
     if r.returncode:
         return {"asset_id": aid, "ok": False, "why": f"the shape step failed (rc {r.returncode})"}
-    t_end = time.time() + CHAIN_WAIT_S
-    while not record(aid, library) and time.time() < t_end:
-        time.sleep(10)
+    wait_record(aid, library)
     if not record(aid, library):
         return {"asset_id": aid, "ok": False, "why": "no library record after the bake and import chain"}
     big = shell_too_big(req, library)
@@ -315,9 +332,7 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False) -> d
         shutil.rmtree(library / "prop" / aid, ignore_errors=True)
         log(f"{aid}: its seat is {seat['width_m']} m wide; made again {k:.2f} times the size, opened ahead of the seats")
         r = run(argv)
-        t_end = time.time() + CHAIN_WAIT_S
-        while not record(aid, library) and time.time() < t_end:
-            time.sleep(10)
+        wait_record(aid, library)
         if not record(aid, library):
             return {"asset_id": aid, "ok": False, "why": "no library record after the second making"}
         rp1 = record(aid, library)
@@ -345,9 +360,7 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False) -> d
         shutil.rmtree(library / "prop" / aid, ignore_errors=True)
         log(f"{aid}: {sup_['headroom_m']} m over its lower tier; made again {k:.2f} times the size")
         run(argv)
-        t_end = time.time() + CHAIN_WAIT_S
-        while not record(aid, library) and time.time() < t_end:
-            time.sleep(10)
+        wait_record(aid, library)
         if not record(aid, library):
             return {"asset_id": aid, "ok": False, "why": "no library record after the resize"}
         rp1 = record(aid, library)
@@ -453,9 +466,7 @@ def make_face(spec: dict, library: Path, seed: int = 11, run=subprocess.run) -> 
     sp.write_text(json.dumps({k: v for k, v in spec.items() if k != "wall_words"}, indent=1))
     r = run(ra + [str(sp), str(HERE.parent / "models" / "backdrop_view" / "backdrop_view.py"), "--detach"])
     log(f"{aid}: chain rc={r.returncode}")
-    t_end = time.time() + CHAIN_WAIT_S
-    while not record(aid, library) and time.time() < t_end:
-        time.sleep(10)
+    wait_record(aid, library)
     return {"asset_id": aid, "ok": bool(record(aid, library)), "why": "made" if record(aid, library) else "no library record"}
 
 
@@ -564,9 +575,7 @@ def make_face_picture(spec: dict, library: Path, run=subprocess.run, colour=None
     r = run([sys.executable, str(HERE.parent / "run_asset.py"), str(sp), str(model), "--detach"])
     log(f"{aid}: room face picture ({how}; {'tile' if tile is not None else 'colour'} under what is still unknown), "
         f"chain rc={r.returncode}")
-    t_end = time.time() + CHAIN_WAIT_S
-    while not record(aid, library) and time.time() < t_end:
-        time.sleep(10)
+    wait_record(aid, library)
     return {"asset_id": aid, "ok": bool(record(aid, library)), "why": "made" if record(aid, library) else "no library record"}
 
 
@@ -593,9 +602,7 @@ def make_view(spec: dict, library: Path, seed: int = 11, run=subprocess.run, sty
     sp.write_text(json.dumps({k: v for k, v in spec.items() if k != "view_words"}, indent=1))
     r = run(ra + [str(sp), str(HERE.parent / "models" / "backdrop_view" / "backdrop_view.py"), "--detach"])
     log(f"{aid}: chain rc={r.returncode}")
-    t_end = time.time() + CHAIN_WAIT_S
-    while not record(aid, library) and time.time() < t_end:
-        time.sleep(10)
+    wait_record(aid, library)
     return {"asset_id": aid, "ok": bool(record(aid, library)), "why": "made" if record(aid, library) else "no library record"}
 
 

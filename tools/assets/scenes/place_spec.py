@@ -382,6 +382,54 @@ def is_person(what: str, names) -> bool:
     return bool(w) and (w in low or any(w == re.sub(r"^(the|a|an) ", "", n) for n in low))
 
 
+NAME_DROP = {"a", "an", "the", "some", "of", "his", "her", "their", "its", "my", "your", "our"}
+
+
+def name_words(what) -> frozenset:
+    """The words that make a thing's name its own (no article, no owner)."""
+    return frozenset(re.findall(r"[a-z0-9]+", str(what or "").lower())) - NAME_DROP
+
+
+def one_name(names: list, known=()) -> dict:
+    """{each name: the one name its thing goes by}. The account is asked a few shots at a time, and the same thing
+    came back under several names (with and without its article, with and without its look's words): each was
+    asked about and made as an object of its own, so one place had fourteen things made where seven were held
+    (11-28). Two names are one thing when one's words are all in the other's, and it is only ever so with names
+    that are each other's too (a "cup" that could be the "tin cup" or the "tea cup" stays its own). The thing
+    goes by the name it had in an earlier run (known), else by its fullest name, without its article."""
+    cnt, first = {}, {}
+    for n in list(known) + list(names):
+        first.setdefault(name_words(n), n)
+    for n in names:
+        cnt[n] = cnt.get(n, 0) + 1
+    sets = [w for w in first if w]
+    group = {w: {w} for w in sets}
+    for w in sorted(sets, key=len):
+        rel = [v for v in sets if w < v]
+        if rel and all(x <= y or y <= x for x in rel for y in rel):
+            g = set().union(group[w], *(group[v] for v in rel))
+            # (and the whole of what joins is one line of names: nothing in it is a second thing)
+            if all(x <= y or y <= x for x in g for y in g):
+                for v in g:
+                    group[v] = g
+    kn = [name_words(k) for k in known]
+    out = {}
+    for n in names:
+        w = name_words(n)
+        if not w:
+            out[n] = n
+            continue
+        g = group[w]
+        top = next((k for k in kn if k in g), None) or max(g, key=len)
+        if top in kn:
+            out[n] = list(known)[kn.index(top)]
+            continue
+        spell = [m for m in cnt if name_words(m) == top]
+        best = max(spell, key=lambda m: cnt[m]) if spell else first[top]
+        out[n] = re.sub(r"^(the|a|an|some)\s+", "", best.strip(), flags=re.I) or best
+    return out
+
+
 def things(plan: dict, ids: list, place: str, timeline: list, url: str, cache: Path) -> dict:
     """{shot id: {person: [{"what", "on", "size_cm"}]}}: the director's account, from the whole story, of what each
     person has on or carries beyond their everyday clothes (a pilot flew bare-headed in every shot: the story only
@@ -422,6 +470,30 @@ def things(plan: dict, ids: list, place: str, timeline: list, url: str, cache: P
             ok = [t for t in ok if t["on"] in THING_ON and not is_person(t["what"], cast_names)]
             if n in who and ok:
                 out[i][n] = ok
+    # one thing goes by one name through the place, and through every later run of it (its look is then asked
+    # once and it is made once), with one size
+    kp = cache / "known_things.json"
+    try:
+        known = [str(k) for k in json.loads(kp.read_text())] if kp.exists() else []
+    except ValueError:
+        known = []
+    rows = [t for i in ids for ts in out[i].values() for t in ts]
+    to = one_name([t["what"] for t in rows], known)
+    size = {}
+    for t in rows:
+        t["what"] = to[t["what"]]
+        if t["size_cm"]:
+            size.setdefault(t["what"], []).append(t["size_cm"])
+    for t in rows:
+        if size.get(t["what"]):
+            t["size_cm"] = sorted(size[t["what"]])[len(size[t["what"]]) // 2]
+    for i in ids:                                   # (named twice in one shot, it is in the person's hand once)
+        for n, ts in out[i].items():
+            out[i][n] = list({(t["what"], t["on"]): t for t in ts}.values())
+    names_now = list(dict.fromkeys(known + [t["what"] for t in rows]))
+    if names_now != known:
+        cache.mkdir(parents=True, exist_ok=True)
+        kp.write_text(json.dumps(names_now, indent=1))
     # a held thing is asked about on its own: a part of something fixed is not a prop (the prompt rules it out and
     # a lever's handle was listed all the same, and made as a bell, 11-18); and how the thing looks alone, from the
     # story (a look that named what the thing lay on was modelled with the block under it)
