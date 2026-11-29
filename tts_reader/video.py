@@ -1407,6 +1407,9 @@ def ensure_wardrobe(plan: dict, text: str, llm_url: str, model: str, log=print, 
     if new is None:
         log("  wardrobe: the language model gave no usable answer; the old outfits stay")
         return False
+    kept = same_outfits(plan.get("wardrobe") or {}, new)
+    if kept:
+        log(f"  wardrobe: {kept} outfit(s) planned again under a new name keep the name they had")
     for n, rows in new.items():
         for r in rows:
             r["dress"] = worn_only(old.get((n, r["id"].lower()), r["dress"])) or r["dress"]
@@ -1431,6 +1434,29 @@ def ensure_wardrobe(plan: dict, text: str, llm_url: str, model: str, log=print, 
     if not plan["wardrobe"]:
         log("  wardrobe: nobody changes")
     return True
+
+
+def same_outfits(was: dict, new: dict) -> int:
+    """A wardrobe planned again names the same change anew ("travelling cloak", then "cloak pulled tight"), and
+    everything made for an outfit goes by its name: its sheet, its likeness pictures, its figure. A new row that
+    starts at the same paragraph as one the person already had, under a name they did not have, IS that outfit: it
+    takes the old name (and so its old words, as any row of a known name does). -> how many were renamed back.
+    (11-29: a look put back word for word planned the wardrobe again; three people's cloak got a new name, and an
+    hour went on new sheets, likeness models and figures of the cloak they already had.)"""
+    n_kept = 0
+    for n, rows in new.items():
+        before = was.get(n) or []
+        had = {r["id"].lower() for r in before}
+        now = {r["id"].lower() for r in rows}
+        for r in rows:
+            if r["id"].lower() in had:
+                continue
+            same = [b for b in before if b.get("from") == r.get("from") and b["id"].lower() not in now]
+            if len(same) == 1:
+                r["id"] = same[0]["id"]
+                now.add(r["id"].lower())
+                n_kept += 1
+    return n_kept
 
 
 def scene_dress(plan: dict, p: dict) -> dict:
