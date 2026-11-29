@@ -72,6 +72,50 @@ MATERIALS = {
 }
 
 
+# a material in plain words with its colour, for the words a picture of the place is drawn from (surfaces_words)
+MATERIAL_WORDS = {
+    "planks": "bare wooden planks, warm mid-brown", "timber": "dark brown timber",
+    "painted_timber": "timber painted a dull dark red", "tarred_timber": "tarred timber, nearly black",
+    "stone": "grey stone", "plaster": "pale cream plaster", "brick": "red-brown brick", "slate": "dark grey slate",
+    "tile": "red-brown clay tile", "thatch": "straw-coloured thatch", "canvas": "pale cream canvas",
+    "earth": "bare brown earth", "sand": "pale sand", "snow": "white snow", "grass": "green grass",
+}
+SURFACES_MOST = 8                # how many built things the words name, the largest first
+SURFACES_NEAR_M = 3.0            # how far off the stage a built thing may stand and still be named
+_SIDE = r"(_(north|south|east|west|[a-z]|\d+))+$"
+
+
+def surfaces_words(structure: list, stage_m, changed=()) -> str:
+    """One sentence for a picture's prompt: what the built things on and round the stage are made of and their
+    colour, as the engine's frame has them (the largest first; a material the plan gave its own colour is named
+    without one). "" when nothing built stands there. A solid world's place had the period's room walls in its
+    words, papered above a panelled dado, and every key drew them on a ship's deckhouse in another colour (11-29)."""
+    import re
+    hx, hy = float(stage_m[0]) / 2 + SURFACES_NEAR_M, float(stage_m[1]) / 2 + SURFACES_NEAR_M
+    seen = {}
+    for e in structure:
+        m, b, s = str(e.get("material") or ""), e.get("base"), e.get("size_m")
+        if e.get("kind") != "box" or m not in MATERIAL_WORDS or not b or not s:
+            continue
+        if abs(b[0]) - s[0] / 2 > hx or abs(b[1]) - s[1] / 2 > hy:        # (wholly off the stage and its edge)
+            continue
+        name = re.sub(_SIDE, "", str(e.get("name") or "")).replace("_", " ").strip()
+        if not name:
+            continue
+        w = m.replace("_", " ") if m in changed else MATERIAL_WORDS[m]
+        k = (name, w)
+        seen[k] = max(seen.get(k, 0.0), float(s[0]) * float(s[1]) * max(float(s[2]), 0.05))
+    top = sorted(seen, key=lambda k: -seen[k])[:SURFACES_MOST]
+    by = {}
+    for name, w in top:
+        by.setdefault(w, []).append(name)
+    if not by:
+        return ""
+    said = "; ".join("the " + (", the ".join(ns[:-1]) + " and the " + ns[-1] if len(ns) > 1 else ns[0]) + (" is" if len(ns) == 1 else " are") + f" of {w}" for w, ns in by.items())
+    return (f"What is built here keeps one material and one colour in every picture, as the engine frame has it: "
+            f"{said}.")
+
+
 def _rot(x, y, yaw):
     c, s = math.cos(math.radians(yaw)), math.sin(math.radians(yaw))
     return x * c - y * s, x * s + y * c

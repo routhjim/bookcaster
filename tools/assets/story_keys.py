@@ -1049,9 +1049,11 @@ class Story:
         # a place of the story's solid world (<book>/world.json) takes nothing from a picture: none is read for it
         # (four minutes of reading and measuring a picture the build then set aside, 11-28)
         wf = self.book / "world.json"
-        if wf.exists() and place in (json.loads(wf.read_text()).get("places") or {}):
-            return True
         hero = self.video / "heroes" / f"{slug_of(place)}.png"
+        if wf.exists() and place in (json.loads(wf.read_text()).get("places") or {}):
+            if hero.exists():                 # (kept beside the place: the keys' reference for its finish, run_of)
+                shutil.copy2(hero, d / "concept.png")
+            return True
         if not hero.exists():
             log(f"{place}: no concept picture ({hero.name}); built from the spec alone")
             return True
@@ -1776,6 +1778,14 @@ class Story:
         # hearth and door and hung lanterns the set does not have (11-18, seven shots at three strengths)
         if not ss.get("world"):
             run.update(strength_bg=ROOM_BG, mask_people="heads")   # (redraw/guides.py HEADS_*: these two strengths)
+        elif (ss.get("world") or {}).get("solid"):
+            # a solid world's stage is built too (its deck, walls and rails are the engine's own): its background is
+            # held as near the engine's frame as a room's, and the place's own picture is a reference for its finish.
+            # At the open's share a deckhouse wall changed colour and finish from shot to shot (11-29)
+            run["strength_bg"] = ROOM_BG
+            hero = self.d(place) / "concept.png"
+            if hero.exists() and not run["extra_refs"]:
+                run["extra_refs"] = [str(hero)]
         return run
 
     def draw_phase(self, want: dict) -> dict:
