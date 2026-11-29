@@ -2472,6 +2472,10 @@ def main():
         named = [w for w in why if "(named for the shot)" in w or w.startswith("PARTIAL FACE")]
         return (len(face), len(named), len(why))
 
+    def restaged(c):
+        """Is this one of the shots a restage is for (SPEAKERS_FALLBACK_ALL: their plan ids)?"""
+        return bool(c.get("plan_id")) and c["plan_id"] in (os.environ.get("SPEAKERS_FALLBACK_ALL") or "").split(",")
+
     def give_up(c):
         """A shot whose tries ran out: every shot ends with a key (a dropped shot leaves a hole in the video), so
         the least-bad rendered try becomes it, labelled with its misses and counted as not shippable."""
@@ -2720,7 +2724,10 @@ def main():
             spk = c.get("speaker") or (c.get("line_subject") if c.get("line_subject") in subjects
                                        and face_rule_applies(c, spec) else None)
             lis = listener_of(c, keys, spk)
-            if t["n"] >= MAX_TRIES:
+            if t["n"] >= MAX_TRIES or restaged(c):
+                # (a shot the place's keys step sent back to be staged again takes its clear wide at once: staged
+                # the same way it climbs the same ladder to the same misses first - 13 shots, 12 minutes, the
+                # same 13 without a readable key after, 11-28)
                 give_up(c)
                 continue
             shade = [w for w in chk["why"] if " face is in shadow " in w]

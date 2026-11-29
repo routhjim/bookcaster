@@ -50,3 +50,9 @@ def test_letting_a_scene_go_writes_its_own_file():
     assert ns["result_name"]() == "result.json"
     assert ns["result_name"](True) == "release.json"
     assert 'odir / result_name(a.release)' in src
+
+
+def test_a_restaged_shot_takes_its_wide_at_once_and_a_songs_answers_are_keyed_on_how_they_are_asked():
+    src = (Path(__file__).resolve().parents[1] / "assets" / "scenes" / "speakers.py").read_text()
+    assert 'if t["n"] >= MAX_TRIES or restaged(c):' in src
+    assert SF.SONG_ASK_REV and '(SONG_ASK_REV if song else "")' in Path(SF.__file__).read_text()

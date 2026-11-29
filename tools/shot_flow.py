@@ -2226,6 +2226,7 @@ def _song_faults(shots: list, sec: float) -> list:
     return out
 
 
+SONG_ASK_REV = "2"           # 2 (11-28): history of kept answers only, the server keeps it, no try that mends nothing
 SHOWN_MOST = 80              # the list of a song's shots so far the director reads: its last so many
 SONG_SAME = 0.82             # two action lines this alike (difflib) are the same shot again
 
@@ -2621,7 +2622,9 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                                places="; ".join([home] + others) if home else "; ".join(others) or "(as the narration says)",
                                names=", ".join(cast) or "(nobody: the place alone)", fix="{fix}")
         cp = sd / "passages" / f"p{mid_t:06d}.json"
-        k = MF._h(system + q0 + DIRECT_EFFORT + str(BC.LLM_MODEL))
+        # (a song's answers also hang on how its passages are asked: what the conversation holds and when a try
+        # is the last. SONG_ASK_REV says which way; a book's passages are keyed as they were)
+        k = MF._h(system + q0 + DIRECT_EFFORT + str(BC.LLM_MODEL) + (SONG_ASK_REV if song else ""))
 
         def process(reply):
             """The director's words -> (answer, faults, its screen sides). Runs on every use, a cached answer too: the
