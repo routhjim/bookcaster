@@ -107,6 +107,10 @@ DRAW_CARDS = [c for c in os.environ.get("STORY_DRAW_CARDS", "05,65").split(",") 
 CARD_LINE = {os.environ.get("ASSETS_BLENDER_CARD", "05"): ("image", "refs"),
              os.environ.get("ASSETS_UE_CARD", "65"): ("engine", "refs")}
 GUIDES_PY = Path(os.environ.get("STORY_GUIDES_PY", Path.home() / "tts-ab" / ".venv-hyworld" / "bin" / "python"))
+# the drawing card the engine does not hold: a place's keys are drawn on it while the place is still being staged
+# (class Early; "" or STORY_EARLY=0: every key waits for the drawing phase)
+EARLY_CARD = next((c for c in DRAW_CARDS if c != os.environ.get("ASSETS_UE_CARD", "65")), "") \
+    if os.environ.get("STORY_EARLY", "1") != "0" else ""
 
 
 def _venv_py() -> Path:
@@ -467,6 +471,71 @@ def settle(fed: dict, logs: dict, again: set) -> tuple:
             elif len(errs[i]) < 2:
                 left += 1
     return move, left
+
+
+def early_kept(rows: list, early: Path) -> list:
+    """The drawing jobs still to draw, of rows: a job whose picture was drawn while the place was staged (the same
+    job in every word but where its picture goes, and reported drawn in that drawer's log) has that picture copied
+    to its place and is left out."""
+    theirs = rows_of(sorted(early.glob("*/image_jobs.jsonl")))
+    missed = {json.loads(r).get("id") for r in undrawn(theirs, early / "early.log")}
+    have = {}
+    for r in theirs:
+        j = json.loads(r)
+        src = Path(j.pop("path"))
+        if j.get("id") not in missed and src.exists() and src.stat().st_size:
+            have[json.dumps(j, sort_keys=True)] = src
+    left = []
+    for r in rows:
+        j = json.loads(r)
+        dst = Path(j.pop("path"))
+        src = have.get(json.dumps(j, sort_keys=True))
+        if src:
+            shutil.copy2(src, dst)
+        else:
+            left.append(r)
+    return left
+
+
+class Early:
+    """A place's keys drawn on the free drawing card while the engine stages the place (redraw/early.py, one line
+    job): give() hands it each scene group when its staging is final, close() ends it after the group it is at.
+    What it drew is found again by the drawing phase (early_kept), which draws the rest on every card. (Staging a
+    song's place took 16 to 20 minutes with one card idle, then its first drawings 6 to 8 on both, 11-29)"""
+
+    def __init__(self, story, place):
+        import threading
+        self.story, self.place = story, place
+        self.dir = story.d(place) / "early"
+        shutil.rmtree(self.dir, ignore_errors=True)
+        self.dir.mkdir()
+        self.inbox = self.dir / "inbox.jsonl"
+        self.inbox.write_text("")
+        root = HERE.parents[1]
+        station, kind = CARD_LINE.get(EARLY_CARD, ("image", "refs"))
+        cmd = (f"cd {root} && bash {CARD_SH} {EARLY_CARD} {GUIDES_PY} -I tools/assets/redraw/early.py {self.inbox} "
+               f"--set {story.set_dir(place)} --guides-py {GUIDES_PY} --image-py {IMAGE_PY} --py {PY}")
+        self.th = threading.Thread(target=lambda: line(station, kind, f"early_{story.places[place]['slug']}",
+                                                       self.dir / "early.log", ["bash", "-c", cmd]))
+        self.th.start()
+
+    def _say(self, m: dict) -> None:
+        with self.inbox.open("a") as f:
+            f.write(json.dumps(m) + "\n")
+
+    def give(self, stem: str) -> None:
+        seq = self.story.d(self.place) / "seq"
+        scenes = [str(q) for q in self.story.group_dirs(seq, stem) if (q / "result.json").exists()]
+        if not scenes:
+            return
+        out = self.dir / stem
+        out.mkdir(exist_ok=True)
+        (out / "run.json").write_text(json.dumps(self.story.run_of(self.place, scenes, out), indent=1))
+        self._say({"scenes": scenes, "run": str(out / "run.json"), "out": str(out)})
+
+    def close(self) -> None:
+        self._say({"end": True})
+        self.th.join()
 
 
 def current_keys(rows: list, keys_done: bool, shots: list) -> list:
@@ -1544,6 +1613,15 @@ class Story:
         if only is None:
             shutil.rmtree(d / "seq", ignore_errors=True)
         (d / "seq").mkdir(exist_ok=True)      # (a stopped run's last scene may still be writing into it)
+        early = Early(self, place) if only is None and EARLY_CARD else None
+        try:
+            return self._stage(place, only, fallback, early)
+        finally:
+            if early:
+                early.close()
+
+    def _stage(self, place, only, fallback, early):
+        d = self.d(place)
         env = {"SCENES_OUT": str(d / "seq"), "SCENES_CHAR_TOOLS": str(HERE / "characters")}
         if fallback:
             env["SPEAKERS_FALLBACK_ALL"] = ",".join(fallback)
@@ -1558,6 +1636,8 @@ class Story:
                     shutil.rmtree(q, ignore_errors=True)
                 for q in (d / "seq").glob(f"{f.stem}*.json"):
                     q.unlink()
+                # (staged again, its early drawings are of another staging)
+                shutil.rmtree(d / "early" / f.stem, ignore_errors=True)
             if not json.loads(f.read_text()).get("characters"):
                 # an insert (nobody of the cast in it: the place or a thing seen alone): the set photographed from
                 # its placed camera, no people's checks to make (from_plan.insert_camera)
@@ -1565,6 +1645,8 @@ class Story:
                 shutil.copy2(f, d / "seq" / f.stem / "spec_round0.json")
                 if sh([PY, HERE / "scenes" / "scene.py", f], d / "seq" / f"{f.stem}.scene.log", env, limit_s=GROUP_MAX_S):
                     log(f"{place}: insert {f.stem} failed its staging")
+                elif early:
+                    early.give(f.stem)
                 continue
             rc = sh([PY, HERE / "scenes" / "speakers.py", f] + (["--prev", prev] if prev else []),
                     d / "seq" / f"{f.stem}.speakers.log", env, limit_s=GROUP_MAX_S)
@@ -1574,6 +1656,8 @@ class Story:
                 log(f"{place}: scene {f.stem} failed its staging")
             if (d / "seq" / f.stem / "staged.json").exists():
                 prev = d / "seq" / f.stem / "staged.json"
+            if early:
+                early.give(f.stem)
         return bool(list((d / "seq").glob("*/result.json")))
 
     def step_redraw(self, place, only=None):
@@ -1588,24 +1672,9 @@ class Story:
         out = d / "run" if only is None else d / "run_again"
         shutil.rmtree(out, ignore_errors=True)
         out.mkdir()
-        cast = json.loads((d / "cast.json").read_text())
-        ss = json.loads((self.set_dir(place) / "spec.json").read_text())
-        style = (self.book / "art_style.txt")
-        run = dict(REDRAW, cast={v["key"]: dict(self.person(n)["words"], **({"stand_in": True} if v.get("stand_in") else {}))
-                                 for n, v in cast.items()},
-                   scenes=sorted(os.path.dirname(p) for p in glob.glob(str(d / "seq" / "*" / "result.json"))
-                                 if only is None or any(Path(p).parent in self.group_dirs(d / "seq", g) for g in only)),
-                   set=str(self.set_dir(place)), out=str(out),
-                   # (a cabin with views outside: its concept picture shows one view of its own, which the redraw
-                   # then painted in every window; the cabin's look reaches the redraw through its pieces)
-                   extra_refs=[ss["concept"]] if ss.get("concept") and not (ss.get("views") or {}).get("words") else [],
-                   look=key_style(style.read_text(), open_air=bool(ss.get("world")))
-                   if style.exists() else "")
-        # a room's own walls and pieces are drawn ones: its background is held nearer the engine's frame than a
-        # place in the open, whose ground and far land are rough. At the open's share a forge's keys moved its
-        # hearth and door and hung lanterns the set does not have (11-18, seven shots at three strengths)
-        if not ss.get("world"):
-            run.update(strength_bg=ROOM_BG, mask_people="heads")   # (redraw/guides.py HEADS_*: these two strengths)
+        run = self.run_of(place, sorted(os.path.dirname(p) for p in glob.glob(str(d / "seq" / "*" / "result.json"))
+                                        if only is None or any(Path(p).parent in self.group_dirs(d / "seq", g)
+                                                               for g in only)), out)
         if not run["scenes"]:
             return None
         rp = d / ("run.json" if only is None else "run_again.json")
@@ -1619,6 +1688,27 @@ class Story:
         if sh([PY, HERE / "redraw" / "redraw.py", rp], out / "redraw.log", cwd=root):
             return False
         return {"out": out, "rp": rp, "only": only}
+
+    def run_of(self, place, scenes: list, out: Path) -> dict:
+        """What redraw.py is told to draw these staged scenes of a place into out."""
+        d = self.d(place)
+        cast = json.loads((d / "cast.json").read_text())
+        ss = json.loads((self.set_dir(place) / "spec.json").read_text())
+        style = (self.book / "art_style.txt")
+        run = dict(REDRAW, cast={v["key"]: dict(self.person(n)["words"], **({"stand_in": True} if v.get("stand_in") else {}))
+                                 for n, v in cast.items()},
+                   scenes=list(scenes), set=str(self.set_dir(place)), out=str(out),
+                   # (a cabin with views outside: its concept picture shows one view of its own, which the redraw
+                   # then painted in every window; the cabin's look reaches the redraw through its pieces)
+                   extra_refs=[ss["concept"]] if ss.get("concept") and not (ss.get("views") or {}).get("words") else [],
+                   look=key_style(style.read_text(), open_air=bool(ss.get("world")))
+                   if style.exists() else "")
+        # a room's own walls and pieces are drawn ones: its background is held nearer the engine's frame than a
+        # place in the open, whose ground and far land are rough. At the open's share a forge's keys moved its
+        # hearth and door and hung lanterns the set does not have (11-18, seven shots at three strengths)
+        if not ss.get("world"):
+            run.update(strength_bg=ROOM_BG, mask_people="heads")   # (redraw/guides.py HEADS_*: these two strengths)
+        return run
 
     def draw_phase(self, want: dict) -> dict:
         """The keys of several places drawn together, after their staging: want = {place: None (every shot) or the
@@ -1654,7 +1744,13 @@ class Story:
             return again
         for c in cs:                         # (what each picture is checked for is known before it is drawn)
             checks(c, "check.json")
-        first = rows_of([c["out"] / "image_jobs.jsonl" for c in cs])
+        first, was = [], 0
+        for c in cs:
+            rows = rows_of([c["out"] / "image_jobs.jsonl"])
+            was += len(rows)
+            first += early_kept(rows, c["out"].parent / "early") if c["only"] is None else rows
+        if was > len(first):
+            log(f"drawing: {was - len(first)} of {was} picture(s) were drawn while their place was staged")
         log(f"drawing: {len(first)} picture(s) of {len(cs)} place(s) on {len(DRAW_CARDS)} card(s), checked on "
             f"{'the iGPU as they land' if CHECK_ON == 'igpu' else 'the cards after'}")
         beside = CHECK_ON == "igpu"
