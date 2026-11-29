@@ -173,8 +173,9 @@ class Char:
         ix = self.vdir / "stage" / "characters" / "index.json"
         ixc = json.loads(ix.read_text()).get("characters", {}) if ix.exists() else {}
         ent = ixc.get(R.key_in(self.name, list(ixc)) or self.name, {})
-        self.kind = ent.get("kind") or ("human" if self.age is not None or re.search(
-            r"\b(man|woman|boy|girl|youth|child|person|lady|king|queen)\b", d) else "creature")
+        # (a look's opening words say whether it is a person's; an age does not: an animal's look gives one too,
+        # and an animal built as a person had its every picture checked as a person and none kept)
+        self.kind = ent.get("kind") or ("human" if V.is_person(d) else "creature")
         self.assets = {(k or None): v for k, v in (ent.get("outfits") or {}).items()}
         for oid in list(self.assets):
             if oid not in self.outfits and oid is not None:

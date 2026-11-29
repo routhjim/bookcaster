@@ -1146,6 +1146,29 @@ def head_crop(im, answer: str, margin: float = 0.06):
                     int(min(1, b[2] + margin) * w), int(b[3] * h)))
 
 
+PERSON_WORDS = r"\b(man|men|woman|women|boys?|girls?|youths?|child|children|baby|infant|person|people|lady|lord|king|queen|prince|princess|knight)\b"
+
+
+def look_head(desc: str) -> str:
+    """The words a look opens with, before its first comma or what is worn ("a man of about 35")."""
+    return re.split(r",|\s+wearing\b", (desc or "").strip(), maxsplit=1)[0].strip().lower()
+
+
+def is_person(desc: str) -> bool:
+    """Whether a look describes a person: its opening words name one (every person's look opens "a man of about
+    N", "a woman ...", "a boy ...", "a girl ...": check_looks). Any other look is an animal or a creature."""
+    # (all the words before what is worn or held: "a tall, slim young man, wearing ..." names him after a comma)
+    head = re.split(r",?\s+(?:wearing|dressed in|holding|carrying)\b", (desc or "").strip().lower(), maxsplit=1)[0]
+    return bool(re.search(PERSON_WORDS, head))
+
+
+def look_noun(desc: str) -> str:
+    """What a look that is no person's calls its subject: the last word of its opening words before "of", "with",
+    "that" or "who"."""
+    head = re.split(r"\s+(?:with|of|that|who)\s+", re.sub(r"^an?\s+", "", look_head(desc)))[0].split()
+    return head[-1] if head else "creature"
+
+
 def sheet_prompt(desc: str, style: str, photos: bool = False) -> str:
     """A person's reference sheet words (its file is named by their hash: ref_path). photos: the sheet is drawn
     from photographs of them (the drawing job carries the pictures as its refs)."""
@@ -1154,6 +1177,15 @@ def sheet_prompt(desc: str, style: str, photos: bool = False) -> str:
         if _rg().is_photo(style):       # a photographic book: no word that asks for a drawing (other styles keep
             pr = pr.replace("they are drawn at", "they are shown at").replace("Drawn as:", "Shown as:")  # their words)
         return pr
+    if (desc or "").strip() and not is_person(desc):
+        # an animal or a creature: the sheet of "one person" drew a person beside it, and no picture of it alone
+        # could be made from that sheet
+        n = look_noun(desc)
+        return (f"Reference sheet of one {n}, an animal and not a person, two views side by side on a plain light "
+                f"background: on the left a large view of its head facing the viewer, the head filling the frame; on "
+                f"the right the same {n} whole from head to tail, standing, seen from the side. "
+                f"{str(desc).rstrip('.')}. The {n} alone: no person and no other animal in the picture. Even light. "
+                f"{style}. No text, no lettering, no signature.")
     # A full-length figure alone left the face ~20 px tall once shrunk
     # to a reference, so every close-up invented a new face.
     return (f"Character sheet of one person, two views side by side on a plain "

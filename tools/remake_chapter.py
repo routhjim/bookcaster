@@ -129,7 +129,10 @@ def frames_for(dur: float, tail: float = 0.0) -> int:
 
 def is_creature(desc: str) -> bool:
     d = (desc or "").lower()
-    return any(w in d for w in CREATURE_WORDS)
+    if any(w in d for w in CREATURE_WORDS):
+        return True
+    from tts_reader import video
+    return bool(d.strip()) and not video.is_person(d)      # (an animal: any look that does not open as a person's)
 
 
 def age_of(desc: str) -> float | None:
