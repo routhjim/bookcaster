@@ -59,6 +59,57 @@ HOME = Path(os.environ.get("BOOKCASTER_HOME", Path.home() / "audiobooks")).expan
 ARCHIVE = Path(os.environ.get("BOOKCASTER_ARCHIVE", Path.home() / "dev-nvme" / "bookcaster-archive")).expanduser()
 LLM_URL = os.environ.get("BOOKCASTER_LLM_URL", "http://127.0.0.1:18100/v1/chat/completions")
 LLM_MODEL = os.environ.get("BOOKCASTER_LLM_MODEL", "flashnext-c2t8")
+# The director's own chat model (text only: the passes that write the shots and their direction). Unset: the model
+# above. Everything that sends pictures stays on LLM_URL.
+DIRECTOR_URL = os.environ.get("BOOKCASTER_DIRECTOR_URL", "").strip()
+DIRECTOR_MODEL = os.environ.get("BOOKCASTER_DIRECTOR_MODEL", "").strip()
+JOB_ENV = ("BOOKCASTER_LLM_URL", "BOOKCASTER_LLM_MODEL", "BOOKCASTER_DIRECTOR_URL", "BOOKCASTER_DIRECTOR_MODEL")
+DIRECTOR_CONTEXT = 64000         # tokens the director's server holds, the answer's included
+DIRECTOR_CHARS_PER_TOKEN = 3.0   # a prompt's size in tokens, taken on the safe side
+DIRECTOR_ANSWER_S = 5.0          # how long the server may take to answer /v1/models
+DIRECTOR_LOCK = threading.Lock()         # it serves one request at a time: the director's calls go one by one
+_DIRECTOR: dict = {}             # this process's choice, made once: {"llm": (url, model)}
+
+
+def director_llm(log=print) -> tuple:
+    """(url, model) for the director's requests: BOOKCASTER_DIRECTOR_URL / _MODEL when set and the server answers
+    /v1/models within DIRECTOR_ANSWER_S, else the usual model (said once, when a set server does not answer)."""
+    if "llm" not in _DIRECTOR:
+        use = (LLM_URL, LLM_MODEL)
+        if DIRECTOR_URL and DIRECTOR_URL != LLM_URL:
+            try:
+                with urlopen(DIRECTOR_URL.rsplit("/chat/", 1)[0] + "/models", timeout=DIRECTOR_ANSWER_S) as r:
+                    r.read(1)
+                use = (DIRECTOR_URL, DIRECTOR_MODEL or LLM_MODEL)
+                log(f"director: its own model at {DIRECTOR_URL}")
+            except Exception as e:                # noqa: BLE001  (any failure to answer: the usual model)
+                log(f"!!! director: {DIRECTOR_URL} did not answer in {DIRECTOR_ANSWER_S:g} s ({e.__class__.__name__}): "
+                    f"the usual model at {LLM_URL} directs")
+        _DIRECTOR["llm"] = use
+    return _DIRECTOR["llm"]
+
+
+def director_call(fn, chars: int, max_tokens: int, log=print):
+    """One request of the director: fn(url, model) -> its result, on the director's own model when there is one,
+    one request at a time. A prompt too long for that server (DIRECTOR_CONTEXT, with the answer) and a request the
+    server fails go to the usual model, and after a failure so does the rest of the run."""
+    url, model = director_llm(log)
+    if (url, model) == (LLM_URL, LLM_MODEL):
+        return fn(LLM_URL, LLM_MODEL)
+    need = int(chars / DIRECTOR_CHARS_PER_TOKEN) + int(max_tokens)
+    if need > DIRECTOR_CONTEXT:
+        log(f"director: a request of about {need} tokens with its answer is over the {DIRECTOR_CONTEXT} of {url}: "
+            f"asked of the usual model")
+        return fn(LLM_URL, LLM_MODEL)
+    try:
+        with DIRECTOR_LOCK:
+            return fn(url, model)
+    except OSError as e:                          # (refused, unreachable, timed out, an HTTP error)
+        log(f"!!! director: {url} failed ({e.__class__.__name__}: {e}): the usual model at {LLM_URL} directs from here on")
+        _DIRECTOR["llm"] = (LLM_URL, LLM_MODEL)
+        return fn(LLM_URL, LLM_MODEL)
+
+
 FISH_URL = os.environ.get("BOOKCASTER_FISH_URL", "http://127.0.0.1:5014/v1/audio/speech")
 ACE_URL = os.environ.get("BOOKCASTER_ACE_URL", "http://127.0.0.1:8001")
 STACK = Path(__file__).resolve().parents[1] / "tools" / "fish_stack.sh"
@@ -2461,6 +2512,8 @@ def start_job(book: Path, level: str = "music", music_only: bool = False,
            "-p", "MemorySwapMax=0", f"--working-directory={book}", f"--setenv=BOOKCASTER_JOB={unit}",
            # the job runs the code it was started from (11-08: a branch's CLI started main's installed package)
            f"--setenv=PYTHONPATH={Path(__file__).resolve().parents[1]}",
+           # the job directs with the model its caller named (a unit takes nothing from the caller's shell)
+           *[f"--setenv={k}={os.environ[k]}" for k in JOB_ENV if os.environ.get(k)],
            sys.executable, "-m", "tts_reader.bookcaster", "_job", str(book)]
     cmd += ["--level", level]
     if storyboard:

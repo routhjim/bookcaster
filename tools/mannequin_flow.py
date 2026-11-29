@@ -486,7 +486,8 @@ def fight_direct(book: Path, stem: str, es: list, log=print) -> dict:
         a, faults = {}, []
         for n in range(3):
             fix = ("Your last answer broke the rules: " + "; ".join(faults) + ". Write it again.\n") if faults else ""
-            reply = _chat(BC.LLM_URL, BC.LLM_MODEL, q0.replace("{fix}", fix), max_tokens=1200)
+            q1 = q0.replace("{fix}", fix)
+            reply = BC.director_call(lambda u, m_, q1=q1: _chat(u, m_, q1, max_tokens=1200), len(q1), 1200, log)
             m = re.search(r"\{.*\}", reply or "", re.S)
             try:
                 a = json.loads(m.group(0)) if m else {}
@@ -1384,8 +1385,8 @@ def motion_prompts(book: Path, stem: str, es: list, log=print) -> dict:
                             " ".join([f.get("motion", ""), f.get("prompt", "")] + list(f.get("beats") or [])), re.I)
         conf = []
         for n in range(3):
-            reply = _chat(BC.LLM_URL, BC.LLM_MODEL, q + ("\nYour last prompt bent the knees or sat the person down: "
-                          "they stay standing." if n else ""), max_tokens=1500)
+            q1 = q + ("\nYour last prompt bent the knees or sat the person down: they stay standing." if n else "")
+            reply = BC.director_call(lambda u, m_, q1=q1: _chat(u, m_, q1, max_tokens=1500), len(q1), 1500, log)
             m = re.search(r"\{.*\}", reply or "", re.S)
             try:
                 js = json.loads(m.group(0)) if m else {}

@@ -268,6 +268,7 @@ language:
 |----------|---------|---------|
 | `BOOKCASTER_HOME` | `~/audiobooks` | The library folder. |
 | `BOOKCASTER_LLM_URL`, `BOOKCASTER_LLM_MODEL` | `http://127.0.0.1:18100/v1/chat/completions`, `flashnext-c2t8` | The chat model for planning, casting and directing. |
+| `BOOKCASTER_DIRECTOR_URL`, `BOOKCASTER_DIRECTOR_MODEL` | unset (the two above) | A chat model for the director's passes only (the shots and their direction: text, no pictures), e.g. a faster server on another machine. Its requests go one at a time and stay under 64K tokens with the answer. If it does not answer `/v1/models` within 5 s, or fails during a run, the usual model directs and the log says so. Everything that looks at pictures stays on `BOOKCASTER_LLM_URL`. |
 | `BOOKCASTER_FISH_URL` | `http://127.0.0.1:5014/v1/audio/speech` | The voice adapter. |
 | `BOOKCASTER_ACE_URL` | `http://127.0.0.1:8001` | The music server. |
 | `BOOKCASTER_PACE` | `1.25` | Default listening speed. |
