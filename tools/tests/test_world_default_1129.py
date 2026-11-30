@@ -266,3 +266,25 @@ def test_an_unknown_surface_or_one_wrong_part_does_not_lose_the_world(monkeypatc
     plan, left, n = WQ.write(SPEC, None, "", "", None, ask_=lambda *a: json.dumps(bad))
     assert "stool" not in [p["name"] for p in plan["parts"]]      # (in the people's middle: seen once the stub is gone)
     assert left == [] and n == WQ.MAX_ASKS and "stub" not in [p["name"] for p in plan["parts"]]
+
+
+def test_a_place_whose_land_is_drawn_is_not_filled_and_writes_no_hills():
+    import world_plan as WQ
+    land = [{"row": r, "col": c, "cover": "short grass", "thick": "thin", "lies": "level"}
+            for r in ("near", "middle", "far") for c in ("left", "centre", "right")]
+    spec = {"place": "Meadow (outside)", "pieces": []}
+    drawn = {"shows": ["a pump; 1; left; 1.2; iron"], "land": land}
+    assert "FILL THE WORLD" in WQ.prompt(spec, {"shows": drawn["shows"]}, "day")
+    p = WQ.prompt(spec, drawn, "day")
+    assert "FILL THE WORLD" not in p and "Add no sort of thing it does not show" in p and 'write no "hill"' in p
+    answer = {"schema": "world/1", "stage_m": [10, 8, 5], "ground": [{"name": "meadow", "material": "grass", "z_m": 0}],
+              "parts": [{"kind": "block", "name": "pump", "at": [-3, 2, 0], "size_m": [0.5, 0.5, 1.2], "material": "iron"},
+                        {"kind": "hill", "name": "near hill", "at": [0, 30, 0], "size_m": [40, 30, 10]}], "spots": {}}
+    asked = []
+
+    def ask(url, text, cache):
+        asked.append(text)
+        return json.dumps(answer)
+    plan, fl, n = WQ.write(spec, drawn, "day", "", None, log=lambda m: None, ask_=ask)
+    # one ask: the hill too near is no fault (the land's rises stand for it), and a bare side is not asked about
+    assert n == 1 and fl == [] and [q["kind"] for q in plan["parts"]] == ["block"]
