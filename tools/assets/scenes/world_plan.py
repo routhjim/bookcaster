@@ -470,12 +470,40 @@ def without_faulty(plan, fl, spec):
     """The plan without the parts its faults name, when that leaves one that can be built; else None."""
     parts = [p for p in plan.get("parts") or [] if isinstance(p, dict)]
 
+    # a spot the plan put inside a solid is moved to where the fault says it stands free (the plan's solids are
+    # right; one point is not a reason to lose the world), a few times: moved, it may stand in the next solid
+    for _ in range(4):
+        moved = False
+        for x in fl:
+            m = re.match(r'spot "([^"]+)" at .* Put it at about \[(-?[\d.]+), (-?[\d.]+)\]', x)
+            sp = (plan.get("spots") or {}).get(m.group(1)) if m else None
+            if isinstance(sp, dict):
+                plan = dict(plan, spots=dict(plan["spots"], **{m.group(1): dict(sp, at=[float(m.group(2)), float(m.group(3))])}))
+                moved = True
+        if not moved:
+            break
+        fl = faults(plan, spec)
+    if not fl:
+        return plan
+    where = {}                                   # each part's own solids' middles (a cart's is not its "at")
+
+    def solids_of(p):
+        k = str(p.get("name"))
+        if k not in where:
+            try:
+                where[k] = [q[:2] for q in WP.build({"schema": WP.SCHEMA, "parts": [p], "spots": plan.get("spots")})["solids"]]
+            except Exception:                    # noqa: BLE001  (a part that cannot be built alone: by its "at")
+                where[k] = []
+            if isinstance(p.get("at"), list) and len(p["at"]) >= 2 and _num(p["at"][0]) and _num(p["at"][1]):
+                where[k].append(p["at"][:2])
+        return where[k]
+
     def of(x):                                  # the parts a fault is about: by its name, or by where its solid stands
-        m = re.match(r"a solid at \[(-?[\d.]+), (-?[\d.]+)\]", x)
+        m = re.search(r"(?:^a solid at|the solid whose middle is at) \[(-?[\d.]+), (-?[\d.]+)\]", x)
         return [str(p.get("name")) for p in parts
                 if x.startswith(str(p.get("name")) + ": ")
-                or (m and isinstance(p.get("at"), list) and len(p["at"]) >= 2 and _num(p["at"][0]) and _num(p["at"][1])
-                    and abs(p["at"][0] - float(m.group(1))) < 1e-3 and abs(p["at"][1] - float(m.group(2))) < 1e-3)]
+                or (m and any(abs(q[0] - float(m.group(1))) < 0.01 and abs(q[1] - float(m.group(2))) < 0.01
+                              for q in solids_of(p)))]
     bad = set()
     for _ in range(3):                          # (a fault of the solids shows only once the parts' own are gone)
         if not fl:
