@@ -824,11 +824,13 @@ def sheaf(o, p):
     o.cone(p["name"], c, d, h * 0.95, m)                                               # the foot, narrowing upward
     o.cone(p["name"], [c[0], c[1], c[2] + h], d, h * 0.7, m, up=[0, 0, -1])      # the head, widening upward
     o.pole(f"{p['name']}_band", [c[0], c[1], c[2] + tie - 0.05], [c[0], c[1], c[2] + tie + 0.05], d * 0.42, "rope")
+    # (its head is rounded over, the ears standing out of it: cut flat it stood as a cup)
+    o.ball(p["name"], [c[0], c[1], c[2] + h], round(d, 3), m, size=[d * 0.98, d * 0.98, h * 0.3])
     for i in range(SHEAF_STRAYS):
         a = 2 * math.pi * (i + r()) / SHEAF_STRAYS
-        o.pole(p["name"], [c[0], c[1], c[2] + tie], [c[0] + math.cos(a) * d * 0.5, c[1] + math.sin(a) * d * 0.5,
-                                                    c[2] + h * (1.0 + 0.12 * r())], 0.05, m)
-    o.solids.append([round(c[0], 3), round(c[1], 3), d / 2, d / 2, round(c[2], 3), round(c[2] + h, 3), 0.0])
+        o.pole(p["name"], [c[0], c[1], c[2] + tie], [c[0] + math.cos(a) * d * 0.55, c[1] + math.sin(a) * d * 0.55,
+                                                    c[2] + h * (1.12 + 0.15 * r())], round(max(0.02, h * 0.025), 3), m)
+    o.solids.append([round(c[0], 3), round(c[1], 3), d / 2, d / 2, round(c[2], 3), round(c[2] + h * 1.15, 3), 0.0])
 
 
 def _jar(o, name, c, h, m):
@@ -1009,7 +1011,7 @@ def row(o, p):
         i += 1
 
 
-TOWN_SEEN = 0.3            # a far town is at least this wide for every metre it stands off: small, it is not seen
+TOWN_SEEN = 0.5            # a far town is at least this wide for every metre it stands off: small, it is not seen
 TOWN_TIERS = 4             # the rows its houses stand in, each higher than the one before it
 
 
@@ -1029,7 +1031,7 @@ def town(o, p):
     yaw = math.degrees(math.atan2(uy, ux))
     z0 = land_z(o, c[0], c[1])
     # its own rising ground, of the land's own colour; every house stands on it where it is
-    rise(o, {"name": f"{p['name']}_ground", "at": [c[0] - ux * deep * 0.35, c[1] - uy * deep * 0.35],
+    rise(o, {"name": f"{p['name']}_ground", "at": [c[0] - ux * deep * 0.7, c[1] - uy * deep * 0.7],     # (its top behind the last row: every house on the slope that faces the stage)
              "size_m": [max(across, deep) * 1.7, max(across, deep) * 1.7, z0 + up],   # (over the land it stands on)
              "material": p.get("ground") or o.ground or "earth"})
     per = max(1, -(-n // TOWN_TIERS))
@@ -1046,11 +1048,11 @@ def town(o, p):
         else:
             building(o, {"name": name, "at": [x, y, z - 2.0], "yaw_deg": yaw, "size_m": [d, w, h + 2.0],
                          "roof": "gable", "ridge": "y", "wall": wall, "roof_material": p.get("roof_material", "tile")})
-        for q in range(2):                                 # its windows toward the stage, lit or dark
+        for q in range(2):                                 # its windows toward the stage, lit or dark: large enough to be a light from afar
             if r() < lit:
                 off = (q - 0.5) * w * 0.45
                 o.box(f"{name}_window", [x + ux * (d / 2 + 0.03) - uy * off, y + uy * (d / 2 + 0.03) + ux * off,
-                                         z + h * 0.45], [0.12, 0.9, 1.1], "glow_warm", yaw, solid=False)
+                                         z + h * 0.45], [0.12, 1.2, 1.4], "glow_warm", yaw, solid=False)
 
 
 KINDS = {"ship": ship, "row": row, "bench": bench, "table": table, "barrel": barrel, "garland": garland,

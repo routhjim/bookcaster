@@ -304,3 +304,15 @@ def test_a_spot_in_a_solid_loses_that_solid_and_a_part_is_found_by_its_own_solid
     less = WQ.without_faulty(bad, fl, spec)
     assert [p["at"][0] for p in less["parts"] if p["name"] == "trough"] == [5]
     assert "dray" not in [p["name"] for p in less["parts"]] and WQ.faults(less, spec) == []
+
+
+def test_one_small_thing_written_many_times_is_kept_a_few_times():
+    import world_plan as WQ
+    plan = json.loads(json.dumps(PLAN))
+    n0 = len(plan["parts"])
+    plan["parts"] += [{"kind": "sheaf", "name": "sheaf", "at": [x, y, 0], "height_m": 1.0} for x in range(3, 7) for y in range(-6, -2)]
+    plan["parts"] += [{"kind": "rock", "name": "stone", "at": [-6, y, 0], "size_m": 0.5} for y in (3, 5)]
+    did = WQ.mend(plan)
+    assert len(plan["parts"]) == n0 + WQ.SAME_MOST + 2 and any("16 of them" in d for d in did)
+    kept = [p["at"][:2] for p in plan["parts"] if p["kind"] == "sheaf"]
+    assert len({x for x, _ in kept}) > 2                    # (spread through them, not the first row)

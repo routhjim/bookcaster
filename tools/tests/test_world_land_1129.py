@@ -118,12 +118,12 @@ def test_a_field_has_its_sheaves_carts_jars_and_bushes():
     kinds = {e["name"]: set() for e in w["structure"]}
     for e in w["structure"]:
         kinds[e["name"]].add(e["kind"])
-    assert kinds["sheaf"] == {"cone", "pole"} and kinds["heap"] == {"ball", "cone"}
+    assert kinds["sheaf"] == {"cone", "pole", "ball"} and kinds["heap"] == {"ball", "cone"}
     down = [e for e in w["structure"] if e["name"] == "sheaf" and e.get("up") == [0, 0, -1]]
     assert len(down) == 1 and down[0]["base"][2] == 1.6                # (its head spreads upward to its full height)
     assert sum(e["name"] == "cart_wheel" for e in w["structure"]) == 2 and "cart_jar" in kinds
     assert kinds["scrub"] == {"ball"} and not any(e["material"] == "timber" for e in w["structure"] if e["name"] == "scrub")
-    assert sorted(round(s[5], 2) for s in w["solids"]) == [0.8, 1.2, 1.6, 1.8]      # (bushes stop nobody)
+    assert sorted(round(s[5], 2) for s in w["solids"]) == [0.8, 1.2, 1.8, 1.84]      # (bushes stop nobody)
     ex = LY.expand({"size_m": [12, 6, 8], "structure": w["structure"], "lights": [], "fixtures": [], "props": []}, {})
     cones = [p for p in ex["prims"] if p["m"] == "cone"]
     assert len(cones) == 3 and all("z" in p for p in cones)
