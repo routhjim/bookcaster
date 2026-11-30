@@ -147,6 +147,15 @@ def test_each_thing_is_asked_whether_it_could_have_stood_there_then(tmp_path, mo
     assert PS.things_of_then(spec, "", "", tmp_path) == 0
     monkeypatch.setattr(WS, "ask", lambda url, text, cache: "A well of rough stones stands by the back wall, " + "and a bench of planks " * 12)
     assert WS.of_then("A pump of iron stands there.", "an age of stone", "", None).startswith("A well of rough stones")
+    told = []
+    monkeypatch.setattr(WS, "ask", lambda url, text, cache: told.append(text) or "no")
+    WS.of_then("A pump of iron stands there.", "an age of stone", "", None, spec)
+    assert "- Pump: instead, Well, a ring of rough stones" in told[0]
+    import story_keys as SK
+    new = json.loads(json.dumps(spec))
+    old = {"pieces": [{"id": "p1", "kind": "work_piece", "look": "Pump, of cast iron, painted green", "phrases": ["by the pump"]}]}
+    SK.keep_looks(old, new)
+    assert new["pieces"][0]["look"].startswith("Well")           # (not changed back to the look it first had)
     monkeypatch.setattr(WS, "ask", lambda url, text, cache: "no")
     assert WS.of_then("A pump of iron stands there.", "an age of stone", "", None) == "A pump of iron stands there."
 
