@@ -576,7 +576,7 @@ def read_land(picture: Path, ask, horizon: float) -> list:
     return land_of({k: a.get(f"{k[0]}_{k[1]}") or {} for k in cut})
 
 
-def read_sheet(picture: Path, ask) -> dict:
+def read_sheet(picture: Path, ask, inside: bool = False) -> dict:
     a = ask([{"id": "shows", "image": str(picture), "ask": {"shows": SHEET_ASK}, "max_new_tokens": 700},
              {"id": "surf", "image": str(picture), "ask": {k: ASKS[k] for k in ("light", "far", "floor")},
               "max_new_tokens": 30},
@@ -591,14 +591,15 @@ def read_sheet(picture: Path, ask) -> dict:
             "around": around_of((a.get("around") or {}).get("around")), "light": surf["light"], "far": surf["far"],
             "ground": surf["floor"], "horizon": (hor := round(min(max(float(hz.group(0)) / 100, 0.05), 0.8), 3)
                                                  if hz else 0.35),
-            "land": read_land(picture, ask, hor), "land_read": 3}
+            # (a place indoors has no land: its walls are not read as hills)
+            "land": [] if inside else read_land(picture, ask, hor), "land_read": 3}
 
 
 def main():
     import characters as CH
     if sys.argv[1] == "--sheet":             # concept.py --sheet PICTURE OUT.json: what a place's world sheet shows
         try:
-            res = read_sheet(Path(sys.argv[2]), CH.vl_ask)
+            res = read_sheet(Path(sys.argv[2]), CH.vl_ask, inside="--inside" in sys.argv)
         finally:
             CH.vl_close()
         Path(sys.argv[3]).write_text(json.dumps(res, indent=1))

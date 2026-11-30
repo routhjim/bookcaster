@@ -241,7 +241,7 @@ def test_the_sheet_is_drawn_from_the_set_described_thing_by_thing():
     got = {"shows": ["a stool; 1; near, left; 0.5 m; pale wood"], "said": "A stool of pale wood stands near the pump."}
     assert "names its things more exactly: A stool of pale wood stands near the pump." in WPL.prompt(spec, got, "night")
     src = (A / "story_keys.py").read_text()
-    assert "SHEET_SAID.format(" in src and '"world_sheet.py"' in src
+    assert "SHEET_SAID).format(" in src and '"world_sheet.py"' in src
 
 
 def test_an_unknown_surface_or_one_wrong_part_does_not_lose_the_world(monkeypatch):

@@ -114,6 +114,7 @@
   "vehicle_cabin",
   "bystander",
   "landmark",
+  "cradle",
   "work_piece"
  ],
  "SEATS": [

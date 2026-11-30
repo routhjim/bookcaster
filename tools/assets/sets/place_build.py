@@ -1776,6 +1776,7 @@ WORLD_NIGHT_SKY = 4.0            # a solid world's sky light at night (its real 
 WORLD_DAY_SKY = 1.0
 WORLD_CAMERA_R_M = 22.0          # how far from a solid world's stage a camera may stand, where the plan says nothing
 WORLD_MOON_LUX = 0.4             # the moon that lights a solid world's night sky (not its people: their key does)
+INSIDE_CAMERA_OFF_M = 3.0        # ... of a place indoors: this far beyond its floor, out through its open side
 WORLD_MAT = "world_"             # the world's materials in the set, apart from the period kit's of the same name
 
 
@@ -1823,13 +1824,19 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
     held = str(out.get("words") or "").partition(": ")[2].strip().rstrip(".")
     said = str(spec.get("_director_room") or spec.get("room") or "").strip().rstrip(".")
     said = re.sub(r"^(outside|inside)\s*:\s*", "", said, flags=re.I)
-    out["words"] = f"In the open air{when}" + (f", {said}" if said else "") + (f"; standing there: {held}" if held else "") + "."
+    inside = bool(plan.get("inside"))
+    if inside:                 # (a place indoors: its shell is the world's own "room", seen through its open side)
+        when = {"night": " at night, lit by its own lamps", "dusk": " at dusk"}.get(tod, "")
+    out["words"] = (f"Indoors{when}" if inside else f"In the open air{when}") + (f", {said}" if said else "") \
+        + (f"; standing there: {held}" if held else "") + "."
     # the place's surfaces are the world's own, not the period's room walls (room_words)
     out["surfaces_words"] = WP.surfaces_words(w["structure"], plan["stage_m"], set(plan.get("materials") or {}))
     out["world"] = {"solid": True, "sun": {"dir": list(OPEN_SUN_TOWARD)}, "parts": len(plan.get("parts") or []),
                     # (a camera may stand off the floor of a solid world: on what lies beside it, out over the
                     # water; kept to the floor, a narrow deck's wide stills were all the widest lens from 2 m)
-                    "camera_r_m": float(plan.get("camera_r_m") or WORLD_CAMERA_R_M),
+                    "camera_r_m": float(plan.get("camera_r_m") or (
+                        max(plan["stage_m"][:2]) / 2 + INSIDE_CAMERA_OFF_M if inside else WORLD_CAMERA_R_M)),
+                    **({"inside": True} if inside else {}),
                     "sun_from": "the world's own sky"}
     out["validation"] = {"figures": [{"position": [0.0, 0.0], "facing": [0, -1]}]}
     return {"world": "solid", "why": "built", "parts": len(plan.get("parts") or []), "solids": len(w["solids"])}

@@ -30,7 +30,7 @@ HILL_OFF_M = 60.0          # a hill's nearest edge is at least this far beyond t
 HORIZON_M = 2000           # a ground or water at least this wide: the world reaches the horizon
 MAX_PARTS = 120
 SAME_MOST = 5              # how many parts of one kind and one name a plan may hold, of the kinds written one by one
-ONE_BY_ONE = ("sheaf", "stack", "rock", "tree", "barrel", "bench", "table", "jars", "cart", "tent", "lantern", "lamp")
+ONE_BY_ONE = ("beast", "sheaf", "stack", "rock", "tree", "barrel", "bench", "table", "jars", "cart", "tent", "lantern", "lamp")
 MAX_DRESSING = 30          # how many dressing parts a plan may hold
 DRESSING = ("bench", "table", "barrel", "lantern", "garland", "star")
 # How full a world is. A plan that can be built but stands bare is asked again with what it lacks; the last answer
@@ -47,16 +47,17 @@ FAR_KINDS = ("hill", "stars")          # what furnishes no side: the far land an
 MANY = ("trees", "rocks", "flock")
 TINY_M = 0.3               # a block smaller than this every way is no part of a world
 # real sizes a part's numbers must lie in (metres): a wrong scale is the fault this plan exists to prevent
-RANGES = {"building": {"w": (2.5, 60), "d": (2.5, 80), "h": (2.2, 45)}, "mast": {"height_m": (3, 60)},
+RANGES = {"building": {"w": (2.5, 60), "d": (2.5, 80), "h": (2.2, 45)},
+          "room": {"w": (2.5, 40), "d": (2.5, 40), "h": (2.0, 12)}, "mast": {"height_m": (3, 60)},
           "hull": {"length_m": (3, 120), "beam_m": (1, 25), "depth_m": (0.5, 15)}, "lamp": {"height_m": (1.5, 8)},
           "ship": {"length_m": (3, 120)}, "tree": {"height_m": (1.5, 40)}, "wall": {"height_m": (0.3, 8)},
           "fence": {"height_m": (0.5, 3)}, "fire": {"diameter_m": (0.4, 4)}, "flock": {"height_m": (0.2, 2.2)},
           "stack": {"diameter_m": (0.5, 12), "height_m": (0.4, 10)}, "sheaf": {"height_m": (0.4, 4)},
-          "jars": {"height_m": (0.2, 2)}, "town": {"rise_m": (0, 150)}}
+          "beast": {"height_m": (0.2, 2.2)}, "jars": {"height_m": (0.2, 2)}, "town": {"rise_m": (0, 150)}}
 
 ASK = """You are laying out a film set as a SOLID 3D WORLD for the place "{place}" of a story.
 What the story says of the place: {words}
-{seen}{time}{mood}
+{seen}{time}{mood}{inside}
 Write the big solid things of the place and of everything round it, out to the horizon, each by its kind, its REAL
 size in metres and where it stands, and then DRESS the place: the smaller things that make it that place at that
 hour and season in the story (see "Dressing" below). Things people hold or wear are not yours: leave them out.
@@ -84,6 +85,13 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
 - "row": buildings side by side along a line, "from": [x, y, z] "to": [x, y, z], their fronts toward "front": [x, y];
   may have "width_m": [least, most], "height_m": [least, most] (to the eaves), "depth_m", "gap_m", "lit" (share of
   lit windows). Use this for a street, a waterfront or a town's edge, never house by house.
+- "room": the shell of a place INDOORS, round the stage: "at": [0, 0, 0], "size_m": [width x, depth y, height to
+  the roof's timbers], "wall": material, "floor": material, "roof": "beams" | "flat" | "none", "roof_material",
+  "doors": [{{"side": "north" | "east" | "west", "at_m": how far along that wall from its middle, "width_m",
+  "height_m"}}], "windows": [{{"side", "at_m", "width_m", "z_m": its sill's height, "height_m"}}]. Its south side is
+  left open: the place is seen through it, as a stage is. Only for a place indoors, and then exactly one.
+- "beast": ONE animal standing or lying at "at", "yaw_deg" (the way it faces), "height_m" (at the shoulder: an ox
+  1.4, a donkey 1.1, a goat 0.7), "material": "hide_brown" | "hide_grey" | "wool", "lying": true | false.
 - "town": a far village or town seen whole from the stage, its houses stepped up its own rising ground: "at" (its
   middle), "size_m": [across, deep], "count" (houses), "height_m": [least, most], "rise_m" (how far its back stands
   above its front), "roof": "flat" | "gable", "wall", "lit". Use this for any settlement more than 80 m off, and
@@ -168,6 +176,23 @@ DRAWN = """- The drawing is the place. Add no sort of thing it does not show: on
 OPEN_M = 5.0
 
 
+# a place indoors: its shell is one "room", and the world is what stands in it
+INSIDE = """This place is INDOORS. Its shell is ONE "room" part round the origin: "stage_m" is that room's own floor (the
+same width and depth, its height the room's), and everything of the place stands inside it as parts: what is built
+in along its back and side walls (stalls, partitions as "wall" or "fence", racks, troughs as "block"), what is
+kept there (stacks, sheaves, jars, barrels, a cart), the beasts that live there (each a "beast"), what hangs and
+what gives light (lanterns). Fill the back wall and both side walls; keep the middle of the floor and the open south
+side clear. Write no "hill", "stars", "town", "trees" or "flock", and nothing outside the room but the ground.
+"""
+# ... and when it has been drawn: the drawing is the room
+DRAWN_INSIDE = """- The drawing is the place. Build every thing it shows where it shows it, and add no sort of thing it lacks.
+"""
+
+
+def is_inside(spec: dict) -> bool:
+    return str(spec.get("sheet", spec).get("kind") or "") not in ("", "outdoors")
+
+
 def land_drawn(concept) -> bool:
     """Whether the place's land is laid from its drawn sheet (world_land.lay does so from six parts read)."""
     return bool(concept) and len(concept.get("land") or []) >= 6
@@ -219,7 +244,9 @@ def prompt(spec: dict, concept: dict | None, time: str, mood: str = "") -> str:
                       time=f"The hour: {time}.\n" if time else "", spots=spots or "(none)",
                       materials=", ".join(m for m in WP.MATERIALS if not m.startswith(("glow_", "window_"))),
                       clear=CLEAR_R_M, dress=MAX_DRESSING, lights=NIGHT_LIGHTS, lightm=NIGHT_LIGHT_M,
-                      fill=DRAWN.format(open=OPEN_M) if land_drawn(concept) else
+                      inside="\n" + INSIDE if is_inside(spec) else "",
+                      fill=(DRAWN_INSIDE if concept and concept.get("shows") else "") if is_inside(spec) else
+                      DRAWN.format(open=OPEN_M) if land_drawn(concept) else
                       FILL.format(far=SIDE_FAR_M, side=SIDE_LEAST, near=NEAR_M, nearn=NEAR_LEAST),
                       mood=f"The film's maker asks for this feeling in how the place is built and dressed: {mood.strip()}\n"
                       if mood.strip() else "")
@@ -288,7 +315,7 @@ def faults(plan, spec: dict) -> list:
         for m in (p.get(x) for x in ("material", "wall", "roof_material")):
             if m and m not in WP.MATERIALS:
                 f.append(f'{n}: unknown material "{m}"')
-        need = {"deck": ("size_m",), "block": ("size_m",), "building": ("size_m",), "hill": ("size_m",),
+        need = {"deck": ("size_m",), "room": ("size_m",), "block": ("size_m",), "building": ("size_m",), "hill": ("size_m",),
                 "garland": ("from", "to"), "wall": ("from", "to"), "fence": ("from", "to"),
                 "trees": ("area", "count"), "rocks": ("area", "count"), "flock": ("area", "count"),
                 "hull": ("length_m", "beam_m"), "mast": ("height_m",), "pole": ("to",), "lights": ("from", "to"),
@@ -312,7 +339,7 @@ def faults(plan, spec: dict) -> list:
             elif not (_num(v) and v > 0):
                 f.append(f'{n}: "{key}" must be a positive number')
         rg = RANGES.get(k) or {}
-        vals = dict(zip(("w", "d", "h"), p.get("size_m") or [])) if k == "building" else p
+        vals = dict(zip(("w", "d", "h"), p.get("size_m") or [])) if k in ("building", "room") else p
         for key, (lo, hi) in rg.items():
             v = vals.get(key)
             if isinstance(v, list) and v and all(_num(x) for x in v):       # (a [least, most] of many at once)
@@ -328,8 +355,13 @@ def faults(plan, spec: dict) -> list:
     # the stage's floor: a deck whose top is at z = 0 under the whole stage, or a ground at z = 0
     hw, hd = st[0] / 2, st[1] / 2
     floor = any(abs((g.get("z_m") or 0)) < 0.06 for g in plan.get("ground") or [])
+    rooms = [p for p in parts if p["kind"] == "room"]
+    if is_inside(spec) and len(rooms) != 1:
+        f.append(f'the place is indoors: exactly one "room" part round the origin is its shell ({len(rooms)} written)')
+    if rooms and not is_inside(spec):
+        f.append('a "room" is the shell of a place indoors: this place is in the open, build its buildings as "building"')
     for p in parts:
-        if p["kind"] == "deck" and abs((list(p["at"]) + [0])[2]) < 0.06 and not (p.get("yaw_deg") or 0) % 180:
+        if p["kind"] in ("deck", "room") and abs((list(p["at"]) + [0])[2]) < 0.06 and not (p.get("yaw_deg") or 0) % 180:
             a, sz = p["at"], p["size_m"]
             floor = floor or (a[0] - sz[0] / 2 <= -hw + 0.05 and a[0] + sz[0] / 2 >= hw - 0.05
                               and a[1] - sz[1] / 2 <= -hd + 0.05 and a[1] + sz[1] / 2 >= hd - 0.05)
@@ -564,7 +596,7 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
     """(plan or None, faults, asks): the first answer that can be built, else the last one with its faults."""
     text = prompt(spec, concept, time, mood)
     plan, fl, said, good = None, ["no answer"], text, None
-    drawn = land_drawn(concept)
+    drawn = land_drawn(concept) or is_inside(spec)     # (indoors nothing is asked for to fill the sides)
     for n in range(MAX_ASKS):
         txt = (ask_ or ask)(url, said, cache)
         plan = parse(txt)
@@ -616,7 +648,9 @@ def main():
     if plan is None:
         print("world plan: no answer that is JSON")
         return 1
-    if not fl and concept and concept.get("land"):
+    if isinstance(plan, dict) and is_inside(spec):
+        plan["inside"] = True
+    if not fl and concept and concept.get("land") and not is_inside(spec):
         import world_land as WL             # (the land its sheet shows: its rolling and what grows, laid by rule)
         try:
             plan = WL.lay(plan, concept)

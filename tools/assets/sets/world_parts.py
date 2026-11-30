@@ -30,6 +30,10 @@ Part kinds (each: "kind", "name", "at": [x, y] or [x, y, z] = the middle of its 
   fire      an open fire on the ground: burning logs, its glow and its light
   tent      size_m [width, depth, ridge height], material
   stack     a heap (hay, straw, sacks): diameter_m, height_m, material
+  room      the shell of a place indoors, round the stage: size_m [width, depth, height to the roof's timbers],
+            wall, floor, roof "beams" | "flat" | "none", open (the side left out for the camera, "south"),
+            doors [{"side", "at_m", "width_m", "height_m"}], windows [{"side", "at_m", "width_m", "z_m", "height_m"}]
+  beast     one animal (an ox, a donkey, a horse, a goat) at "at": height_m (at the shoulder), material, lying
   town      a far village or town seen whole, its houses stepped up its own rising ground: size_m [across, deep],
             count, height_m [lo, hi], rise_m, roof "flat" | "gable", wall, lit
   sheaf     cut stalks standing tied in a bundle: height_m, diameter_m (its foot), material
@@ -84,6 +88,8 @@ MATERIALS = {
     "dry_grass": {"preset": "fabric", "color": "#8f8048", "color2": "#a39355", "feature_m": 3.0},
     "wool": {"preset": "fabric", "color": "#d6cfbc", "color2": "#c4bca8", "feature_m": 0.2},
     "crop": {"preset": "fabric", "color": "#b89a48", "color2": "#c9ad5a", "feature_m": 0.15},
+    "hide_brown": {"preset": "fabric", "color": "#6b4a2f", "color2": "#7a5638", "feature_m": 0.3},
+    "hide_grey": {"preset": "fabric", "color": "#7d7770", "color2": "#8a847c", "feature_m": 0.3},
     "scrub": {"preset": "fabric", "color": "#4d5a34", "color2": "#5b683c", "feature_m": 0.2},
     "glow_fire": {"preset": "emissive", "color": "#ff8a3a", "nits": 3000.0},
     "glow_star": {"preset": "emissive", "color": "#e6ecff", "nits": 1500.0},
@@ -100,6 +106,7 @@ MATERIAL_WORDS = {
     "earth": "bare brown earth", "sand": "pale sand", "snow": "white snow", "grass": "green grass",
     "dry_grass": "dry straw-coloured grass", "wool": "off-white wool", "crop": "ripe golden grain",
     "scrub": "dull grey-green scrub",
+    "hide_brown": "brown hide", "hide_grey": "grey hide",
 }
 SURFACES_MOST = 8                # how many built things the words name, the largest first
 SURFACES_NEAR_M = 3.0            # how far off the stage a built thing may stand and still be named
@@ -154,11 +161,12 @@ class _Out:
         self.used.add(m)
         return m
 
-    def box(self, name, c, size, mat, yaw=0.0, solid=True):
+    def box(self, name, c, size, mat, yaw=0.0, solid=True, shadow=True):
         """A box by the middle of its base, its size in its own frame, turned by yaw."""
         self.structure.append({"kind": "box", "name": name, "base": [round(v, 3) for v in c],
                                "size_m": [round(v, 3) for v in size], "material": self.mat(mat),
                                **({"yaw_deg": round(yaw, 2)} if yaw % 360 else {}),
+                               **({} if shadow else {"shadow": False}),
                                # (far and very large solids in one piece: tiles are for surfaces seen close)
                                **({"tile": False} if max(size[:2]) > FAR_TILE_M else {})})
         if solid and size[2] > 0.3:
@@ -882,23 +890,105 @@ def cart(o, p):
                      round(c[2] - floor + max(top, wheel), 3), round(yaw % 360, 2)])
 
 
+def _beast(o, name, x, y, z, a, h, m, low=False, lying=False):
+    """One four-legged animal at its real height: a body, a neck and head, four legs (folded under it lying)."""
+    ux, uy = math.cos(a), math.sin(a)
+    body = h * 0.62
+    top = body * 0.62 if lying else h                      # (lying, its belly on the ground)
+    for s in (-0.5, 0.5):
+        o.ball(name, [x + ux * s * body * 0.55, y + uy * s * body * 0.55, z + top - body / 2], round(body, 3), m)
+    hz = z + (top - body * 0.2 if lying else h * 0.45 if low else h * 0.95)
+    o.ball(f"{name}_head", [x + ux * body * 1.0, y + uy * body * 1.0, hz], round(h * 0.3, 3), m)
+    if h >= BEAST_NECK_M:                                  # (a large beast: its head stands out on a neck)
+        o.pole(f"{name}_neck", [x + ux * body * 0.7, y + uy * body * 0.7, z + top - body * 0.35],
+               [x + ux * body * 1.0, y + uy * body * 1.0, hz], round(h * 0.2, 3), m)
+    if not lying:
+        for s in (-0.6, 0.6):
+            for t in (-0.2, 0.2):
+                fx, fy = x + ux * s * body * 0.55 - uy * t * body, y + uy * s * body * 0.55 + ux * t * body
+                o.pole(f"{name}_leg", [fx, fy, z], [fx, fy, z + h * 0.5], round(h * 0.09, 3), m)
+    o.solids.append([round(x, 3), round(y, 3), body, body * 0.5, round(z, 3), round(z + top, 3), round(math.degrees(a) % 360, 2)])
+
+
+BEAST_NECK_M = 1.0
+
+
 def flock(o, p):
     """Grazing animals scattered over an area, each a body, a head and four legs at its real height."""
     h = float(p.get("height_m", 0.7))
     m = p.get("material", "wool")
     for x, y, z, r in _scatter(o, p, int(p.get("count", 8))):
         a = math.radians(360 * r())
-        ux, uy = math.cos(a), math.sin(a)
-        body, low = h * 0.62, r() < 0.5                       # (half of them with the head down, grazing)
-        for s in (-0.5, 0.5):
-            o.ball(p["name"], [x + ux * s * body * 0.55, y + uy * s * body * 0.55, z + h - body / 2], round(body, 3), m)
-        o.ball(f"{p['name']}_head", [x + ux * body * 1.0, y + uy * body * 1.0, z + (h * 0.45 if low else h * 0.95)],
-               round(h * 0.3, 3), m)
-        for s in (-0.6, 0.6):
-            for t in (-0.2, 0.2):
-                fx, fy = x + ux * s * body * 0.55 - uy * t * body, y + uy * s * body * 0.55 + ux * t * body
-                o.pole(f"{p['name']}_leg", [fx, fy, z], [fx, fy, z + h * 0.5], round(h * 0.09, 3), m)
-        o.solids.append([round(x, 3), round(y, 3), body, body * 0.5, round(z, 3), round(z + h, 3), round(math.degrees(a) % 360, 2)])
+        _beast(o, p["name"], x, y, z, a, h, m, low=r() < 0.5)       # (half of them with the head down, grazing)
+
+
+def beast(o, p):
+    """One animal where the plan stands it, facing "yaw_deg" (0: east)."""
+    c = _at(p)
+    _beast(o, p["name"], c[0], c[1], c[2], math.radians(float(p.get("yaw_deg") or 0.0)), float(p.get("height_m", 1.3)),
+           p.get("material", "hide_brown"), lying=bool(p.get("lying")))
+
+
+ROOM_WALL_M = 0.35         # how thick a room's walls are
+ROOM_BEAM_M = 1.6          # its roof's timbers lie this far apart
+ROOM_SIDES = {"north": (0, 1), "south": (0, -1), "east": (1, 0), "west": (-1, 0)}
+
+
+def room(o, p):
+    """The shell of a place indoors, round the stage: its floor (the top at z = 0), its walls with their doorways
+    and windows, the roof's timbers and the roof over them. One side is left out ("open", the south unless said):
+    the place is a stage, seen through its fourth wall. The roof is seen and casts no shadow: the stage's key
+    lights the people under it."""
+    c = _at(p)
+    w, d, h = [float(v) for v in p["size_m"]]
+    wall, n, t = p.get("wall", "stone"), p["name"], ROOM_WALL_M
+    open_ = p.get("open", "south")
+    o.box(f"{n}_floor", [c[0], c[1], c[2] - 0.2], [w + 2 * t, d + 2 * t, 0.2], p.get("floor", "earth"), solid=False)
+    gaps = {}
+    for g in p.get("doors") or []:
+        if isinstance(g, dict) and g.get("side") in ROOM_SIDES:
+            gaps.setdefault(g["side"], []).append((float(g.get("at_m") or 0.0), float(g.get("width_m") or 1.2),
+                                                   0.0, float(g.get("height_m") or 2.0)))
+    for g in p.get("windows") or []:
+        if isinstance(g, dict) and g.get("side") in ROOM_SIDES:
+            gaps.setdefault(g["side"], []).append((float(g.get("at_m") or 0.0), float(g.get("width_m") or 0.6),
+                                                   float(g.get("z_m") or 1.3), float(g.get("height_m") or 0.6)))
+    for side, (nx, ny) in ROOM_SIDES.items():
+        if side == open_:
+            continue
+        ln = (w if ny else d) + 2 * t                       # the wall's length, its corners with it
+        mid = [c[0] + nx * (w / 2 + t / 2), c[1] + ny * (d / 2 + t / 2)]
+        along = (1, 0) if ny else (0, 1)
+
+        def piece(u0, u1, z0, z1):
+            if u1 - u0 < 0.05 or z1 - z0 < 0.05:
+                return
+            um = (u0 + u1) / 2
+            size = [u1 - u0, t, z1 - z0] if ny else [t, u1 - u0, z1 - z0]
+            o.box(f"{n}_wall_{side}", [mid[0] + along[0] * um, mid[1] + along[1] * um, c[2] + z0], size, wall)
+        cuts = sorted((max(-ln / 2, a - gw / 2), min(ln / 2, a + gw / 2), z0, min(h, z0 + gh))
+                      for a, gw, z0, gh in gaps.get(side, []))
+        u = -ln / 2
+        for u0, u1, z0, z1 in cuts:
+            if u0 < u:                                     # (openings that overlap: the later one is left out)
+                continue
+            piece(u, u0, 0.0, h)
+            piece(u0, u1, 0.0, z0)                         # under a window
+            piece(u0, u1, z1, h)                           # over a doorway or a window
+            u = u1
+        piece(u, ln / 2, 0.0, h)
+    roof = p.get("roof", "beams")
+    if roof != "none":
+        across_x = w <= d                                  # the timbers span the room's short way
+        run = d if across_x else w
+        k = max(2, int(round(run / ROOM_BEAM_M)))
+        for i in range(k + 1):
+            v = -run / 2 + run * i / k
+            if roof == "beams":
+                o.box(f"{n}_beam", [c[0] if across_x else c[0] + v, c[1] + v if across_x else c[1], c[2] + h],
+                      [w + 2 * t, 0.2, 0.25] if across_x else [0.2, d + 2 * t, 0.25], "timber", solid=False)
+        o.box(f"{n}_roof", [c[0], c[1], c[2] + h + 0.25], [w + 2 * t + 0.6, d + 2 * t + 0.6, 0.15],
+              p.get("roof_material", "thatch"), solid=False, shadow=False)
 
 
 def stars(o, p):
@@ -1061,7 +1151,7 @@ KINDS = {"ship": ship, "row": row, "bench": bench, "table": table, "barrel": bar
          "star": star, "lantern": lantern, "block": block, "deck": deck, "building": building, "hull": hull, "mast": mast, "pole": pole, "lamp": lamp,
          "lights": lights, "hill": hill, "tree": tree, "trees": trees, "rock": rock, "rocks": rocks, "wall": wall,
          "fence": fence, "fire": fire, "tent": tent, "stack": stack, "flock": flock, "stars": stars,
-         "town": town, "sheaf": sheaf, "cart": cart, "jars": jars, "rise": rise, "cover": cover}
+         "room": room, "beast": beast, "town": town, "sheaf": sheaf, "cart": cart, "jars": jars, "rise": rise, "cover": cover}
 
 
 LAND_KINDS = ("rise", "cover")       # laid by rule from the place's sheet (world_land.py), never asked of the plan's writer

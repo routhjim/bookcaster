@@ -136,6 +136,8 @@ def build(set_id, level, scene):
             rot = unreal.Rotator(0, 0, p.get("yaw", 0.0))
         a = spawn_mesh(meshes[p["m"]], V(p["c"]), rot, V(p["s"]), mi[p["mat"]], p["f"])
         mats.apply_cpd(a.static_mesh_component, cpd[p["mat"]])
+        if p.get("ns"):
+            a.static_mesh_component.set_editor_property("cast_shadow", False)
     t["prims"] = round(time.time() - t1, 2)
     t1 = time.time()
     cache = {}
