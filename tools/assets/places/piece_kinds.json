@@ -1059,13 +1059,13 @@
    ],
    "parent": null,
    "size_m": [
-    0.6,
-    1.1,
-    0.75
+    0.75,
+    1.25,
+    0.85
    ],
    "needs": "lie",
    "placement": "floor",
-   "about": "what a baby is laid in: a cradle, a crib, a basket, a manger filled with straw; its look says which"
+   "about": "what a baby is laid in: a cradle, a crib, a basket, a manger filled with straw; open above, nothing over it; its look says which"
   }
  }
 }
