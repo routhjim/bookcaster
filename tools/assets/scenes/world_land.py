@@ -21,10 +21,10 @@ ROWS = ("near", "middle", "far")
 # a row of the picture as a ring round the stage's middle: from and to, in metres beyond the stage's edge
 RINGS = {"near": (0.0, 18.0), "middle": (18.0, 80.0), "far": (80.0, 420.0)}
 # how the land lies, as metres of height in each ring
-LIES = {"level": (0, 0, 0), "rising": (0.6, 4, 18), "low hill": (1.2, 8, 35), "high hill": (1.8, 16, 80),
-        "falling": (0, 0, 0)}
+LIES = {"level": (0, 0, 0), "slope": (0.6, 4, 18), "low hills": (1.2, 8, 35), "high hills": (1.8, 16, 80)}
 # what covers the ground, as a form world_parts.cover builds (None: nothing stands on it) and a material like it
-COVERS = {"grain": ("crop", "crop"), "tall grass": ("crop", "dry_grass"), "short grass": ("grass", "dry_grass"),
+COVERS = {"grain": ("crop", "crop"), "tall grass": ("crop", "dry_grass"), "short grass": ("grass", "grass"),
+          "dry grass": ("grass", "dry_grass"), "straw": ("grass", "crop"),
           "bushes": ("bush", "greenery"), "stones": ("stones", "stone"), "trees": ("bush", "greenery"),
           "bare earth": (None, "earth"), "sand": (None, "sand"), "snow": (None, "snow"), "water": (None, "water")}
 TILE_M = {"near": 4.0, "middle": 12.0}        # a tile's side in each ring (the far ring is colour and rise alone)
@@ -38,19 +38,42 @@ def _rnd(*k):
     return random.Random(int(hashlib.sha1("|".join(map(str, k)).encode()).hexdigest()[:8], 16)).random
 
 
+def bands(h: int, horizon: float) -> dict:
+    """The rows of a picture h high whose sky ends at `horizon` (a share of h from the top): {row: (y0, y1)}."""
+    top = int(h * min(max(horizon, 0.05), 0.8))
+    land = h - top
+    a, b = top + int(land * (1 - BAND_NEAR - BAND_MID)), top + int(land * (1 - BAND_NEAR))
+    return {"far": (top, max(a, top + 1)), "middle": (a, max(b, a + 1)), "near": (b, h)}
+
+
+def crops(picture, horizon: float, out_dir) -> dict:
+    """{(row, col): file}: the picture's nine parts cut out, each to be looked at alone. A far part is cut with the
+    sky over it, so what stands against the sky is seen as it stands."""
+    from pathlib import Path
+    from PIL import Image
+    im = Image.open(picture).convert("RGB")
+    w, h = im.size
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = {}
+    for r, (y0, y1) in bands(h, horizon).items():
+        if r == "far":
+            y0 = max(0, y0 - (y1 - y0) * 2)
+        for i, c in enumerate(COLS):
+            f = out_dir / f"{r}_{c}.png"
+            im.crop((w * i // 3, y0, w * (i + 1) // 3, y1)).save(f)
+            out[(r, c)] = f
+    return out
+
+
 def colours(picture, horizon: float) -> dict:
     """{(row, col): "#rrggbb"}: the middle colour of each of the nine parts of the picture's land."""
     from PIL import Image
     im = Image.open(picture).convert("RGB")
     im.thumbnail((240, 240))
     w, h = im.size
-    top = int(h * min(max(horizon, 0.05), 0.8))
-    land = h - top
-    rows = {"far": (top, top + int(land * (1 - BAND_NEAR - BAND_MID))),
-            "middle": (top + int(land * (1 - BAND_NEAR - BAND_MID)), top + int(land * (1 - BAND_NEAR))),
-            "near": (top + int(land * (1 - BAND_NEAR)), h)}
     out = {}
-    for r, (y0, y1) in rows.items():
+    for r, (y0, y1) in bands(h, horizon).items():
         for i, c in enumerate(COLS):
             px = sorted(im.crop((w * i // 3, y0, w * (i + 1) // 3, max(y1, y0 + 1))).getdata(), key=sum)
             if not px:

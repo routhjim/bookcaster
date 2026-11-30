@@ -17,21 +17,31 @@ PLAN = {"schema": "world/1", "stage_m": [12, 8, 6], "ground": [{"name": "meadow"
         "spots": {"p1": {"at": [3, 1]}}}
 LAND = [{"row": r, "col": c, "cover": cv, "thick": t, "lies": l} for r, c, cv, t, l in [
     ("near", "left", "short grass", "thin", "level"), ("near", "centre", "grain", "thick", "level"),
-    ("near", "right", "bushes", "thick", "rising"), ("middle", "left", "bushes", "thin", "low hill"),
-    ("middle", "centre", "bare earth", "none", "level"), ("middle", "right", "stones", "thin", "rising"),
-    ("far", "left", "trees", "thin", "high hill"), ("far", "centre", "short grass", "thin", "high hill"),
+    ("near", "right", "bushes", "thick", "slope"), ("middle", "left", "bushes", "thin", "low hills"),
+    ("middle", "centre", "bare earth", "none", "level"), ("middle", "right", "stones", "thin", "slope"),
+    ("far", "left", "trees", "thin", "high hills"), ("far", "centre", "short grass", "thin", "high hills"),
     ("far", "right", "sand", "none", "level")]]
 COLS = {(c["row"], c["col"]): "#402010" for c in LAND}
 
 
-def test_the_sheets_land_is_read_part_by_part():
-    said = ("near left; short grass; thin; level\\nNear centre: grain; thick; level\\n3. near right; bushes; thick; rising\\n"
-            "middle left; tall grass; none; low hill\\nfar centre; bare earth; none; high hill\\nnonsense line")
-    got = CC.land_of(said.replace("\\n", "\n"))
-    assert [(c["row"], c["col"]) for c in got] == [("near", "left"), ("near", "centre"), ("near", "right"),
-                                                   ("middle", "left"), ("far", "centre")]
-    assert got[1] == {"row": "near", "col": "centre", "cover": "grain", "thick": "thick", "lies": "level"}
-    assert got[3]["cover"] == "tall grass" and got[3]["thick"] == "none" and got[4]["lies"] == "high hill"
+def test_the_sheets_land_is_read_part_by_part(tmp_path):
+    from PIL import Image
+    pic = tmp_path / "sheet.png"
+    Image.new("RGB", (300, 200), (90, 60, 30)).save(pic)
+    seen = []
+
+    def ask(jobs):
+        seen.extend(jobs)
+        return {j["id"]: {"cover": "Straw.", "thick": "Most", "lies": "low hills" if j["id"].startswith("far") else "Level ground"}
+                for j in jobs if j["id"] != "middle_centre"}
+    got = CC.read_land(pic, ask, 0.25)
+    assert len(seen) == 9 and all(Path(j["image"]).exists() and set(j["ask"]) == {"cover", "thick", "lies"} for j in seen)
+    assert len(got) == 8 and ("middle", "centre") not in [(c["row"], c["col"]) for c in got]
+    far = next(c for c in got if c["row"] == "far")
+    assert far == {"row": "far", "col": far["col"], "cover": "straw", "thick": "thick", "lies": "low hills"}
+    # a far part is cut with its sky; the near parts are the picture's foot
+    assert Image.open(tmp_path / "sheet_land" / "near_left.png").size[1] < 200 * 0.45
+    assert Image.open(tmp_path / "sheet_land" / "far_left.png").size[1] > Image.open(pic).size[1] * 0.75 * 0.2
 
 
 def test_the_land_rolls_and_grows_as_the_sheet_shows_and_keeps_the_stage():
