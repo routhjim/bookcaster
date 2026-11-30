@@ -2742,6 +2742,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--from", dest="t0", help="only from this time (mm:ss)")
     s.add_argument("--to", dest="t1", help="only up to this time (mm:ss)")
     s.add_argument("--clear", action="store_true", help="take back what was put (all of it, or this person's)")
+    s = sub.add_parser("shot", help="3d: direct one shot by hand: what is seen in the shot on screen at a time, and "
+                                    "how it is framed; no words = show the shots directed")
+    s.add_argument("book")
+    s.add_argument("time", nargs="?", help="a time the shot is on screen (mm:ss)")
+    s.add_argument("words", nargs="?", help="what is seen: who, doing what, where, in plain words")
+    s.add_argument("--framing", choices=["close", "medium", "wide"])
+    s.add_argument("--clear", action="store_true", help="take back the direction (all, or the one at this time)")
     s = sub.add_parser("period", help="set or show the story's time period (every picture is drawn in it)")
     s.add_argument("book")
     s.add_argument("period", nargs="*", help="plain words, e.g. 'early medieval Northern Europe, around 1000 AD'")
@@ -3027,6 +3034,31 @@ def main(argv: list[str] | None = None) -> int:
             when = "".join(f" {k} {int(v // 60)}:{int(v % 60):02d}" for k, v in (("from", p.get("from")), ("to", p.get("to"))) if v is not None)
             print(f"  {p['who']}: {p.get('pose', 'standing')} {p['at']}" + (f" (in {p['place']})" if p.get("place") else "") + when)
         if a.clear or (a.who and a.where):
+            print("  used when the places are next built: `bookcaster video <book> --flow 3d --rebuild places`")
+    elif a.cmd == "shot":
+        d = book_dir(a.book)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "assets" / "scenes"))
+        import put as PUT
+        shots = PUT.read_shots(d)
+        t = None
+        if a.time:
+            m = re.fullmatch(r"(?:(\d+):)?(\d+(?:\.\d+)?)", a.time.strip())
+            if not m:
+                sys.exit(f"'{a.time}' is not a time: write mm:ss")
+            t = int(m.group(1) or 0) * 60 + float(m.group(2))
+        if a.clear:
+            shots = [s for s in shots if t is not None and abs(s["t"] - t) > 0.5]
+            PUT.write(d, PUT.read(d), shots)
+        elif t is not None and a.words:
+            shots = [s for s in shots if abs(s["t"] - t) > 0.5] + [{"t": t, "words": a.words.strip(), "framing": a.framing}]
+            PUT.write(d, PUT.read(d), sorted(shots, key=lambda s: s["t"]))
+        elif a.time:
+            sys.exit('say what is seen too: bookcaster shot <book> <mm:ss> "<what is seen>" [--framing close|medium|wide]')
+        if not shots:
+            print(f"no shot of {d.name} is directed by hand")
+        for s in sorted(shots, key=lambda s: s["t"]):
+            print(f"  {int(s['t'] // 60)}:{int(s['t'] % 60):02d}" + (f" ({s['framing']})" if s.get("framing") else "") + f": {s['words']}")
+        if a.clear or (t is not None and a.words):
             print("  used when the places are next built: `bookcaster video <book> --flow 3d --rebuild places`")
     elif a.cmd == "period":
         d = book_dir(a.book)

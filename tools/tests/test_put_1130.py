@@ -55,3 +55,31 @@ def test_the_command_keeps_what_is_put_with_the_book(tmp_path):
     assert r.returncode != 0 and "no character" in r.stderr
     r = subprocess.run(bc + ["put", str(book), "--clear"], capture_output=True, text=True, cwd=root)
     assert "nobody is put by hand" in r.stdout and not (book / "put.json").exists()
+
+
+def test_a_shot_directed_by_hand_is_seen_as_the_maker_says_and_nobody_holds_someone_put_elsewhere():
+    plan = json.loads(json.dumps(PLAN))
+    plan["action-00m30s-000300"][0]["people"][0].update(holds="Tam", state="holding Tam close")
+    plan["action-00m30s-000300"][0].update(framing="medium", picture="Ann stands near the cot.", keyshot="Ann stands near the cot.")
+    assert PUT.shot_at(plan, 33) == "action-00m30s-000300" and PUT.shot_at(plan, 2) is None
+    done = PUT.apply_shots(plan, [{"t": 31.0, "words": "Ann, close, smiling down into the cot", "framing": "close"}])
+    PUT.apply(plan, [{"who": "Tam", "at": "in the cot", "pose": "lying", "place": "byre"}])
+    sh = plan["action-00m30s-000300"][0]
+    assert done == ["action-00m30s-000300"] and sh["framing"] == "close" and sh["_directed"]
+    assert sh["picture"] == sh["keyshot"] == sh["action"] == "Ann, close, smiling down into the cot"
+    ann = next(q for q in sh["people"] if q["name"] == "Ann")
+    assert "holds" not in ann and "state" not in ann and ann["at"] == "near the cot"
+
+
+def test_the_shot_command_keeps_its_directions_beside_what_is_put(tmp_path):
+    book = tmp_path / "a_made_up_tale"
+    book.mkdir()
+    (book / "book.txt").write_text("A tale.")
+    bc = [sys.executable, "-m", "tts_reader.bookcaster"]
+    root = Path(__file__).resolve().parents[2]
+    subprocess.run(bc + ["put", str(book), "Tam", "in the cot"], capture_output=True, text=True, cwd=root)
+    r = subprocess.run(bc + ["shot", str(book), "0:31", "Ann, close, smiling", "--framing", "close"], capture_output=True, text=True, cwd=root)
+    assert r.returncode == 0 and "0:31 (close): Ann, close, smiling" in r.stdout, r.stdout + r.stderr
+    assert PUT.read_shots(book) == [{"t": 31.0, "words": "Ann, close, smiling", "framing": "close"}] and len(PUT.read(book)) == 1
+    r = subprocess.run(bc + ["shot", str(book), "0:31", "--clear"], capture_output=True, text=True, cwd=root)
+    assert "no shot" in r.stdout and len(PUT.read(book)) == 1          # (what is put stays)
