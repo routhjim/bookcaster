@@ -30,6 +30,9 @@ Part kinds (each: "kind", "name", "at": [x, y] or [x, y, z] = the middle of its 
   fire      an open fire on the ground: burning logs, its glow and its light
   tent      size_m [width, depth, ridge height], material
   stack     a heap (hay, straw, sacks): diameter_m, height_m, material
+  sheaf     cut stalks standing tied in a bundle: height_m, diameter_m (its foot), material
+  cart      a two-wheeled cart: size_m [length, width, height of its bed's rim], load "jars" | "sacks" | "hay" | none
+  jars      count tall clay jars standing together: height_m, material
   flock     count grazing animals scattered over "area", height_m (at the shoulder), material
   stars     a clear night sky's stars, count
 Dressing (small, at the people's own scale): bench and table (size_m), barrel (height_m, diameter_m), garland
@@ -79,6 +82,7 @@ MATERIALS = {
     "dry_grass": {"preset": "fabric", "color": "#8f8048", "color2": "#a39355", "feature_m": 3.0},
     "wool": {"preset": "fabric", "color": "#d6cfbc", "color2": "#c4bca8", "feature_m": 0.2},
     "crop": {"preset": "fabric", "color": "#b89a48", "color2": "#c9ad5a", "feature_m": 0.15},
+    "scrub": {"preset": "fabric", "color": "#4d5a34", "color2": "#5b683c", "feature_m": 0.2},
     "glow_fire": {"preset": "emissive", "color": "#ff8a3a", "nits": 3000.0},
     "glow_star": {"preset": "emissive", "color": "#e6ecff", "nits": 1500.0},
     "window_dark": {"preset": "painted_wood", "color": "#14161a", "roughness": [0.1, 0.2]},
@@ -93,6 +97,7 @@ MATERIAL_WORDS = {
     "tile": "red-brown clay tile", "thatch": "straw-coloured thatch", "canvas": "pale cream canvas",
     "earth": "bare brown earth", "sand": "pale sand", "snow": "white snow", "grass": "green grass",
     "dry_grass": "dry straw-coloured grass", "wool": "off-white wool", "crop": "ripe golden grain",
+    "scrub": "dull grey-green scrub",
 }
 SURFACES_MOST = 8                # how many built things the words name, the largest first
 SURFACES_NEAR_M = 3.0            # how far off the stage a built thing may stand and still be named
@@ -165,10 +170,18 @@ class _Out:
         self.structure.append({"kind": "pole", "name": name, "from": [round(v, 3) for v in p0],
                                "to": [round(v, 3) for v in p1], "diameter_m": d, "material": self.mat(mat)})
 
-    def ball(self, name, c, d, mat, size=None):
-        """A ball; size [east, north, up]: its own width each way (pressed flat or drawn out), unturned."""
+    def ball(self, name, c, d, mat, size=None, up=None):
+        """A ball; size [east, north, up]: its own width each way (pressed flat or drawn out), unturned; "up": the
+        way its own up leans (a ball drawn out and leant is a blade)."""
         self.structure.append({"kind": "ball", "name": name, "center": [round(v, 3) for v in c], "diameter_m": d,
-                               "material": self.mat(mat), **({"size_m": [round(v, 3) for v in size]} if size else {})})
+                               "material": self.mat(mat), **({"size_m": [round(v, 3) for v in size]} if size else {}),
+                               **({"up": [round(v, 3) for v in up]} if up else {})})
+
+    def cone(self, name, base, d, h, mat, up=None):
+        """A cone on its round foot at `base`, `d` across, its point `h` along "up" (straight up unless given)."""
+        self.structure.append({"kind": "cone", "name": name, "base": [round(v, 3) for v in base],
+                               "diameter_m": round(d, 3), "height_m": round(h, 3), "material": self.mat(mat),
+                               **({"up": [round(v, 3) for v in up]} if up else {})})
 
 
 def _at(p):
@@ -492,22 +505,76 @@ def land_z(o, x, y):
     return z
 
 
-# what grows, by its form, as the things of one tile: (how many on a 4 m tile when it grows thick, each thing's
-# width least and most, its height least and most, a low bed under them as a share of the tile or None)
-TILES = {"crop": (5, (0.5, 0.9), (0.8, 1.2), 0.55), "grass": (6, (0.5, 1.1), (0.15, 0.35), None),
-         "bush": (3, (0.8, 1.6), (0.5, 1.2), None), "stones": (3, (0.3, 0.9), (0.2, 0.5), None)}
+# what grows or lies, by its form, as the things of one 4 m tile when it stands thick: (how many, each one's width
+# least and most, its height least and most, a low bed under them as a share of the tile or None)
+TILES = {"crop": (7, (0.5, 0.9), (0.9, 1.3), 0.55), "grass": (5, (0.5, 0.9), (0.3, 0.6), None),
+         "straw": (5, (0.9, 1.7), (0.05, 0.09), None), "bush": (2, (0.8, 1.6), (0.5, 1.1), None),
+         "stones": (3, (0.3, 0.9), (0.2, 0.5), None)}
 TILE_KINDS = 3             # how many different tiles of a form are made; each clone is one of them, turned
 LOW_M = 0.3                # on the stage and by a spot nothing grows higher than this (the people stand there)
 THIN = 0.45                # of a thick cover's clones, the share a thin one keeps
 COVER_MOST = 900           # the clones one cover may hold
+BLADES = 3                 # the blades of one tuft of grass, fanned from its root
+BLADE_M = 0.09             # a blade's width on a 4 m tile
+STALKS = 3                 # the cut stalks lying by one patch of straw
 
 
-def _tile(form, side, seed, scale):
-    """One tile: its things as (dx, dy, width, height) round its middle, and its bed's height or None."""
+def _thing(form, r, x, y, w, h, wide):
+    """One thing of a tile, as plain shapes round the tile's middle: ("ball", [x, y, z], [w, w, h], up or None) and
+    ("pole", [x, y, z], [x, y, z], d). Heights are the thing's own: a clone on low ground presses them down."""
+    out = []
+    if form == "grass":            # a tuft: a low root mass and blades fanned out of it
+        out.append(("ball", [x, y, h * 0.1], [w * 0.7, w * 0.7, h * 0.35], None))
+        for i in range(BLADES):
+            a, lean = 2 * math.pi * (i + r()) / BLADES, 0.25 + 0.4 * r()
+            ln = h * (0.75 + 0.5 * r())
+            u = [math.cos(a) * lean, math.sin(a) * lean, 1.0]
+            k = math.sqrt(sum(v * v for v in u))
+            u = [v / k for v in u]
+            out.append(("ball", [x + u[0] * ln * 0.45, y + u[1] * ln * 0.45, u[2] * ln * 0.45],
+                        [BLADE_M * wide, BLADE_M * wide, ln], u))
+    elif form == "straw":          # strewn: a flat patch and cut stalks lying by it, every way
+        out.append(("ball", [x, y, 0.0], [w, w * (0.5 + 0.4 * r()), h * 2], None))
+        for _ in range(STALKS):
+            a, ln = 2 * math.pi * r(), w * (0.5 + 0.5 * r())
+            cx, cy = x + (r() - 0.5) * w, y + (r() - 0.5) * w
+            dx, dy = math.cos(a) * ln / 2, math.sin(a) * ln / 2
+            out.append(("pole", [cx - dx, cy - dy, 0.03], [cx + dx, cy + dy, 0.05 + 0.06 * r()], 0.05 * wide))
+    elif form == "crop":           # a standing stalk with its ear: a blade, upright, nodding a little
+        u = [(r() - 0.5) * 0.25, (r() - 0.5) * 0.25, 1.0]
+        k = math.sqrt(sum(v * v for v in u))
+        u = [v / k for v in u]
+        out.append(("ball", [x + u[0] * h / 2, y + u[1] * h / 2, u[2] * h / 2], [w * 0.3, w * 0.3, h], u))
+        out.append(("ball", [x + u[0] * h * 0.95, y + u[1] * h * 0.95, u[2] * h * 0.95], [w * 0.35, w * 0.35, h * 0.3], u))
+    elif form == "bush":           # a low bush: a few rounded masses grown into one
+        out.append(("ball", [x, y, h * 0.4], [w, w, h], None))
+        for i in range(2):
+            a = 2 * math.pi * (i + r()) / 2
+            out.append(("ball", [x + math.cos(a) * w * 0.35, y + math.sin(a) * w * 0.35, h * 0.3],
+                        [w * 0.65, w * 0.65, h * 0.7], None))
+    else:                          # a stone, sunk a little
+        out.append(("ball", [x, y, h * 0.3], [w, w * (0.7 + 0.3 * r()), h * 1.4], None))
+    return out
+
+
+def _tile(form, side, seed, wide, high):
+    """One tile: its things (each a list of shapes, with the thing's middle and height), and its bed's height or
+    None. `wide` and `high`: a far tile's things are larger masses."""
     n, ws, hs, bed = TILES[form]
     r = _rnd(f"tile|{form}|{seed}")
-    return [((r() - 0.5) * side * 0.8, (r() - 0.5) * side * 0.8, (ws[0] + (ws[1] - ws[0]) * r()) * scale,
-             (hs[0] + (hs[1] - hs[0]) * r()) * scale) for _ in range(n)], bed
+    out = []
+    for _ in range(n):
+        x, y = (r() - 0.5) * side * 0.8, (r() - 0.5) * side * 0.8
+        w, h = (ws[0] + (ws[1] - ws[0]) * r()) * wide, (hs[0] + (hs[1] - hs[0]) * r()) * high
+        out.append((x, y, w, h, _thing(form, r, x, y, w, h, wide)))
+    return out, bed
+
+
+def _turned(v, turn):
+    x, y = v[0], v[1]
+    for _ in range(turn):
+        x, y = -y, x
+    return [x, y] + list(v[2:])
 
 
 def cover(o, p):
@@ -517,8 +584,9 @@ def cover(o, p):
     Nothing of it stops anyone; on the stage it stays low, and no clone stands where a solid or a spot is."""
     form = p.get("form") if p.get("form") in TILES else "grass"
     side = float(p.get("tile_m", 4.0))
-    scale = side / 4.0 if p.get("far") else 1.0            # (far tiles: fewer, larger masses)
-    tiles = [_tile(form, side, i, scale) for i in range(TILE_KINDS)]
+    wide = side / 4.0 if p.get("far") else 1.0             # (far tiles: fewer, larger masses, not as much higher)
+    high = math.sqrt(wide)
+    tiles = [_tile(form, side, i, wide, high) for i in range(TILE_KINDS)]
     sw, sd = [float(v) / 2 for v in (p.get("stage_m") or [0, 0])[:2]]
     r0, r1 = [float(v) for v in p["ring_m"]]               # (how far beyond the stage's edge; from 0: the stage too)
     a0, a1 = [float(v) for v in p["bearing_deg"]]
@@ -545,19 +613,27 @@ def cover(o, p):
             if bed and not on_stage:
                 z = land_z(o, x, y)
                 if not any(abs(x - s[0]) < s[2] + side / 2 and abs(y - s[1]) < s[3] + side / 2 for s in built):
-                    o.box(p["name"], [x, y, z - 0.3], [side, side, bed * scale + 0.3], m, solid=False)
-            for dx, dy, w, h in things:
-                for _ in range(turn):
-                    dx, dy = -dy, dx
+                    o.box(p["name"], [x, y, z - 0.3], [side, side, bed * high + 0.3], m, solid=False)
+            for dx, dy, w, h, shapes in things:
+                dx, dy = _turned([dx, dy], turn)
                 px, py = x + dx, y + dy
                 if any(abs(px - s[0]) < s[2] + w / 2 and abs(py - s[1]) < s[3] + w / 2 for s in built):
                     continue
                 if any(math.hypot(px - q[0], py - q[1]) < q[2] * 0.4 for q in o.keep):
                     continue
-                if on_stage or any(math.hypot(px - q[0], py - q[1]) < q[2] for q in o.keep):
-                    h, w = min(h, LOW_M), min(w, 1.0)
+                low = on_stage or any(math.hypot(px - q[0], py - q[1]) < q[2] for q in o.keep)
+                kz = min(1.0, LOW_M / h) if low else 1.0   # (pressed low where the people stand)
                 z = land_z(o, px, py)
-                o.ball(p["name"], [px, py, z + h * 0.3], round(w, 3), m, size=[w, w, h * 1.4])
+                for sh in shapes:
+                    if sh[0] == "pole":
+                        a_, b_ = _turned(sh[1], turn), _turned(sh[2], turn)
+                        o.pole(p["name"], [x + a_[0], y + a_[1], z + a_[2] * kz], [x + b_[0], y + b_[1], z + b_[2] * kz],
+                               round(sh[3], 3), m)
+                    else:
+                        c, sz = _turned(sh[1], turn), sh[2]
+                        up = _turned(sh[3], turn) if sh[3] else None
+                        o.ball(p["name"], [x + c[0], y + c[1], z + c[2] * kz], round(sz[0], 3), m,
+                               size=[sz[0], sz[1], sz[2] * kz], up=up)
 
 
 def hill(o, p):
@@ -606,8 +682,28 @@ def _tree(o, name, c, h, form, r):
     o.solids.append([round(c[0], 3), round(c[1], 3), d, d, round(c[2], 3), round(c[2] + h, 3), 0.0])
 
 
+BUSH_BELOW_M = 1.5         # a "tree" lower than this is a bush: no trunk, rounded masses from the ground
+
+
+def _bush(o, name, c, h, r):
+    w = h * (1.2 + 0.6 * r())
+    o.ball(name, [c[0], c[1], c[2] + h * 0.4], round(w, 3), "scrub", size=[w, w, h])
+    for i in range(2):
+        a = 2 * math.pi * (i + r()) / 2
+        o.ball(name, [c[0] + math.cos(a) * w * 0.35, c[1] + math.sin(a) * w * 0.35, c[2] + h * 0.3],
+               round(w * 0.65, 3), "scrub", size=[w * 0.65, w * 0.65, h * 0.7])
+
+
+def _grown(o, name, c, h, form, r):
+    c = [c[0], c[1], max(c[2], land_z(o, c[0], c[1]))]     # (on the land where it rises)
+    if h < BUSH_BELOW_M:
+        _bush(o, name, c, h, r)
+    else:
+        _tree(o, name, c, h, form, r)
+
+
 def tree(o, p):
-    _tree(o, p["name"], _at(p), float(p.get("height_m", 6.0)), p.get("form", "broad"), _rnd(p["name"]))
+    _grown(o, p["name"], _at(p), float(p.get("height_m", 6.0)), p.get("form", "broad"), _rnd(p["name"]))
 
 
 def _range(v, lo, hi):
@@ -618,7 +714,7 @@ def _range(v, lo, hi):
 def trees(o, p):
     lo, hi = _range(p.get("height_m"), 4.0, 8.0)
     for x, y, z, r in _scatter(o, p, int(p.get("count", 8))):
-        _tree(o, p["name"], [x, y, z], lo + (hi - lo) * r(), p.get("form", "broad"), r)
+        _grown(o, p["name"], [x, y, z], lo + (hi - lo) * r(), p.get("form", "broad"), r)
 
 
 def _rock(o, name, c, w, mat):
@@ -634,7 +730,7 @@ def rock(o, p):
 def rocks(o, p):
     lo, hi = _range(p.get("size_m"), 0.5, 1.6)
     for x, y, z, r in _scatter(o, p, int(p.get("count", 8))):
-        _rock(o, p["name"], [x, y, z], lo + (hi - lo) * r(), p.get("material", "stone"))
+        _rock(o, p["name"], [x, y, max(z, land_z(o, x, y))], lo + (hi - lo) * r(), p.get("material", "stone"))
 
 
 def _line(p):
@@ -695,12 +791,83 @@ def tent(o, p):
 
 
 def stack(o, p):
-    """A rounded heap standing on the ground (hay, straw, sacks, nets): one shape, wider than a ball below."""
+    """A heap standing on the ground (hay, straw, sacks, nets): a rounded body drawn up to a blunt point."""
     c = _at(p)
     d, h = float(p.get("diameter_m", 2.0)), float(p.get("height_m", 1.6))
-    # (a heap is one mass: a ball set on a low mound read as a great ball floating over the ground, 11-29)
-    o.ball(p["name"], [c[0], c[1], c[2] + h * 0.1], round(d, 3), p.get("material", "thatch"), size=[d, d, h * 1.8])
+    m = p.get("material", "thatch")
+    # (a heap is one mass: a ball set on a low mound read as a great ball floating over the ground, and a ball
+    # drawn up to the heap's height stood as a great egg, 11-29)
+    o.ball(p["name"], [c[0], c[1], c[2] + h * 0.3], round(d, 3), m, size=[d, d, h * 1.1])
+    o.cone(p["name"], [c[0], c[1], c[2] + h * 0.45], d * 0.86, h * 0.55, m)
     o.solids.append([round(c[0], 3), round(c[1], 3), d / 2, d / 2, round(c[2], 3), round(c[2] + h, 3), 0.0])
+
+
+SHEAF_TIE = 0.6            # how far up a sheaf its band is
+SHEAF_STRAYS = 6           # the stalks that stand out of its head
+
+
+def sheaf(o, p):
+    """Cut stalks standing tied in a bundle: spread at the foot, drawn in at the band, spread again at the head."""
+    c = _at(p)
+    h = float(p.get("height_m", 1.4))
+    d = float(p.get("diameter_m") or h * 0.7)
+    m, r = p.get("material", "crop"), _rnd(p["name"])
+    tie = h * SHEAF_TIE
+    o.cone(p["name"], c, d, h * 0.95, m)                                               # the foot, narrowing upward
+    o.cone(p["name"], [c[0], c[1], c[2] + h], d * 0.85, h * 0.7, m, up=[0, 0, -1])      # the head, widening upward
+    o.pole(f"{p['name']}_band", [c[0], c[1], c[2] + tie - 0.05], [c[0], c[1], c[2] + tie + 0.05], d * 0.42, "rope")
+    for i in range(SHEAF_STRAYS):
+        a = 2 * math.pi * (i + r()) / SHEAF_STRAYS
+        o.pole(p["name"], [c[0], c[1], c[2] + tie], [c[0] + math.cos(a) * d * 0.5, c[1] + math.sin(a) * d * 0.5,
+                                                    c[2] + h * (1.0 + 0.12 * r())], 0.04, m)
+    o.solids.append([round(c[0], 3), round(c[1], 3), d / 2, d / 2, round(c[2], 3), round(c[2] + h, 3), 0.0])
+
+
+def _jar(o, name, c, h, m):
+    o.ball(name, [c[0], c[1], c[2] + h * 0.42], round(h * 0.55, 3), m, size=[h * 0.55, h * 0.55, h * 0.84])
+    o.pole(name, [c[0], c[1], c[2] + h * 0.7], [c[0], c[1], c[2] + h], round(h * 0.2, 3), m)
+
+
+def jars(o, p):
+    """Tall clay jars standing together (amphorae, oil jars, pots), each a body and a neck."""
+    c = _at(p)
+    n, h, m = int(p.get("count", 4)), float(p.get("height_m", 0.8)), p.get("material", "tile")
+    step = h * 0.62
+    cols = max(1, int(math.ceil(math.sqrt(n))))
+    for i in range(n):
+        x, y = (i % cols - (cols - 1) / 2) * step, (i // cols - ((n - 1) // cols) / 2) * step
+        _jar(o, p["name"], [c[0] + x, c[1] + y, c[2]], h, m)
+    half = cols * step / 2
+    o.solids.append([round(c[0], 3), round(c[1], 3), half, half, round(c[2], 3), round(c[2] + h, 3), 0.0])
+
+
+def cart(o, p):
+    """A two-wheeled cart: an open bed with low sides on an axle, its shafts down to the ground in front (+x
+    before "yaw_deg"). "size_m": [length, width, height of the bed's rim]; "load": what stands in it."""
+    f, yaw = _local(p)
+    ln, wd, top = p.get("size_m") or (2.4, 1.3, 1.2)
+    m = p.get("material", "timber")
+    wheel = min(1.3, max(0.7, top * 0.85))
+    floor = wheel * 0.55
+    c = f(0, 0, floor)
+    o.box(p["name"], c, [ln, wd, 0.1], m, yaw)
+    for sy in (-1, 1):
+        o.box(f"{p['name']}_side", f(0, sy * (wd / 2 - 0.03), floor), [ln, 0.06, max(0.25, top - floor)], m, yaw, solid=False)
+        o.pole(f"{p['name']}_wheel", f(0, sy * (wd / 2 + 0.04), wheel / 2), f(0, sy * (wd / 2 + 0.14), wheel / 2), round(wheel, 3), m)
+        o.pole(f"{p['name']}_shaft", f(ln / 2, sy * wd * 0.35, floor), f(ln / 2 + 1.5, sy * wd * 0.35, 0.08), 0.07, m)
+    for sx in (-1, 1):
+        o.box(f"{p['name']}_end", f(sx * (ln / 2 - 0.03), 0, floor), [0.06, wd, max(0.25, top - floor)], m, yaw, solid=False)
+    o.pole(f"{p['name']}_axle", f(0, -wd / 2, wheel / 2), f(0, wd / 2, wheel / 2), 0.09, m)
+    load = str(p.get("load") or "")
+    if load == "jars":
+        n = max(2, int(ln / 0.45))
+        for i in range(n):
+            _jar(o, f"{p['name']}_jar", f((i - (n - 1) / 2) * (ln * 0.8 / n), 0.12 * (-1) ** i, floor + 0.1), 0.75, "tile")
+    elif load in ("sacks", "hay"):
+        o.ball(f"{p['name']}_load", f(0, 0, floor + 0.35), round(wd * 0.95, 3), "canvas" if load == "sacks" else "thatch",
+               size=[ln * 0.9, wd * 0.95, 0.9])
+    o.solids.append([round(c[0], 3), round(c[1], 3), ln / 2, wd / 2 + 0.15, round(c[2] - floor, 3),
+                     round(c[2] - floor + max(top, wheel), 3), round(yaw % 360, 2)])
 
 
 def flock(o, p):
@@ -838,7 +1005,7 @@ KINDS = {"ship": ship, "row": row, "bench": bench, "table": table, "barrel": bar
          "star": star, "lantern": lantern, "block": block, "deck": deck, "building": building, "hull": hull, "mast": mast, "pole": pole, "lamp": lamp,
          "lights": lights, "hill": hill, "tree": tree, "trees": trees, "rock": rock, "rocks": rocks, "wall": wall,
          "fence": fence, "fire": fire, "tent": tent, "stack": stack, "flock": flock, "stars": stars,
-         "rise": rise, "cover": cover}
+         "sheaf": sheaf, "cart": cart, "jars": jars, "rise": rise, "cover": cover}
 
 
 LAND_KINDS = ("rise", "cover")       # laid by rule from the place's sheet (world_land.py), never asked of the plan's writer

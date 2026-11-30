@@ -32,13 +32,13 @@ def test_the_sheets_land_is_read_part_by_part(tmp_path):
 
     def ask(jobs):
         seen.extend(jobs)
-        return {j["id"]: {"cover": "Straw.", "thick": "Most", "lies": "low hills" if j["id"].startswith("far") else "Level ground"}
+        return {j["id"]: {"cover": "Straw.", "thick": "Most", "lies": "low hills" if j["id"].startswith("far") else "Level ground", "also": "Stones."}
                 for j in jobs if j["id"] != "middle_centre"}
     got = CC.read_land(pic, ask, 0.25)
-    assert len(seen) == 9 and all(Path(j["image"]).exists() and set(j["ask"]) == {"cover", "thick", "lies"} for j in seen)
+    assert len(seen) == 9 and all(Path(j["image"]).exists() and set(j["ask"]) == {"cover", "thick", "lies", "also"} for j in seen)
     assert len(got) == 8 and ("middle", "centre") not in [(c["row"], c["col"]) for c in got]
     far = next(c for c in got if c["row"] == "far")
-    assert far == {"row": "far", "col": far["col"], "cover": "straw", "thick": "thick", "lies": "low hills"}
+    assert far == {"row": "far", "col": far["col"], "cover": "straw", "thick": "thick", "lies": "low hills", "also": "stones"}
     # a far part is cut with its sky; the near parts are the picture's foot
     assert Image.open(tmp_path / "sheet_land" / "near_left.png").size[1] < 200 * 0.45
     assert Image.open(tmp_path / "sheet_land" / "far_left.png").size[1] > Image.open(pic).size[1] * 0.75 * 0.2
@@ -55,7 +55,8 @@ def test_the_land_rolls_and_grows_as_the_sheet_shows_and_keeps_the_stage():
     assert any(p["name"].endswith("_back") for p in covers) and any("_back_" in p["name"] for p in rises)
     for p in rises:                        # no rise stands as a dome
         assert p["size_m"][2] <= min(p["size_m"][:2]) / 5 + 0.01
-    assert not any(p["name"].startswith("cover_far") for p in covers)   # (the far ring: colour and rise alone)
+    # (the far ring: colour, rise, and scrub as few large masses)
+    assert all(p["form"] == "bush" and p["tile_m"] > 30 for p in covers if p["name"].startswith("cover_far"))
     assert plan["materials"]["land_near_centre_crop"] == {"like": "crop", "color": "#462311", "color2": "#462311"}
     w = WP.build(plan)
     o = WP._Out()
@@ -66,7 +67,7 @@ def test_the_land_rolls_and_grows_as_the_sheet_shows_and_keeps_the_stage():
     assert max(WP.land_z(o, p["at"][0], p["at"][1]) for p in rises) > 5
     assert all(e["material"] in w["materials"] for e in w["structure"])
     grown = [e for e in w["structure"] if e.get("name", "").startswith("cover_")]
-    assert 200 < len(grown) < 4000
+    assert 200 < len(grown) < 9000
     # on the stage and by a spot nothing stands high; nothing grows in the pump house
     for e in grown:
         if e["kind"] != "ball":
@@ -83,3 +84,46 @@ def test_the_land_rolls_and_grows_as_the_sheet_shows_and_keeps_the_stage():
 
 def test_a_sheet_without_its_land_leaves_the_plan_as_it_was():
     assert WL.lay(PLAN, {"land": LAND[:3]}, COLS) is PLAN and WL.lay(PLAN, {}, COLS) is PLAN
+
+
+def test_straw_lies_flat_grass_stands_in_blades_and_far_land_carries_scrub():
+    land = [dict(c, cover="straw", thick="thick", also="bushes") if c["row"] == "near" else
+            dict(c, cover="dry grass", thick="thick") for c in LAND]
+    plan = WL.lay(json.loads(json.dumps(PLAN)), {"land": land}, COLS)
+    w = WP.build(plan)
+    straw = [e for e in w["structure"] if e.get("name", "").startswith("cover_near")]
+    # strewn straw: flat patches and stalks lying on the ground, nothing standing
+    assert {e["kind"] for e in straw} == {"ball", "pole"}
+    assert all(e["size_m"][2] < 0.2 for e in straw if e["kind"] == "ball")
+    assert all(abs(e["to"][2] - e["from"][2]) < 0.15 for e in straw if e["kind"] == "pole")
+    grass = [e for e in w["structure"] if e.get("name", "").startswith("cover_middle")]
+    blades = [e for e in grass if e.get("up")]
+    assert len(blades) >= len(grass) / 2 and all(e["size_m"][2] > 1.5 * e["size_m"][0] for e in blades)
+    # what stands scattered in it is its own cover, thin, in its own colour
+    also = [e for e in w["structure"] if e.get("name", "").startswith("also_near")]
+    assert also and {e["material"] for e in also} == {"scrub"} and len(also) < len(straw)
+    far = [e for e in w["structure"] if e.get("name", "").startswith("cover_far")]
+    assert far and all(e["size_m"][0] > 3 for e in far) and {e["material"] for e in far} == {"scrub"}
+
+
+def test_a_field_has_its_sheaves_carts_jars_and_bushes():
+    sys.path.insert(0, str(A / "sets"))
+    import layout as LY
+    w = WP.build({"schema": "world/1", "parts": [
+        {"kind": "sheaf", "name": "sheaf", "at": [3, 2, 0], "height_m": 1.6},
+        {"kind": "stack", "name": "heap", "at": [-5, 4, 0], "diameter_m": 2.0, "height_m": 1.8},
+        {"kind": "cart", "name": "cart", "at": [6, 6, 0], "size_m": [2.4, 1.3, 1.2], "load": "jars", "yaw_deg": 30},
+        {"kind": "jars", "name": "pots", "at": [-3, 5, 0], "count": 5, "height_m": 0.8},
+        {"kind": "trees", "name": "scrub", "area": [[8, 8], [14, 14]], "count": 4, "height_m": [0.5, 0.9]}]})
+    kinds = {e["name"]: set() for e in w["structure"]}
+    for e in w["structure"]:
+        kinds[e["name"]].add(e["kind"])
+    assert kinds["sheaf"] == {"cone", "pole"} and kinds["heap"] == {"ball", "cone"}
+    down = [e for e in w["structure"] if e["name"] == "sheaf" and e.get("up") == [0, 0, -1]]
+    assert len(down) == 1 and down[0]["base"][2] == 1.6                # (its head spreads upward to its full height)
+    assert sum(e["name"] == "cart_wheel" for e in w["structure"]) == 2 and "cart_jar" in kinds
+    assert kinds["scrub"] == {"ball"} and not any(e["material"] == "timber" for e in w["structure"] if e["name"] == "scrub")
+    assert sorted(round(s[5], 2) for s in w["solids"]) == [0.8, 1.2, 1.6, 1.8]      # (bushes stop nobody)
+    ex = LY.expand({"size_m": [12, 6, 8], "structure": w["structure"], "lights": [], "fixtures": [], "props": []}, {})
+    cones = [p for p in ex["prims"] if p["m"] == "cone"]
+    assert len(cones) == 3 and all("z" in p for p in cones)

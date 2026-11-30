@@ -186,7 +186,10 @@ def test_a_heap_is_one_mass_and_a_star_no_sheet():
                           {"kind": "star", "name": "hung star", "at": [3, 3, 2.5], "diameter_m": 0.5},
                           {"kind": "hill", "name": "knoll", "at": [0, 300, 0], "size_m": [120, 100, 30]}]))
     rick = [e for e in w["structure"] if e["name"] == "rick"]
-    assert len(rick) == 1 and abs(rick[0]["center"][2] + rick[0]["size_m"][2] / 2 - 2.0) < 1e-6
+    # (one mass from the ground: a rounded body drawn up to a blunt point at the heap's own height)
+    body, top = [e for e in rick if e["kind"] == "ball"], [e for e in rick if e["kind"] == "cone"]
+    assert len(rick) == 2 and body[0]["center"][2] - body[0]["size_m"][2] / 2 < 0
+    assert abs(top[0]["base"][2] + top[0]["height_m"] - 2.0) < 1e-6 and top[0]["base"][2] < body[0]["center"][2] + body[0]["size_m"][2] / 2
     assert not [e for e in w["structure"] if e["kind"] == "box"]                 # (no flat sheet behind the star)
     assert len([e for e in w["structure"] if e["name"] == "hung star_ray"]) == 5
     # a rise meets the ground at its stated width, at a slope
