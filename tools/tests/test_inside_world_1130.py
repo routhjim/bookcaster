@@ -104,8 +104,26 @@ def test_the_books_time_and_country_is_told_to_every_step_that_writes_a_place():
     import place_spec as PS
     p = PS.prompt("Byre (inside)", ["by the pump"], ["she works the pump"], "A byre.", "a made-up age and land")
     assert p.startswith("The story's time and country: a made-up age and land.") and "what that time and country had in its place" in p
-    assert "time and country" not in PS.prompt("Byre (inside)", ["by the pump"], ["she works the pump"], "A byre.")
+    assert "The story's time and country:" not in PS.prompt("Byre (inside)", ["by the pump"], ["she works the pump"], "A byre.")
     assert "build what it had in its place" in WQ.prompt(SPEC, None, "night", "", "a made-up age and land")
     assert "never\nthat thing" in WS.prompt(SPEC, "night", "", "a made-up age").replace("never that thing", "never\nthat thing")
     src = (A / "story_keys.py").read_text()
     assert src.count("self.period_args()") >= 2
+
+
+def test_a_places_period_is_plain_words_and_the_kit_is_worked_out_not_asked():
+    import place_spec as PS
+    p = PS.prompt("Byre (inside)", ["by the pump"], ["she works the pump"], "A byre.")
+    assert "PERIODS" not in p and "time and country in a few plain words" in p
+    for words, kit in (("a far land, c. 4 BC", "rural_traditional"), ("the 3rd century BC", "rural_traditional"),
+                       ("northern lands around 1000 AD", "medieval"), ("London, 1888", "victorian"),
+                       ("the 18th century", "georgian"), ("a starship in the far future", "far_future"),
+                       ("1962", "modern"), ("medieval", "medieval"), ("far future", "far_future"),
+                       ("a time of legend", "not stated"), ("", "not stated")):
+        assert PS.kit_period(words) == kit, (words, PS.kit_period(words))
+    spec = PS.of_its_time({"period": "an age of bronze", "place": "Byre"}, "")
+    assert spec["period_words"] == "an age of bronze" and spec["period"] == "not stated"
+    spec = PS.of_its_time({"period": "medieval"}, "a far land, c. 4 BC")        # (the book's own goes before the writer's)
+    assert spec == {"period": "rural_traditional", "period_words": "a far land, c. 4 BC"}
+    assert PS.period_words({"period": "far_future"}) == "far future" and PS.period_words({"period": "not stated"}) == ""
+    assert PS.period_words(spec) == "a far land, c. 4 BC"

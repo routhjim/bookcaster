@@ -73,7 +73,7 @@ def read(txt: str) -> dict:
 
 def prompt(spec: dict) -> str:
     room = re.sub(r"^\s*(inside|outside)\s*:\s*", "", str(spec.get("_director_room") or spec.get("room") or ""), flags=re.I)
-    return ASK.format(place=spec.get("place") or "", period=str(spec.get("period") or "not stated").replace("_", " "),
+    return ASK.format(place=spec.get("place") or "", period=str(spec.get("period_words") or spec.get("period") or "not stated").replace("_", " "),
                       room=room.strip() or "not stated", most=MOST)
 
 

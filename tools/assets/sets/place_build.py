@@ -424,7 +424,7 @@ def with_concept(spec: dict, concept: dict) -> dict:
         # (what the place is, in the director's own words and its period: the kind's name alone drew any cabin)
         inside = re.sub(r"^\s*(inside|outside)\s*:\s*", "", str(spec.get("_director_room") or spec.get("room") or ""),
                         flags=re.I).strip().rstrip(".")
-        inside = f"{str(spec.get('period') or '').replace('_', ' ')}: {inside}".strip(": ")
+        inside = f"{str(spec.get('period_words') or spec.get('period') or '').replace('_', ' ')}: {inside}".strip(": ")
         sf = concept.get("surfaces") or {}                   # (its surfaces as the picture shows them)
         walls = "; ".join(f"the {k}: {str(sf[k]).strip().rstrip('.')}" for k in ("walls", "floor") if sf.get(k))
         sp.update(kind="cockpit", openings=[], relations=[], pieces=[{
@@ -691,7 +691,7 @@ def with_dressing(spec: dict, dress: dict, rules: dict | None = None) -> dict:
             pid = f"d{n_new}"
         kd = kd if kd and (L.PK.get(kd) or {}).get("placement") in ("floor", "surface") else None
         # (made from words alone, its age is said in them: no picture of the place tells its maker)
-        age = str(sp.get("period") or "").strip()
+        age = str(sp.get("period_words") or sp.get("period") or "").replace("_", " ").strip()
         piece = {"id": pid, "kind": kd or "work_piece", "phrases": [],
                  "look": f"{it}; {age}" if age and age.lower() not in it.lower() else it, "against": "not stated",
                  "_dressing": True, "_picture": True,
@@ -975,7 +975,7 @@ def outdoors(sp: dict, spec: dict, concept: dict) -> dict:
     concept = dict(concept, land=present_only(concept.get("land")))
     if str(concept.get("land") or "").strip():     # (its picture was drawn anew as the whole place: those words)
         land = f"{str(concept['land']).strip().rstrip('.')}. With {land[0].lower() + land[1:]}" if land else str(concept["land"]).strip().rstrip(".")
-    land = f"{str(spec.get('period') or '').replace('_', ' ')}: {land}".strip(": ") if spec.get("period") != "not stated" \
+    land = f"{str(spec.get('period_words') or spec.get('period') or '').replace('_', ' ')}: {land}".strip(": ") if spec.get("period") != "not stated" \
         else land
     sf = concept.get("surfaces") or {}
     said = "; ".join(f"{k}: {str(v).strip().rstrip('.')}" for k, v in (("the ground", sf.get("floor")),
@@ -1026,7 +1026,7 @@ def outdoors(sp: dict, spec: dict, concept: dict) -> dict:
     # the panorama is drawn from what the picture shows far off, its ground and its sky, in words alone: with the
     # picture as its reference, or the place's own words, it had the place's buildings in it again, close by
     far = str(concept.get("far") or "").strip().rstrip(".")
-    per = str(spec.get("period") or "").replace("_", " ")
+    per = str(spec.get("period_words") or spec.get("period") or "").replace("_", " ")
     far_look = "; ".join(x for x in (
         f"{per}: {far}".strip(": ") if per != "not stated" else far,
         "; ".join(f"{k}: {str(v).strip().rstrip('.')}" for k, v in (("the ground", sf.get("floor")), ("overhead", sf.get("ceiling"))) if v),
@@ -1145,7 +1145,7 @@ def open_floor(sp: dict, spec: dict, concept: dict) -> dict:
     ids = {p["id"] for p in pcs}
     land = re.sub(r"^\s*(inside|outside)\s*:\s*", "", str(spec.get("_director_room") or spec.get("room") or ""),
                   flags=re.I).strip().rstrip(".")
-    per = str(spec.get("period") or "").replace("_", " ")
+    per = str(spec.get("period_words") or spec.get("period") or "").replace("_", " ")
     land = f"{per}: {land}".strip(": ") if per != "not stated" else land
     sf = concept.get("surfaces") or {}
     stage = picture_stage(concept) if concept.get("concept") else {}
@@ -1585,7 +1585,7 @@ def with_crowd(spec: dict) -> dict:
     if not n:
         return spec
     sp = json.loads(json.dumps(spec))
-    period = str(sp.get("period") or "").replace("_", " ")
+    period = str(sp.get("period_words") or sp.get("period") or "").replace("_", " ")
     lead = bool(str(spec.get("_crowd_who") or "").strip()) and len(terms) > 1
     seen_of = {}
     for i in range(n):

@@ -71,6 +71,63 @@ def passage(timeline: list, plan: dict, ids: list, all_ids: list) -> str:
     return SP.span(timeline, t0 - 2.0, t1)
 
 
+# A place's period is the story's own, in plain words ("period_words": the book's, else what the place's writer
+# read from the passage). The set builder's kits and the library's records know a few named periods only (KINDS
+# "PERIODS": the kits' own names): which of them a period is nearest to is worked out here, never asked. (Asked to
+# choose its period from that list, the writer of a stable of 4 BC could say nothing older than "medieval", 11-30.)
+KIT_WORDS = (("far_future", r"future|space|starship|spacecraft|interstellar|galact|sci-?fi"),
+             ("rural_traditional", r"ancient|antiquity|biblical|roman|greek|egypt|bronze age|iron age|stone age|"
+                                   r"prehistor|classical|judea|mesopotam|persia"),
+             ("medieval", r"medieval|middle ages|viking|saxon|norman|feudal|crusade|gothic"),
+             ("early_modern", r"tudor|elizabethan|jacobean|stuart|renaissance|early modern|restoration"),
+             ("georgian", r"georgian|regency|napoleonic|colonial"),
+             ("victorian", r"victorian|gaslight|dickensian"),
+             ("edwardian", r"edwardian|belle epoque|great war|first world war"),
+             ("modern", r"modern|contemporary|present day|today|world war|cold war|jazz age"))
+KIT_YEARS = ((500, "rural_traditional"), (1500, "medieval"), (1714, "early_modern"), (1837, "georgian"),
+             (1901, "victorian"), (1919, "edwardian"), (2100, "modern"))
+
+
+def kit_period(words: str) -> str:
+    """The kit's period a time and country in plain words is nearest to: by the year it names, else by its words;
+    "not stated" when it tells neither."""
+    t = str(words or "").lower().replace("_", " ")
+    if t.strip() in KINDS["PERIODS"] or t.strip().replace(" ", "_") in KINDS["PERIODS"]:
+        return t.strip().replace(" ", "_")
+    year = None
+    m = re.search(r"(\d{1,2})(?:st|nd|rd|th)[ -]century(?:\s*(bc|bce|b\.c\.))?", t)
+    if m:
+        year = (int(m.group(1)) - 1) * 100 + 50
+        year = -year if m.group(2) else year
+    else:
+        m = re.search(r"(?<![\d.])(\d{1,4})\s*(bce|bc|b\.c\.|ad|ce|a\.d\.)", t) or re.search(r"(bce|bc|ad|ce)\s*(\d{1,4})", t) \
+            or re.search(r"(?<![\d.])(\d{3,4})(?![\d.])", t)
+        if m:
+            g = [x for x in m.groups() if x]
+            n = int(next(x for x in g if x.isdigit()))
+            era = next((x for x in g if not x.isdigit()), "")
+            year = -n if era.startswith("b") else n
+    if year is not None:
+        return next((k for top, k in KIT_YEARS if year < top), "far_future")
+    return next((k for k, pat in KIT_WORDS if re.search(pat, t)), NOT)
+
+
+def of_its_time(spec: dict, book_period: str = "") -> dict:
+    """The spec with its period settled: "period_words" the book's own time and country, else the writer's; "period"
+    the kit's period nearest to it."""
+    words = " ".join(str(book_period or "").split()) or str(spec.get("period") or "").strip()
+    words = "" if words.lower() == NOT else words
+    return dict(spec, period_words=words, period=kit_period(words))
+
+
+def period_words(spec: dict) -> str:
+    """A place's time and country in words, for whoever draws or describes it ("" when not stated). A spec written
+    before the kits' names stopped being asked for has only the kit's name: that, in words."""
+    s = spec.get("sheet", spec)
+    w = str(s.get("period_words") or s.get("period") or "").replace("_", " ").strip()
+    return "" if w.lower() == NOT else w
+
+
 OF_ITS_TIME = (
     "The story's time and country: {period}. Every thing of the place is of that time and country. Where the "
     "passage, a shot line or a place phrase names a thing that time and country did not have (a slip of whoever "
@@ -98,7 +155,8 @@ def prompt(place: str, phr: list, actions: list, psg: str, period: str = "") -> 
         '"outside": <one phrase: what is seen outside this place, through its windows or canopy, as the text and the '
         'shot lines tell it; "" when they say nothing of it>, '
         '"schema": "place_spec/1", "place": <the place name>, "kind": <one of ROOM_KINDS>, '
-        '"period": <one of PERIODS or "not stated">, "size": <one of SIZES>, '
+        '"period": <the story\'s time and country in a few plain words, as the passage shows it, or "not stated">, '
+        '"size": <one of SIZES>, '
         '"openings": [{"id": "o1", "kind": <window|door|fireplace>, "wall": <north|south|east|west|not stated>, '
         '"words": <the text\'s words for it or "">}], '
         '"pieces": [{"id": "p1", "kind": <one of PIECE_KINDS>, "look": <one line: material, colour, condition, style>, '
@@ -106,7 +164,7 @@ def prompt(place: str, phr: list, actions: list, psg: str, period: str = "") -> 
         '"gives_light"?: true, "longest_m"?: <metres>, "hangs_m"?: <metres>}], '
         '"relations": [{"a": <id>, "rel": <one of RELATIONS>, "b": <id>}], '
         '"named_places": {<each place phrase verbatim>: <a piece or opening id, or "floor">}}\n'
-        f"ROOM_KINDS: {', '.join(k['ROOM_KINDS'])}\nPERIODS: {', '.join(k['PERIODS'])}\nSIZES: {', '.join(k['SIZES'])}\n"
+        f"ROOM_KINDS: {', '.join(k['ROOM_KINDS'])}\nSIZES: {', '.join(k['SIZES'])}\n"
         f"PIECE_KINDS: {', '.join(k['PIECE_KINDS'])}\nRELATIONS: {', '.join(k['RELATIONS'])}\n"
         "Include every piece a place phrase or shot line names, and the usual furnishing of such a room. A piece is "
         "the very thing the words name, never a piece made for another use standing in for it: a thing of the place "
@@ -171,8 +229,8 @@ def validate(spec, phr: list) -> list:
     for key, lst in (("kind", KINDS["ROOM_KINDS"]), ("size", KINDS["SIZES"])):
         if spec.get(key) not in lst:
             f.append(f'"{key}" must be one of: {", ".join(lst)}')
-    if spec.get("period") not in KINDS["PERIODS"] + [NOT]:
-        f.append('"period" must be one of PERIODS or "not stated"')
+    if not isinstance(spec.get("period"), str) or not spec["period"].strip():
+        f.append('"period" must be the story\'s time and country in a few words, or "not stated"')
     ids = {}
     for o in spec.get("openings") or []:
         if not isinstance(o, dict) or o.get("kind") not in KINDS["OPENINGS"]:
@@ -740,7 +798,7 @@ Answer with the three sentences only."""
 
 
 def whole(place: str, spec: dict, acts: list, psg: str, url: str, cache: Path) -> str:
-    per = str(spec.get("period") or "").replace("_", " ")
+    per = period_words(spec)
     txt = ask(url, WHOLE_ASK.format(place=place, period=f", as it was in a {per} time" if per and per != "not stated" else "",
                                     story=psg, shots="\n".join(f"- {a}" for a in acts) or "(none)",
                                     room=str(spec.get("room") or "").strip() or "(none)"), cache)
@@ -807,6 +865,7 @@ def write(plan: dict, all_ids: list, timeline: list, place: str, url: str, cache
             spec["_floor_phrases"] = fl
     out = dict(spec or {}, _prompt_sha=hashlib.sha256(base.encode()).hexdigest()[:16], _asks=asks,
                _phrases=phr, _shots=ids)
+    out = of_its_time(out, period)           # (its time and country in words; the kit's period worked out from them)
     # the director's own set-sheet line for the place, as the plan carries it (what lies outside a vehicle's cabin
     # is said there and nowhere else)
     out["_director_room"] = next((plan[i][0].get("room") for i in ids if plan[i][0].get("room")), "")

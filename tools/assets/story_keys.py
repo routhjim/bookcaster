@@ -859,6 +859,10 @@ def keep_looks(before: dict, spec: dict) -> int:
     own pieces drawn and shaped again (three of six, 6 minutes, and its seats' stances after them, 11-28). A piece
     of the new spec is the old one when the plan names it by a phrase the old one had, or when it is the only
     piece of its kind in both. -> how many pieces took their earlier look (and size)."""
+    # (not across a change of the place's time and country: a look given for another age is not kept, or the
+    # coopered barrel of a stable first written "medieval" outlived the book's own 4 BC, 11-30)
+    if before.get("sheet", before).get("period_words") != spec.get("sheet", spec).get("period_words"):
+        return 0
     old = [p for p in (before.get("sheet", before).get("pieces") or []) if isinstance(p, dict) and p.get("look")]
     new = [p for p in (spec.get("sheet", spec).get("pieces") or []) if isinstance(p, dict)]
     low = lambda p: {str(x).strip().lower() for x in p.get("phrases") or []}
@@ -1095,7 +1099,7 @@ class Story:
         from PIL import Image
         spec = json.loads((d / "place_spec.json").read_text())
         style = self.book / "art_style.txt"
-        per = str(spec.get("period") or "").replace("_", " ").strip()
+        per = str(spec.get("period_words") or spec.get("period") or "").replace("_", " ").strip()
         words = DRESS_WORDS.format(
             station=rec["station"], use=rec.get("use") or "place", dressing="; ".join(rec["dressing"]),
             room=re.sub(r"^\s*(inside|outside)\s*:\s*", "", str(spec.get("_director_room") or spec.get("room") or ""),
@@ -1173,7 +1177,7 @@ class Story:
         d = self.d(place)
         s = sp.get("sheet", sp)
         style = self.book / "art_style.txt"
-        per = str(s.get("period") or "").replace("_", " ").strip()
+        per = str(s.get("period_words") or s.get("period") or "").replace("_", " ").strip()
         room = str(s.get("whole") or s.get("room") or "").strip()
         hour = f" at {tod}" if tod and tod != "day" else " by day" if tod else ""
         inside = str(s.get("kind") or "") not in ("", "outdoors")
@@ -1302,7 +1306,7 @@ class Story:
             style = self.book / "art_style.txt"
             # (the whole place in the spec's own words, when it has them: the set sheet's may name one part only)
             room = str(spec.get("whole") or spec.get("room") or "").strip()
-            per = str(spec.get("period") or "").replace("_", " ").strip()
+            per = str(spec.get("period_words") or spec.get("period") or "").replace("_", " ").strip()
             words = OPEN_ROUND_WORDS.get(str(con.get("around") or ""), OPEN_WORDS).format(
                 room=(f"{per[0].upper() + per[1:]}: " if per and per != "not stated" else "") + room,
                 inside=re.sub(r"^\s*(inside|outside)\s*:\s*", "", str(spec.get("_director_room") or ""), flags=re.I).strip(),
