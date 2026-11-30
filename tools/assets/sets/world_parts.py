@@ -510,7 +510,7 @@ def land_z(o, x, y):
 
 # what grows or lies, by its form, as the things of one 4 m tile when it stands thick: (how many, each one's width
 # least and most, its height least and most, a low bed under them as a share of the tile or None)
-TILES = {"crop": (7, (0.5, 0.9), (0.9, 1.3), 0.55), "grass": (7, (0.4, 0.8), (0.35, 0.7), None),
+TILES = {"crop": (7, (0.5, 0.9), (0.9, 1.3), 0.55), "grass": (10, (0.4, 0.8), (0.35, 0.7), None),
          "straw": (5, (0.9, 1.7), (0.05, 0.09), None), "bush": (2, (0.8, 1.6), (0.5, 1.1), None),
          "stones": (3, (0.3, 0.9), (0.2, 0.5), None)}
 TILE_KINDS = 3             # how many different tiles of a form are made; each clone is one of them, turned
@@ -527,7 +527,8 @@ def _thing(form, r, x, y, w, h, wide):
     ("pole", [x, y, z], [x, y, z], d). Heights are the thing's own: a clone on low ground presses them down."""
     out = []
     if form == "grass":            # a tuft: a low root mass and blades fanned out of it
-        out.append(("ball", [x, y, h * 0.05], [w * 0.4, w * 0.4, h * 0.2], None))
+        # (its root in a flat patch of its own litter: the ground between tufts is not swept bare)
+        out.append(("ball", [x, y, 0.0], [w * (1.2 + r()), w * (0.8 + 0.6 * r()), 0.07], None))
         for i in range(BLADES):
             a, lean = 2 * math.pi * (i + r()) / BLADES, 0.15 + 0.6 * r()
             ln = h * (0.7 + 0.6 * r())
