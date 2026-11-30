@@ -44,3 +44,26 @@ def test_every_model_script_takes_a_url_and_sends_words_only():
 def test_no_server_set_is_none(monkeypatch):
     monkeypatch.delenv("BOOKCASTER_DIRECTOR_URL", raising=False)
     assert SK.director_url() is None
+
+
+def test_a_server_that_lists_its_models_and_refuses_requests_is_not_the_director(monkeypatch):
+    import http.server
+    import threading
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
+
+        def do_POST(self):
+            self.send_response(503); self.end_headers(); self.wfile.write(b"{}")
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("BOOKCASTER_DIRECTOR_URL", f"http://127.0.0.1:{srv.server_port}/v1/chat/completions")
+    monkeypatch.setattr(SK, "log", lambda m: None)
+    try:
+        assert SK.director_url() is None
+    finally:
+        srv.shutdown()

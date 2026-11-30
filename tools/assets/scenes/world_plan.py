@@ -24,6 +24,7 @@ import world_parts as WP  # noqa: E402
 
 SEED = 7
 MAX_ASKS = 3
+SERVER_FAILED = 3          # this script's exit when the model's server failed (1: a plan written with faults)
 CLEAR_R_M = 1.5            # the middle of the stage is kept clear of solids: the people stand there
 HILL_OFF_M = 60.0          # a hill's nearest edge is at least this far beyond the stage
 HORIZON_M = 2000           # a ground or water at least this wide: the world reaches the horizon
@@ -567,7 +568,11 @@ def main():
     url = a[a.index("--url") + 1] if "--url" in a else "http://127.0.0.1:18100/v1/chat/completions"
     cache = Path(a[a.index("--cache") + 1]) if "--cache" in a else None
     out.with_suffix(".prompt.txt").write_text(prompt(spec, concept, time, mood))
-    plan, fl, n = write(spec, concept, time, url, cache, mood=mood)
+    try:
+        plan, fl, n = write(spec, concept, time, url, cache, mood=mood)
+    except OSError as e:                      # (the server's failure, not the plan's: said so, to be asked elsewhere)
+        print(f"world plan: the model's server failed: {e}")
+        return SERVER_FAILED
     if plan is None:
         print("world plan: no answer that is JSON")
         return 1
