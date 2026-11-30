@@ -868,6 +868,8 @@ def keep_looks(before: dict, spec: dict) -> int:
     low = lambda p: {str(x).strip().lower() for x in p.get("phrases") or []}
     n, used = 0, set()
     for p in new:
+        if p.get("_was"):                  # (a look changed to its own time's thing is not changed back)
+            continue
         same = [o for o in old if o.get("kind") == p.get("kind") and id(o) not in used]
         hit = next((o for o in same if low(o) & low(p)), None)
         if not hit and len(same) == 1 and sum(q.get("kind") == p.get("kind") for q in new) == 1 \

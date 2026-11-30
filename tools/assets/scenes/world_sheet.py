@@ -91,15 +91,22 @@ Write the description again so that every thing in it is one that time and count
 material or a design that came later, or that belongs to another country, is replaced by what people there and then
 used for the same purpose, in the same place in the set, with what it is made of and its colour; the thing it
 replaces is not named at all. Everything else stays as it is, word for word where it can.
-Reply with the paragraph only."""
+{known}Reply with the paragraph only."""
 
 
-def of_then(said: str, period: str, url: str, cache: Path | None) -> str:
+def of_then(said: str, period: str, url: str, cache: Path | None, spec: dict | None = None) -> str:
     """The description with what its time and country did not have replaced by what they had; the description
-    itself when the answer is no paragraph."""
+    itself when the answer is no paragraph. The things the place's own pieces were changed from (place_spec
+    things_of_then: a piece's "_was") are named to it with what each became: asked about the whole paragraph, a
+    thing it had ruled out when asked about it alone was let stand."""
     if not period.strip():
         return said
-    got = clean(ask(url, THEN_ASK.format(period=period.strip(), said=said), cache))
+    s = (spec or {}).get("sheet", spec or {})
+    swaps = [(str(p["_was"]).split(",")[0].strip(), str(p.get("look") or "").strip())
+             for p in s.get("pieces") or [] if isinstance(p, dict) and p.get("_was") and p.get("look")]
+    known = ("These are already known not to be of that time and country, each with what stands in its place:\n"
+             + "\n".join(f"- {a}: instead, {b}" for a, b in swaps) + "\n") if swaps else ""
+    got = clean(ask(url, THEN_ASK.format(period=period.strip(), said=said, known=known), cache))
     return got or said
 
 
@@ -142,7 +149,7 @@ def main():
         was = got
         try:
             got = of_then(got, opt("--period"), opt("--url") or "http://127.0.0.1:18100/v1/chat/completions",
-                          Path(opt("--cache")) if opt("--cache") else None)
+                          Path(opt("--cache")) if opt("--cache") else None, spec)
         except OSError:
             pass
         if got != was:
