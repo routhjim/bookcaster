@@ -526,20 +526,54 @@ SHEET_ASK = ("This is a drawing of a film set with nobody in it. List everything
              "where it is (near, middle distance or far; left, centre or right); about how large in metres; what it "
              "is made of and its colour. Count lights and lit windows too. No other text.")
 SHEET_MOST = 24
+# the land of the sheet, part by part: what the land of its world is laid from (world_land.py)
+LAND_COVERS = ("bare earth", "short grass", "tall grass", "grain", "bushes", "stones", "sand", "snow", "water", "trees")
+LAND_LIES = ("level", "rising", "low hill", "high hill", "falling")
+LAND_PARTS = [(r, c) for r in ("near", "middle", "far") for c in ("left", "centre", "right")]
+LAND_ASK = ("Look only at the ground and the land in this drawing, not at the things standing on it. Divide the land "
+            "into nine parts: near (the bottom of the picture), middle, and far (up to the horizon), each left, "
+            "centre and right. Answer nine lines in this order: " + ", ".join(f"{r} {c}" for r, c in LAND_PARTS)
+            + ". Each line as: the part; what covers the ground there (one of: " + ", ".join(LAND_COVERS)
+            + "); how thickly it grows or lies (thick, thin or none); how the land lies there against the ground at "
+            "the bottom of the picture (one of: " + ", ".join(LAND_LIES) + "). No other text.")
+HORIZON_ASK = ("How far down this picture does the sky end and the land begin, as a percent of the picture's height "
+               "from its top? Answer with a number only.")
+
+
+def land_of(text) -> list:
+    """The nine parts of a sheet's land from the answer's lines; parts the answer does not give are left out."""
+    out = {}
+    for ln in str(text or "").splitlines():
+        low = re.sub(r"\s+", " ", ln.lower())
+        hit = next(((r, c, m) for r, c in LAND_PARTS
+                    if (m := re.search(rf"\b{r}\b[ ,\-]*\b{c[:5]}[a-z]*", low))), None)
+        if not hit or hit[:2] in out:
+            continue
+        part, rest = hit[:2], low[hit[2].end():]
+        cover = next((k for k in sorted(LAND_COVERS, key=len, reverse=True) if k in rest), None)
+        lies = next((k for k in sorted(LAND_LIES, key=len, reverse=True) if k in rest), "level")
+        thick = next((k for k in ("none", "thick", "thin") if re.search(rf"\b{k}\b", rest)), "thin")
+        if cover:
+            out[part] = {"row": part[0], "col": part[1], "cover": cover, "thick": thick, "lies": lies}
+    return [out[k] for k in LAND_PARTS if k in out]
 
 
 def read_sheet(picture: Path, ask) -> dict:
     a = ask([{"id": "shows", "image": str(picture), "ask": {"shows": SHEET_ASK}, "max_new_tokens": 700},
              {"id": "surf", "image": str(picture), "ask": {k: ASKS[k] for k in ("light", "far", "floor")},
               "max_new_tokens": 30},
-             {"id": "around", "image": str(picture), "ask": {"around": AROUND_ASK}, "max_new_tokens": 6}])
+             {"id": "around", "image": str(picture), "ask": {"around": AROUND_ASK}, "max_new_tokens": 6},
+             {"id": "land", "image": str(picture), "ask": {"land": LAND_ASK}, "max_new_tokens": 260},
+             {"id": "horizon", "image": str(picture), "ask": {"horizon": HORIZON_ASK}, "max_new_tokens": 6}])
+    hz = re.search(r"\d+(?:\.\d+)?", str((a.get("horizon") or {}).get("horizon") or ""))
     lines = [re.sub(r"^[\s\-\*\d\.\)]+", "", ln).strip() for ln in
              str((a.get("shows") or {}).get("shows") or "").splitlines()]
     surf = {k: re.sub(r"\s+", " ", str((a.get("surf") or {}).get(k) or "")).strip().rstrip(".")
             for k in ("light", "far", "floor")}
     return {"sheet": str(picture), "shows": [ln for ln in lines if len(ln) > 3][:SHEET_MOST],
             "around": around_of((a.get("around") or {}).get("around")), "light": surf["light"], "far": surf["far"],
-            "ground": surf["floor"]}
+            "ground": surf["floor"], "land": land_of((a.get("land") or {}).get("land")),
+            "horizon": round(min(max(float(hz.group(0)) / 100, 0.05), 0.8), 3) if hz else None}
 
 
 def main():

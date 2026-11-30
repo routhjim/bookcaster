@@ -1,0 +1,144 @@
+"""The land of a solid world, laid from its drawn sheet: how the ground lies and what grows on it.
+
+The sheet is read as nine parts (near, middle and far; left, centre and right): what covers the ground in each, how
+thickly, and how the land lies there (concept.read_sheet "land"). Each part's own colour is taken from the picture.
+From that, code lays the land round the stage by rule, so no ground is left bare for want of a named part:
+
+- "rise" parts: the land's rolling, as rounded rises of the height the picture shows, each its part's colour;
+- "cover" parts: what grows, as a few tiles built once and cloned over the ground (world_parts.cover).
+
+The camera of the sheet stands south of the stage looking north: left is west, near is the stage and its rim. What
+lies behind that camera is not in the picture: it is laid as what lies before it, turned about.
+
+    lay(plan, read) -> the plan with its land (its own far hills left out: the land's rises stand for them)
+"""
+import hashlib
+import math
+import random
+
+COLS = ("left", "centre", "right")
+ROWS = ("near", "middle", "far")
+# a row of the picture as a ring round the stage's middle: from and to, in metres beyond the stage's edge
+RINGS = {"near": (0.0, 18.0), "middle": (18.0, 80.0), "far": (80.0, 420.0)}
+# how the land lies, as metres of height in each ring
+LIES = {"level": (0, 0, 0), "rising": (0.6, 4, 18), "low hill": (1.2, 8, 35), "high hill": (1.8, 16, 80),
+        "falling": (0, 0, 0)}
+# what covers the ground, as a form world_parts.cover builds (None: nothing stands on it) and a material like it
+COVERS = {"grain": ("crop", "crop"), "tall grass": ("crop", "dry_grass"), "short grass": ("grass", "dry_grass"),
+          "bushes": ("bush", "greenery"), "stones": ("stones", "stone"), "trees": ("bush", "greenery"),
+          "bare earth": (None, "earth"), "sand": (None, "sand"), "snow": (None, "snow"), "water": (None, "water")}
+TILE_M = {"near": 4.0, "middle": 12.0}        # a tile's side in each ring (the far ring is colour and rise alone)
+STAGE_CLEAR_M = 3.0        # the land stays level this far beyond the stage's edge
+RISES_PER_PART = 3         # a part's rolling: this many rounded rises over one another
+BAND_NEAR = 0.45           # of the picture's land (below its horizon), the lowest share is "near" ...
+BAND_MID = 0.35            # ... the next "middle", the rest up to the horizon "far"
+
+
+def _rnd(*k):
+    return random.Random(int(hashlib.sha1("|".join(map(str, k)).encode()).hexdigest()[:8], 16)).random
+
+
+def colours(picture, horizon: float) -> dict:
+    """{(row, col): "#rrggbb"}: the middle colour of each of the nine parts of the picture's land."""
+    from PIL import Image
+    im = Image.open(picture).convert("RGB")
+    im.thumbnail((240, 240))
+    w, h = im.size
+    top = int(h * min(max(horizon, 0.05), 0.8))
+    land = h - top
+    rows = {"far": (top, top + int(land * (1 - BAND_NEAR - BAND_MID))),
+            "middle": (top + int(land * (1 - BAND_NEAR - BAND_MID)), top + int(land * (1 - BAND_NEAR))),
+            "near": (top + int(land * (1 - BAND_NEAR)), h)}
+    out = {}
+    for r, (y0, y1) in rows.items():
+        for i, c in enumerate(COLS):
+            px = sorted(im.crop((w * i // 3, y0, w * (i + 1) // 3, max(y1, y0 + 1))).getdata(), key=sum)
+            if not px:
+                continue
+            # (the middle of the brighter half: a night picture's ground is mostly shadow, and its colour is the
+            # lit part's)
+            m = px[len(px) * 3 // 4]
+            out[(r, c)] = "#%02x%02x%02x" % m
+    return out
+
+
+def _lit(hexc: str, least: float = 70.0) -> str:
+    """A colour raised so its brightest channel is at least `least` of 255 (the hue kept): the set is lit by its
+    own lamps, and a ground painted in the picture's night shadow would stand black."""
+    v = [int(hexc[i:i + 2], 16) for i in (1, 3, 5)]
+    k = least / max(max(v), 1)
+    return hexc if k <= 1 else "#%02x%02x%02x" % tuple(min(255, int(x * k)) for x in v)
+
+
+def _sector(col: str, back: bool):
+    """A column of the picture as a span of bearings (degrees, counter-clockwise from east) round the stage."""
+    a0, a1 = {"left": (120.0, 180.0), "centre": (60.0, 120.0), "right": (0.0, 60.0)}[col]
+    return (-a1, -a0) if back else (a0, a1)
+
+
+def lay(plan: dict, read: dict, cols: dict = None) -> dict:
+    land = {(c.get("row"), c.get("col")): c for c in (read or {}).get("land") or [] if isinstance(c, dict)}
+    if len(land) < 6:
+        return plan
+    if cols is None:
+        try:
+            cols = colours(read["sheet"], float(read.get("horizon") or 0.35))
+        except Exception:                 # noqa: BLE001  (no picture to take colours from: the materials' own)
+            cols = {}
+    st = plan["stage_m"]
+    half = max(st[0], st[1]) / 2
+    mats, parts = dict(plan.get("materials") or {}), []
+    name = plan.get("name") or "land"
+
+    def mat(row, col, like):
+        m = f"land_{row}_{col}_{like}"
+        mats[m] = {"like": like, **({"color": _lit(cols[(row, col)])} if (row, col) in cols else {})}
+        if "color" in mats[m]:
+            mats[m]["color2"] = mats[m]["color"]
+        return m
+    for back in (False, True):
+        for row in ROWS:
+            r0, r1 = (half + RINGS[row][0], half + RINGS[row][1])
+            for col in COLS:
+                c = land.get((row, col))
+                if not c:
+                    continue
+                a0, a1 = _sector(col, back)
+                form, like = COVERS.get(c.get("cover"), (None, "earth"))
+                tag = f"{row}_{col}{'_back' if back else ''}"
+                high = LIES.get(c.get("lies"), LIES["level"])[ROWS.index(row)]
+                if high > 0:
+                    r = _rnd(name, "rise", tag)
+                    for i in range(RISES_PER_PART):
+                        a = math.radians(a0 + (a1 - a0) * (0.2 + 0.6 * r()))
+                        lo = max(r0, half + STAGE_CLEAR_M)
+                        d = lo + (r1 - lo) * (0.35 + 0.5 * r())
+                        # (a rise never reaches onto the stage: neither way wider than its middle's way to it)
+                        most = 2 * (d - math.hypot(st[0], st[1]) / 2 - STAGE_CLEAR_M) * 0.95
+                        wide = min((r1 - r0) * (0.9 + 0.5 * r()), most)
+                        deep = min(wide * (0.7 + 0.5 * r()), most)
+                        if wide < 3:
+                            continue
+                        parts.append({"kind": "rise", "name": f"rise_{tag}_{i}", "_land": True,
+                                      "at": [round(d * math.cos(a), 2), round(d * math.sin(a), 2), 0],
+                                      "size_m": [round(wide, 2), round(deep, 2),
+                                                 round(min(high * (0.6 + 0.6 * r()), min(wide, deep) / 5), 2)],
+                                      "material": mat(row, col, "dry_grass" if like in ("crop", "greenery") else like)})
+                if form and row in TILE_M and c.get("thick") != "none":
+                    parts.append({"kind": "cover", "name": f"cover_{tag}", "_land": True, "form": form,
+                                  "ring_m": list(RINGS[row]),
+                                  "bearing_deg": [a0, a1], "tile_m": TILE_M[row], "stage_m": [st[0], st[1]],
+                                  "thick": c.get("thick") or "thin", "far": row != "near",
+                                  "material": mat(row, col, like)})
+    if not parts:
+        return plan
+    keep = [p for p in plan.get("parts") or [] if not p.get("_land")
+            and not (p.get("kind") == "hill" and any(q["kind"] == "rise" for q in parts))]
+    g = land.get(("near", "centre")) or {}
+    ground = [dict(x) for x in plan.get("ground") or []]
+    if ground and ("near", "centre") in cols and COVERS.get(g.get("cover"), (0, "earth"))[1] != "water":
+        like = ground[0].get("material", "earth")
+        ground[0]["material"] = mat("near", "centre", mats.get(like, {}).get("like", like) if like.startswith("land_") else like)
+    # (rises first: what grows stands on them)
+    return dict(plan, ground=ground, materials=mats,
+                parts=keep + [p for p in parts if p["kind"] == "rise"] + [p for p in parts if p["kind"] == "cover"])
