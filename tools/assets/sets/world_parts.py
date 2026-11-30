@@ -1104,7 +1104,8 @@ def row(o, p):
 
 
 TOWN_SEEN = 0.5            # a far town is at least this wide for every metre it stands off: small, it is not seen
-TOWN_TIERS = 4             # the rows its houses stand in, each higher than the one before it
+TOWN_LEAST = 36           # the houses a far town has at the least
+TOWN_TIERS = 6             # the rows its houses stand in, each higher than the one before it
 
 
 def town(o, p):
@@ -1116,9 +1117,10 @@ def town(o, p):
     ux, uy = -c[0] / dist, -c[1] / dist                    # toward the stage
     sx, sy = (list(p.get("size_m") or [80, 50]) + [50])[:2]
     across, deep = max(float(sx), dist * TOWN_SEEN), max(float(sy), dist * TOWN_SEEN * 0.5)
-    lo, hi = _range(p.get("height_m"), 3.0, 6.0)
+    lo, hi = _range(p.get("height_m"), 3.0, 7.0)
     up = float(p.get("rise_m") or max(across * 0.12, 3 * hi))
-    n, r = int(p.get("count", 28)), _rnd(p["name"])
+    # (a town is many houses: a dozen far off read as a farm)
+    n, r = max(TOWN_LEAST, int(p.get("count", 48))), _rnd(p["name"])
     wall, lit, flat = p.get("wall", "plaster"), float(p.get("lit", 0.7)), p.get("roof", "flat") != "gable"
     yaw = math.degrees(math.atan2(uy, ux))
     z0 = land_z(o, c[0], c[1])
@@ -1129,7 +1131,7 @@ def town(o, p):
     per = max(1, -(-n // TOWN_TIERS))
     for i in range(n):
         tier, k = i // per, i % per
-        w, d, h = 4.5 + 4.0 * r(), 4.5 + 3.0 * r(), lo + (hi - lo) * r()
+        w, d, h = 5.0 + 5.0 * r(), 5.0 + 3.0 * r(), lo + (hi - lo) * r()
         t = (k + 0.5 + (r() - 0.5) * 0.5) / per - 0.5      # along the town
         back = (tier + 0.3 * r()) / TOWN_TIERS - 0.4       # from its front to its back
         x, y = c[0] - uy * t * across - ux * back * deep, c[1] + ux * t * across - uy * back * deep
