@@ -169,3 +169,15 @@ def test_under_a_roof_a_lantern_hangs_from_the_timbers_and_no_sky_stands_in_a_ro
     w = WP.build(plan)
     assert not any(e["name"] == "post" for e in w["structure"]) and any(e["name"] == "cord" for e in w["structure"])
     assert WQ.faults(plan, SPEC) == []                      # (no post in the people's middle)
+
+
+def test_a_spot_by_the_rooms_wall_is_moved_and_the_room_stays_and_a_low_lamp_is_a_lantern():
+    plan = json.loads(json.dumps(PLAN))
+    plan["parts"].append({"kind": "lamp", "name": "dish lamp", "at": [3, 2, 0.9], "height_m": 0.1})
+    assert any("set down as a lantern" in d for d in WQ.mend(plan))
+    plan["spots"] = {"p1": {"at": [-3.9, 1.5]}}             # (in the west wall's own thickness)
+    fl = WQ.faults(plan, SPEC)
+    assert fl and all(x.startswith('spot "p1"') for x in fl)
+    less = WQ.without_faulty(plan, fl, SPEC)
+    assert less and any(p["kind"] == "room" for p in less["parts"]) and WQ.faults(less, SPEC) == []
+    assert less["spots"]["p1"]["at"] != [-3.9, 1.5]
