@@ -24,10 +24,14 @@ RINGS = {"near": (0.0, 18.0), "middle": (18.0, 80.0), "far": (80.0, 420.0)}
 LIES = {"level": (0, 0, 0), "slope": (0.6, 4, 18), "low hills": (1.2, 8, 35), "high hills": (1.8, 16, 80)}
 # what covers the ground, as a form world_parts.cover builds (None: nothing stands on it) and a material like it
 COVERS = {"grain": ("crop", "crop"), "tall grass": ("crop", "dry_grass"), "short grass": ("grass", "grass"),
-          "dry grass": ("grass", "dry_grass"), "straw": ("grass", "crop"),
-          "bushes": ("bush", "greenery"), "stones": ("stones", "stone"), "trees": ("bush", "greenery"),
+          "dry grass": ("grass", "dry_grass"), "straw": ("straw", "crop"),
+          "bushes": ("bush", "scrub"), "stones": ("stones", "stone"), "trees": ("bush", "scrub"),
           "bare earth": (None, "earth"), "sand": (None, "sand"), "snow": (None, "snow"), "water": (None, "water")}
-TILE_M = {"near": 4.0, "middle": 12.0}        # a tile's side in each ring (the far ring is colour and rise alone)
+# what else stands scattered on it, as a second thin cover of its own material
+ALSO = {"bushes": ("bush", "scrub"), "stones": ("stones", "stone"), "trees": ("bush", "scrub")}
+TILE_M = {"near": 4.0, "middle": 12.0}        # a ground cover's tile in each ring
+FAR_TILE_M = 36.0          # the far ring: its colour, its rises, and scrub as few large masses on tiles this wide ...
+FAR_COVER_M = 260.0        # ... out to this far beyond the stage's edge
 STAGE_CLEAR_M = 3.0        # the land stays level this far beyond the stage's edge
 RISES_PER_PART = 3         # a part's rolling: this many rounded rises over one another
 BAND_NEAR = 0.45           # of the picture's land (below its horizon), the lowest share is "near" ...
@@ -146,13 +150,26 @@ def lay(plan: dict, read: dict, cols: dict = None) -> dict:
                                       "at": [round(d * math.cos(a), 2), round(d * math.sin(a), 2), 0],
                                       "size_m": [round(wide, 2), round(deep, 2),
                                                  round(min(high * (0.6 + 0.6 * r()), min(wide, deep) / 5), 2)],
-                                      "material": mat(row, col, "dry_grass" if like in ("crop", "greenery") else like)})
-                if form and row in TILE_M and c.get("thick") != "none":
+                                      "material": mat(row, col, "dry_grass" if like in ("crop", "scrub") else like)})
+                if form and row == "far" and c.get("thick") != "none":
+                    # (far land: no ground cover to be seen, only what stands dark on it, as few large masses)
+                    parts.append({"kind": "cover", "name": f"cover_{tag}", "_land": True, "form": "bush",
+                                  "ring_m": [RINGS[row][0], FAR_COVER_M], "bearing_deg": [a0, a1],
+                                  "tile_m": FAR_TILE_M, "stage_m": [st[0], st[1]], "thick": "thin", "far": True,
+                                  "material": "scrub"})
+                elif form and c.get("thick") != "none":
                     parts.append({"kind": "cover", "name": f"cover_{tag}", "_land": True, "form": form,
                                   "ring_m": list(RINGS[row]),
                                   "bearing_deg": [a0, a1], "tile_m": TILE_M[row], "stage_m": [st[0], st[1]],
                                   "thick": c.get("thick") or "thin", "far": row != "near",
                                   "material": mat(row, col, like)})
+                also = ALSO.get(c.get("also"))
+                if also and also[0] != form and row in TILE_M:
+                    # (what stands scattered in what covers the ground: its own colour, not the ground's)
+                    parts.append({"kind": "cover", "name": f"also_{tag}", "_land": True, "form": also[0],
+                                  "ring_m": list(RINGS[row]), "bearing_deg": [a0, a1], "tile_m": TILE_M[row],
+                                  "stage_m": [st[0], st[1]], "thick": "thin", "far": row != "near",
+                                  "material": also[1]})
     if not parts:
         return plan
     keep = [p for p in plan.get("parts") or [] if not p.get("_land")

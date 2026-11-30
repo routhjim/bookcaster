@@ -18,7 +18,7 @@ les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 act = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 ML = unreal.MathLibrary
 MESHES = {"cube": "/Engine/BasicShapes/Cube", "cylinder": "/Engine/BasicShapes/Cylinder",
-          "sphere": "/Engine/BasicShapes/Sphere"}
+          "sphere": "/Engine/BasicShapes/Sphere", "cone": "/Engine/BasicShapes/Cone"}
 
 
 def _mod(name):
@@ -128,7 +128,7 @@ def build(set_id, level, scene):
     meshes = {k: EAL.load_asset(v) for k, v in MESHES.items()}
     for p in scene["prims"]:
         if "x" in p:
-            if p["m"] == "cylinder":
+            if p["m"] in ("cylinder", "sphere", "cone"):   # (round things: their own axis first)
                 rot = ML.make_rot_from_zx(V(p["z"]), V(p["x"]))
             else:
                 rot = ML.make_rot_from_xz(V(p["x"]), V(p["z"]))

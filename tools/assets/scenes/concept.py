@@ -532,6 +532,7 @@ SHEET_MOST = 24
 LAND_COVERS = ("bare earth", "short grass", "dry grass", "tall grass", "straw", "grain", "bushes", "stones", "sand",
                "snow", "water", "trees")
 LAND_LIES = ("level", "slope", "low hills", "high hills")
+LAND_ALSO = ("bushes", "stones", "trees", "nothing")
 LAND_ASKS = {
     "cover": ("This is one part of a drawing of a place. Look at its ground, not at the things standing on it. What "
               "covers most of the ground? Answer with exactly one of: " + ", ".join(LAND_COVERS) + "."),
@@ -539,6 +540,8 @@ LAND_ASKS = {
               "bushes, stones)? Answer with exactly one word: most, some or none."),
     "lies": ("How does the land lie in this picture: is it level ground, a slope, low hills, or high hills? Answer "
              "with exactly one of: " + ", ".join(LAND_LIES) + "."),
+    "also": ("Besides what covers the ground in this picture, what stands scattered on it here and there? Answer "
+             "with exactly one of: " + ", ".join(LAND_ALSO) + "."),
 }
 HORIZON_ASK = ("How far down this picture does the sky end and the land begin, as a percent of the picture's height "
                "from its top? Answer with a number only.")
@@ -558,7 +561,8 @@ def land_of(answers: dict) -> list:
         if cover:
             out.append({"row": r, "col": c, "cover": cover,
                         "thick": {"most": "thick", "some": "thin", "none": "none"}[_one_of(a.get("thick"), ("most", "some", "none"), "some")],
-                        "lies": _one_of(a.get("lies"), LAND_LIES, "level")})
+                        "lies": _one_of(a.get("lies"), LAND_LIES, "level"),
+                        "also": _one_of(a.get("also"), LAND_ALSO, "nothing")})
     return out
 
 
@@ -587,7 +591,7 @@ def read_sheet(picture: Path, ask) -> dict:
             "around": around_of((a.get("around") or {}).get("around")), "light": surf["light"], "far": surf["far"],
             "ground": surf["floor"], "horizon": (hor := round(min(max(float(hz.group(0)) / 100, 0.05), 0.8), 3)
                                                  if hz else 0.35),
-            "land": read_land(picture, ask, hor), "land_read": 2}
+            "land": read_land(picture, ask, hor), "land_read": 3}
 
 
 def main():

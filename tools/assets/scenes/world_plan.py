@@ -48,7 +48,8 @@ RANGES = {"building": {"w": (2.5, 60), "d": (2.5, 80), "h": (2.2, 45)}, "mast": 
           "hull": {"length_m": (3, 120), "beam_m": (1, 25), "depth_m": (0.5, 15)}, "lamp": {"height_m": (1.5, 8)},
           "ship": {"length_m": (3, 120)}, "tree": {"height_m": (1.5, 40)}, "wall": {"height_m": (0.3, 8)},
           "fence": {"height_m": (0.5, 3)}, "fire": {"diameter_m": (0.4, 4)}, "flock": {"height_m": (0.2, 2.2)},
-          "stack": {"diameter_m": (0.5, 12), "height_m": (0.4, 10)}}
+          "stack": {"diameter_m": (0.5, 12), "height_m": (0.4, 10)}, "sheaf": {"height_m": (0.4, 4)},
+          "jars": {"height_m": (0.2, 2)}}
 
 ASK = """You are laying out a film set as a SOLID 3D WORLD for the place "{place}" of a story.
 What the story says of the place: {words}
@@ -63,7 +64,9 @@ its top at z = 0. Scale: a person is 1.75 m tall, a door 2 m, one storey of a ho
 
 Reply with JSON only:
 {{"schema": "world/1",
- "stage_m": [W, D, H],        the flat floor the people stand and walk on, centred on the origin (H: the clear height)
+ "stage_m": [W, D, H],        the flat floor the people stand and walk on, centred on the origin (H: the clear height);
+                              only as large as the story's people need there, seldom more than 14 m either way: the
+                              place goes on beyond it as parts
  "ground": [{{"name", "material", "z_m"}}],     what lies under and round everything, out to the horizon: water, or land
  "parts": [ ... ],
  "spots": {{{spots}}},        where each named thing of the place stands: {{"at": [x, y], "facing": [dx, dy]}}
@@ -90,7 +93,8 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
   "stays": [[x, y, z], ...] where its ropes come down to.
 - "pole": a round bar from "at" to "to": [x, y, z], "diameter_m", "material" (a spar, a post, a flagstaff).
 - "lamp": a post with a lit head. "height_m", "lumens" (a lantern 600, a street lamp 1500).
-- "lights": a string of small lamps hanging from "from": [x, y, z] to "to": [x, y, z], "count", "sag_m".
+- "lights": a string of small lamps hanging from "from": [x, y, z] to "to": [x, y, z], "count", "sag_m" (only in a
+  time and country that has them).
 - "hill": far high land, a broad rounded rise. "size_m": [x, y, z], "material". Its middle stands at least as far
   from the stage as half its own width.
 - "tree": one tree at "at", "height_m", "form": "broad" | "tall" (narrow, like a cypress or a fir) | "bare".
@@ -102,7 +106,12 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
   "height_m", "thick_m", "material". "fence": posts and rails along "from" "to", "height_m".
 - "fire": an open fire on the ground at "at" (a campfire, a brazier's coals): it glows and lights what is near.
 - "tent": "size_m": [width, depth, ridge height], "material". "stack": a rounded heap standing on the ground (hay,
-  straw, sacks, nets), "diameter_m", "height_m", "material".
+  straw, sacks, nets), "diameter_m", "height_m", "material". "sheaf": cut stalks standing tied in a bundle (grain,
+  reeds, flax), "height_m", "diameter_m" (at its foot), "material"; one part for each sheaf.
+- "cart": a two-wheeled cart or wagon, "size_m": [length, width, height of its bed's rim], "load": "jars" | "sacks" |
+  "hay" (what stands in it, if anything), its shafts toward +x before "yaw_deg". "jars": "count" tall clay jars
+  or pots standing together at "at", "height_m".
+- A bush is a "tree" (or "trees") lower than 1.5 m.
 - "flock": "count" grazing animals scattered over "area", "height_m" (at the shoulder: a sheep 0.7, a cow 1.4),
   "material".
 - "stars": the stars of a clear night sky, "count" (150 for a sky full of them). One such part, with "at": [0, 0, 0].
@@ -112,7 +121,7 @@ the hour give, several of each where a place would have several):
 - "barrel": "height_m", "diameter_m", "material".
 - "lantern": a small lit lantern hung or standing at "at": [x, y, z] (its own height above the floor), "lumens".
 - "garland": greenery hung from "from": [x, y, z] to "to": [x, y, z], "sag_m" (along a rail, over a door, between posts).
-- "star": a lit paper star hung at "at": [x, y, z], "diameter_m".
+- "star": a lit paper star hung at "at": [x, y, z], "diameter_m" (only where the story's words have one).
 At most {dress} dressing parts in all, none smaller than 0.3 m: things one would notice from across the place.
 Never scatter many copies of one small thing (what lies strewn on the ground is the ground's own look, not a part).
 A thing that has a spot (see "spots") is made on its own: never build it as a part too.
@@ -128,6 +137,8 @@ Rules:
 - Where the light of the place comes from at this hour is yours too: lamps and strings of lights where the story
   has them, lit windows at night.
 - Sizes are real. A thing the people stand beside is as large beside them as it would be in life.
+- Every part is of the story's own time and country: nothing of a later age or another land (no lamp posts or
+  strings of lamps where light is fire, torches and oil lamps), and nothing the story's people would not have.
 - FILL THE WORLD. A camera may look any way from the stage, and every way it looks it must find something: on EACH
   of the four sides (north, east, south, west), from the stage's rim out to {far:g} m beyond it, at least {side} things stand
   (buildings, a row, walls, fences, trees, rocks, tents, stacks, a flock: what that country and that story would
@@ -167,7 +178,9 @@ def prompt(spec: dict, concept: dict | None, time: str, mood: str = "") -> str:
                    f"{concept['said']}\n" if concept.get("said") else "")
                 + ("Also " + "; ".join(b for b in bits if b) + ".\n" if any(bits) else "")
                 + "Build EVERY thing of it where the drawing has it, with the kind that fits it best, and then what "
-                "must stand on the sides the drawing does not show (behind the viewer too), in the same manner.\n")
+                "must stand on the sides the drawing does not show (behind the viewer too), in the same manner: "
+                "more of the same things the drawing has, not things of another sort. The ground's own cover "
+                "(grass, straw, grain, scrub) and the land's rolling are laid for you from the drawing: write none.\n")
     elif concept:
         things = [f"{x['name']}" + (f" (about {max(x['real_m']):g} m)" if x.get("real_m") else "")
                   for x in concept.get("seen") or [] if x.get("name")]

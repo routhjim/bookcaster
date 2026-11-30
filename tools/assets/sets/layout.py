@@ -127,10 +127,23 @@ class Scene:
                            "x": ue_dir(x), "z": ue_dir(z), "mat": mat, "f": folder})
         self._count(folder)
 
-    def sphere(self, c, d, mat, folder, size=None):
-        # (size: its own width each way, east, north and up: a ball pressed flat or drawn out)
+    def _axis(self, up):
+        z = norm(list(up))
+        x = norm(cross(z, [0, 0, 1])) if abs(z[2]) < 0.98 else [1, 0, 0]
+        return {"x": ue_dir(x), "z": ue_dir(z)}
+
+    def sphere(self, c, d, mat, folder, size=None, up=None):
+        # (size: its own width each way, east, north and up: a ball pressed flat or drawn out; up: the way its
+        # own "up" leans, so a drawn-out ball is a blade or a leaf)
         self.prims.append({"m": "sphere", "c": ue_pt(c), "s": list(size) if size else [d, d, d],
-                           "mat": mat, "f": folder})
+                           "mat": mat, "f": folder, **(self._axis(up) if up else {})})
+        self._count(folder)
+
+    def cone(self, base, d, h, mat, folder, up=(0, 0, 1)):
+        # a cone standing on `base` (the middle of its round foot), its point `h` along `up`
+        z = norm(list(up))
+        self.prims.append({"m": "cone", "c": ue_pt(add(base, mul(z, h / 2))), "s": [d, d, round(h, 4)],
+                           "mat": mat, "f": folder, **self._axis(z)})
         self._count(folder)
 
 
@@ -671,7 +684,10 @@ def expand(spec, assets):
             S.cyl(el["from"], el["to"], el["diameter_m"], el["material"], f"Solids/{el.get('name', 'pole')}")
         elif k == "ball":
             S.sphere(el["center"], el["diameter_m"], el["material"], f"Solids/{el.get('name', 'ball')}",
-                     size=el.get("size_m"))
+                     size=el.get("size_m"), up=el.get("up"))
+        elif k == "cone":           # a cone on its round foot (a heap's top, a sheaf, a spire)
+            S.cone(el["base"], el["diameter_m"], el["height_m"], el["material"], f"Solids/{el.get('name', 'cone')}",
+                   up=tuple(el.get("up") or (0, 0, 1)))
         else:
             raise ValueError(f"unknown structure kind {k}")
     env = light_items(S, spec.get("lights", []))

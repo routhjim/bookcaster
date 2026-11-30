@@ -157,7 +157,7 @@ def key_style(style: str, open_air: bool = False) -> str:
     return (head.strip(" ,.") + (": " + ", ".join(keep) if keep else "")).rstrip(".") + "." if head.strip() else ""
 
 
-SHEET_LAND_READ = 2         # how a sheet's land is read (concept.read_land): a sheet read another way is read again
+SHEET_LAND_READ = 3         # how a sheet's land is read (concept.read_land): a sheet read another way is read again
 SHEET_BG = 0.5                   # ... of a world written from its own drawn sheet: the sheet is the keys' reference
                                  # and the engine's plain solids are painted over as it shows them (user, 11-29)
 ROOM_BG = 0.3                    # how far a room's background may be redrawn from the engine's frame
