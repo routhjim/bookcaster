@@ -35,3 +35,9 @@ def test_the_only_piece_of_its_kind_is_the_same_piece_and_two_of_a_kind_are_not_
 def test_no_earlier_spec_changes_nothing():
     new = {"pieces": [{"id": "p1", "kind": "table", "look": "Table, wooden.", "phrases": ["at the table"]}]}
     assert SK.keep_looks({}, new) == 0 and new["pieces"][0]["look"] == "Table, wooden."
+
+
+def test_a_look_given_for_another_age_is_not_kept():
+    old = {"period_words": "an age of iron", "pieces": [{"id": "p1", "kind": "table", "look": "Table, of riveted iron.", "phrases": ["at the table"]}]}
+    new = {"period_words": "an age of stone", "pieces": [{"id": "p1", "kind": "table", "look": "Table, a slab on two stones.", "phrases": ["at the table"]}]}
+    assert SK.keep_looks(old, new) == 0 and new["pieces"][0]["look"] == "Table, a slab on two stones."

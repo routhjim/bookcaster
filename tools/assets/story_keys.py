@@ -859,6 +859,10 @@ def keep_looks(before: dict, spec: dict) -> int:
     own pieces drawn and shaped again (three of six, 6 minutes, and its seats' stances after them, 11-28). A piece
     of the new spec is the old one when the plan names it by a phrase the old one had, or when it is the only
     piece of its kind in both. -> how many pieces took their earlier look (and size)."""
+    # (not across a change of the place's time and country: a look given for another age is not kept, or the
+    # coopered barrel of a stable first written "medieval" outlived the book's own 4 BC, 11-30)
+    if before.get("sheet", before).get("period_words") != spec.get("sheet", spec).get("period_words"):
+        return 0
     old = [p for p in (before.get("sheet", before).get("pieces") or []) if isinstance(p, dict) and p.get("look")]
     new = [p for p in (spec.get("sheet", spec).get("pieces") or []) if isinstance(p, dict)]
     low = lambda p: {str(x).strip().lower() for x in p.get("phrases") or []}
