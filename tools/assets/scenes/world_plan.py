@@ -49,7 +49,7 @@ RANGES = {"building": {"w": (2.5, 60), "d": (2.5, 80), "h": (2.2, 45)}, "mast": 
           "ship": {"length_m": (3, 120)}, "tree": {"height_m": (1.5, 40)}, "wall": {"height_m": (0.3, 8)},
           "fence": {"height_m": (0.5, 3)}, "fire": {"diameter_m": (0.4, 4)}, "flock": {"height_m": (0.2, 2.2)},
           "stack": {"diameter_m": (0.5, 12), "height_m": (0.4, 10)}, "sheaf": {"height_m": (0.4, 4)},
-          "jars": {"height_m": (0.2, 2)}}
+          "jars": {"height_m": (0.2, 2)}, "town": {"rise_m": (0, 150)}}
 
 ASK = """You are laying out a film set as a SOLID 3D WORLD for the place "{place}" of a story.
 What the story says of the place: {words}
@@ -81,6 +81,10 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
 - "row": buildings side by side along a line, "from": [x, y, z] "to": [x, y, z], their fronts toward "front": [x, y];
   may have "width_m": [least, most], "height_m": [least, most] (to the eaves), "depth_m", "gap_m", "lit" (share of
   lit windows). Use this for a street, a waterfront or a town's edge, never house by house.
+- "town": a far village or town seen whole from the stage, its houses stepped up its own rising ground: "at" (its
+  middle), "size_m": [across, deep], "count" (houses), "height_m": [least, most], "rise_m" (how far its back stands
+  above its front), "roof": "flat" | "gable", "wall", "lit". Use this for any settlement more than 80 m off, and
+  make it large enough to be seen from the stage: at least a third as wide as it is far away.
 - "deck": a flat floor people can stand on, its TOP at at's z. "size_m": [x, y], "material", "rail_m" (height of a
   rail or low wall round it, 0 for none), "rail_open": the sides without it, of "north", "south", "east", "west".
 - "block": any plain solid (a wall, a cabin, a quay, a rock, steps). "size_m": [x, y, z], "material".
@@ -107,7 +111,8 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
 - "fire": an open fire on the ground at "at" (a campfire, a brazier's coals): it glows and lights what is near.
 - "tent": "size_m": [width, depth, ridge height], "material". "stack": a rounded heap standing on the ground (hay,
   straw, sacks, nets), "diameter_m", "height_m", "material". "sheaf": cut stalks standing tied in a bundle (grain,
-  reeds, flax), "height_m", "diameter_m" (at its foot), "material"; one part for each sheaf.
+  reeds, flax), "height_m", "diameter_m" (at its foot), "material"; one part for each sheaf (a bundle of
+  stalks is a sheaf, never a stack).
 - "cart": a two-wheeled cart or wagon, "size_m": [length, width, height of its bed's rim], "load": "jars" | "sacks" |
   "hay" (what stands in it, if anything), its shafts toward +x before "yaw_deg". "jars": "count" tall clay jars
   or pots standing together at "at", "height_m".
@@ -145,7 +150,7 @@ Rules:
   have there). Open country is never empty: it has its trees, walls, rocks, paths' edges, beasts and far roofs.
 - By the people, within {near:g} m of the stage's edge, at least {nearn} things stand, the dressing among them.
 - At night at least {lights} lights burn within {lightm:g} m of the stage (lamps, lanterns, a fire, strings of lights,
-  lit windows), a far town or village is a "row" with lit windows, never bare blocks, and a clear sky has "stars".
+  lit windows), a far town or village is a "town" with lit windows, never bare blocks, and a clear sky has "stars".
 """
 
 
@@ -359,7 +364,7 @@ def _lit(p: dict) -> bool:
     k = p.get("kind")
     if k in ("lamp", "lantern", "fire", "lights"):
         return True
-    if k == "row":
+    if k in ("row", "town"):
         return (p.get("lit", 0.4) or 0) > 0
     win = p.get("windows") or {}
     return k == "building" and bool(win.get("rows") and win.get("cols") and (win.get("lit", 0.5) or 0) > 0)

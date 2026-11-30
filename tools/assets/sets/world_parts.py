@@ -30,6 +30,8 @@ Part kinds (each: "kind", "name", "at": [x, y] or [x, y, z] = the middle of its 
   fire      an open fire on the ground: burning logs, its glow and its light
   tent      size_m [width, depth, ridge height], material
   stack     a heap (hay, straw, sacks): diameter_m, height_m, material
+  town      a far village or town seen whole, its houses stepped up its own rising ground: size_m [across, deep],
+            count, height_m [lo, hi], rise_m, roof "flat" | "gable", wall, lit
   sheaf     cut stalks standing tied in a bundle: height_m, diameter_m (its foot), material
   cart      a two-wheeled cart: size_m [length, width, height of its bed's rim], load "jars" | "sacks" | "hay" | none
   jars      count tall clay jars standing together: height_m, material
@@ -507,15 +509,15 @@ def land_z(o, x, y):
 
 # what grows or lies, by its form, as the things of one 4 m tile when it stands thick: (how many, each one's width
 # least and most, its height least and most, a low bed under them as a share of the tile or None)
-TILES = {"crop": (7, (0.5, 0.9), (0.9, 1.3), 0.55), "grass": (5, (0.5, 0.9), (0.3, 0.6), None),
+TILES = {"crop": (7, (0.5, 0.9), (0.9, 1.3), 0.55), "grass": (7, (0.4, 0.8), (0.35, 0.7), None),
          "straw": (5, (0.9, 1.7), (0.05, 0.09), None), "bush": (2, (0.8, 1.6), (0.5, 1.1), None),
          "stones": (3, (0.3, 0.9), (0.2, 0.5), None)}
 TILE_KINDS = 3             # how many different tiles of a form are made; each clone is one of them, turned
 LOW_M = 0.3                # on the stage and by a spot nothing grows higher than this (the people stand there)
 THIN = 0.45                # of a thick cover's clones, the share a thin one keeps
 COVER_MOST = 900           # the clones one cover may hold
-BLADES = 3                 # the blades of one tuft of grass, fanned from its root
-BLADE_M = 0.09             # a blade's width on a 4 m tile
+BLADES = 5                 # the blades of one tuft of grass, fanned from its root
+BLADE_M = 0.05             # a blade's width on a 4 m tile
 STALKS = 3                 # the cut stalks lying by one patch of straw
 
 
@@ -524,10 +526,10 @@ def _thing(form, r, x, y, w, h, wide):
     ("pole", [x, y, z], [x, y, z], d). Heights are the thing's own: a clone on low ground presses them down."""
     out = []
     if form == "grass":            # a tuft: a low root mass and blades fanned out of it
-        out.append(("ball", [x, y, h * 0.1], [w * 0.7, w * 0.7, h * 0.35], None))
+        out.append(("ball", [x, y, h * 0.05], [w * 0.4, w * 0.4, h * 0.2], None))
         for i in range(BLADES):
-            a, lean = 2 * math.pi * (i + r()) / BLADES, 0.25 + 0.4 * r()
-            ln = h * (0.75 + 0.5 * r())
+            a, lean = 2 * math.pi * (i + r()) / BLADES, 0.15 + 0.6 * r()
+            ln = h * (0.7 + 0.6 * r())
             u = [math.cos(a) * lean, math.sin(a) * lean, 1.0]
             k = math.sqrt(sum(v * v for v in u))
             u = [v / k for v in u]
@@ -557,16 +559,19 @@ def _thing(form, r, x, y, w, h, wide):
     return out
 
 
-def _tile(form, side, seed, wide, high):
+FAR_WIDE = 3.0
+
+
+def _tile(form, side, seed, wide, high, times=1):
     """One tile: its things (each a list of shapes, with the thing's middle and height), and its bed's height or
     None. `wide` and `high`: a far tile's things are larger masses."""
     n, ws, hs, bed = TILES[form]
     r = _rnd(f"tile|{form}|{seed}")
     out = []
-    for _ in range(n):
+    for _ in range(n * times):
         x, y = (r() - 0.5) * side * 0.8, (r() - 0.5) * side * 0.8
         w, h = (ws[0] + (ws[1] - ws[0]) * r()) * wide, (hs[0] + (hs[1] - hs[0]) * r()) * high
-        out.append((x, y, w, h, _thing(form, r, x, y, w, h, wide)))
+        out.append((x, y, w, h, _thing(form, r, 0.0, 0.0, w, h, wide)))
     return out, bed
 
 
@@ -584,9 +589,10 @@ def cover(o, p):
     Nothing of it stops anyone; on the stage it stays low, and no clone stands where a solid or a spot is."""
     form = p.get("form") if p.get("form") in TILES else "grass"
     side = float(p.get("tile_m", 4.0))
-    wide = side / 4.0 if p.get("far") else 1.0             # (far tiles: fewer, larger masses, not as much higher)
+    # (far tiles: fewer, larger masses, not as much higher; never more than FAR_WIDE: a wider tile holds more)
+    wide = min(side / 4.0, FAR_WIDE) if p.get("far") else 1.0
     high = math.sqrt(wide)
-    tiles = [_tile(form, side, i, wide, high) for i in range(TILE_KINDS)]
+    tiles = [_tile(form, side, i, wide, high, int(round((side / (4.0 * wide)) ** 2))) for i in range(TILE_KINDS)]
     sw, sd = [float(v) / 2 for v in (p.get("stage_m") or [0, 0])[:2]]
     r0, r1 = [float(v) for v in p["ring_m"]]               # (how far beyond the stage's edge; from 0: the stage too)
     a0, a1 = [float(v) for v in p["bearing_deg"]]
@@ -624,15 +630,15 @@ def cover(o, p):
                 low = on_stage or any(math.hypot(px - q[0], py - q[1]) < q[2] for q in o.keep)
                 kz = min(1.0, LOW_M / h) if low else 1.0   # (pressed low where the people stand)
                 z = land_z(o, px, py)
-                for sh in shapes:
+                for sh in shapes:          # (each shape is given round the thing's own root)
                     if sh[0] == "pole":
                         a_, b_ = _turned(sh[1], turn), _turned(sh[2], turn)
-                        o.pole(p["name"], [x + a_[0], y + a_[1], z + a_[2] * kz], [x + b_[0], y + b_[1], z + b_[2] * kz],
+                        o.pole(p["name"], [px + a_[0], py + a_[1], z + a_[2] * kz], [px + b_[0], py + b_[1], z + b_[2] * kz],
                                round(sh[3], 3), m)
                     else:
                         c, sz = _turned(sh[1], turn), sh[2]
                         up = _turned(sh[3], turn) if sh[3] else None
-                        o.ball(p["name"], [x + c[0], y + c[1], z + c[2] * kz], round(sz[0], 3), m,
+                        o.ball(p["name"], [px + c[0] * kz, py + c[1] * kz, z + c[2] * kz], round(sz[0], 3), m,
                                size=[sz[0], sz[1], sz[2] * kz], up=up)
 
 
@@ -797,8 +803,8 @@ def stack(o, p):
     m = p.get("material", "thatch")
     # (a heap is one mass: a ball set on a low mound read as a great ball floating over the ground, and a ball
     # drawn up to the heap's height stood as a great egg, 11-29)
-    o.ball(p["name"], [c[0], c[1], c[2] + h * 0.3], round(d, 3), m, size=[d, d, h * 1.1])
-    o.cone(p["name"], [c[0], c[1], c[2] + h * 0.45], d * 0.86, h * 0.55, m)
+    o.ball(p["name"], [c[0], c[1], c[2] + h * 0.12], round(d, 3), m, size=[d, d, h * 0.7])
+    o.cone(p["name"], [c[0], c[1], c[2] + h * 0.15], d * 0.93, h * 0.85, m)
     o.solids.append([round(c[0], 3), round(c[1], 3), d / 2, d / 2, round(c[2], 3), round(c[2] + h, 3), 0.0])
 
 
@@ -1001,11 +1007,52 @@ def row(o, p):
         i += 1
 
 
+TOWN_SEEN = 0.3            # a far town is at least this wide for every metre it stands off: small, it is not seen
+TOWN_TIERS = 4             # the rows its houses stand in, each higher than the one before it
+
+
+def town(o, p):
+    """A far village or town seen whole from the stage: plain houses in rows, each row behind and above the one
+    before it on the town's own rising ground, a lit window or two toward the stage. (A row of small houses on
+    level ground far off stood hidden behind the first rise of the land, 11-29.)"""
+    c = _at(p)
+    dist = math.hypot(c[0], c[1]) or 1.0
+    ux, uy = -c[0] / dist, -c[1] / dist                    # toward the stage
+    sx, sy = (list(p.get("size_m") or [80, 50]) + [50])[:2]
+    across, deep = max(float(sx), dist * TOWN_SEEN), max(float(sy), dist * TOWN_SEEN * 0.5)
+    lo, hi = _range(p.get("height_m"), 3.0, 6.0)
+    up = float(p.get("rise_m") or max(across * 0.12, 3 * hi))
+    n, r = int(p.get("count", 28)), _rnd(p["name"])
+    wall, lit, flat = p.get("wall", "plaster"), float(p.get("lit", 0.7)), p.get("roof", "flat") != "gable"
+    yaw = math.degrees(math.atan2(uy, ux))
+    z0 = land_z(o, c[0], c[1])
+    _dome(o, f"{p['name']}_ground", [c[0], c[1], z0], across * 1.5, up * 1.15, p.get("ground", "earth"), depth=deep * 1.8)
+    per = max(1, -(-n // TOWN_TIERS))
+    for i in range(n):
+        tier, k = i // per, i % per
+        w, d, h = 4.5 + 4.0 * r(), 4.5 + 3.0 * r(), lo + (hi - lo) * r()
+        t = (k + 0.5 + (r() - 0.5) * 0.5) / per - 0.5      # along the town
+        back = (tier + 0.3 * r()) / TOWN_TIERS - 0.4       # from its front to its back
+        x, y = c[0] - uy * t * across - ux * back * deep, c[1] + ux * t * across - uy * back * deep
+        z = z0 + up * (tier + 0.4 * r()) / TOWN_TIERS
+        name = f"{p['name']}_{i}"
+        if flat:
+            o.box(name, [x, y, z - 2.0], [d, w, h + 2.0], wall, yaw)
+        else:
+            building(o, {"name": name, "at": [x, y, z - 2.0], "yaw_deg": yaw, "size_m": [d, w, h + 2.0],
+                         "roof": "gable", "ridge": "y", "wall": wall, "roof_material": p.get("roof_material", "tile")})
+        for q in range(2):                                 # its windows toward the stage, lit or dark
+            if r() < lit:
+                off = (q - 0.5) * w * 0.45
+                o.box(f"{name}_window", [x + ux * (d / 2 + 0.03) - uy * off, y + uy * (d / 2 + 0.03) + ux * off,
+                                         z + h * 0.45], [0.12, 0.9, 1.1], "glow_warm", yaw, solid=False)
+
+
 KINDS = {"ship": ship, "row": row, "bench": bench, "table": table, "barrel": barrel, "garland": garland,
          "star": star, "lantern": lantern, "block": block, "deck": deck, "building": building, "hull": hull, "mast": mast, "pole": pole, "lamp": lamp,
          "lights": lights, "hill": hill, "tree": tree, "trees": trees, "rock": rock, "rocks": rocks, "wall": wall,
          "fence": fence, "fire": fire, "tent": tent, "stack": stack, "flock": flock, "stars": stars,
-         "sheaf": sheaf, "cart": cart, "jars": jars, "rise": rise, "cover": cover}
+         "town": town, "sheaf": sheaf, "cart": cart, "jars": jars, "rise": rise, "cover": cover}
 
 
 LAND_KINDS = ("rise", "cover")       # laid by rule from the place's sheet (world_land.py), never asked of the plan's writer
@@ -1042,6 +1089,19 @@ def _posts(o, parts):
             o.solids.append([round(e[0], 3), round(e[1], 3), 0.06, 0.06, 0.0, round(e[2] + 0.2, 3), 0.0])
 
 
+def _on_land(o, p):
+    """A part written on level ground, stood on the land where the land rises under it (a far village, a wall,
+    a tree: written at z = 0, it stood buried in a hill or hidden behind one)."""
+    q = p
+    for k in ("at", "from", "to"):
+        v = p.get(k)
+        if isinstance(v, list) and len(v) >= 2 and (len(v) == 2 or not v[2]):
+            z = land_z(o, v[0], v[1])
+            if z > 0.05:
+                q = dict(q, **{k: [v[0], v[1], round(z, 3)]})
+    return q
+
+
 def build(plan: dict) -> dict:
     if plan.get("schema") != SCHEMA:
         raise ValueError(f"not a {SCHEMA} plan")
@@ -1052,10 +1112,13 @@ def build(plan: dict) -> dict:
         o.structure.append({"kind": "ground", "name": g.get("name", "ground"), "material": o.mat(g["material"]),
                             "extent_m": g.get("extent_m", 6000), "z_m": g.get("z_m", -0.1),
                             **({"center": g["center"]} if g.get("center") else {})})
-    for p in plan.get("parts") or []:
+    parts = plan.get("parts") or []
+    for p in parts:
         if p.get("kind") not in KINDS:
             raise ValueError(f"unknown part kind {p.get('kind')!r}")
-        KINDS[p["kind"]](o, p)
+    # (the land's rises first, then what stands on the land, then what grows round what stands)
+    for p in sorted(parts, key=lambda q: {"rise": 0, "cover": 2}.get(q["kind"], 1)):
+        KINDS[p["kind"]](o, _on_land(o, p) if o.rises and p["kind"] not in LAND_KINDS else p)
     if plan.get("posts"):               # (a plan the model wrote; a world written by hand hangs things as it says)
         _posts(o, plan.get("parts") or [])
     mats = {m: dict(MATERIALS[m]) for m in sorted(o.used) if m in MATERIALS}

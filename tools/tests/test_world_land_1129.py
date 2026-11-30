@@ -103,7 +103,7 @@ def test_straw_lies_flat_grass_stands_in_blades_and_far_land_carries_scrub():
     also = [e for e in w["structure"] if e.get("name", "").startswith("also_near")]
     assert also and {e["material"] for e in also} == {"scrub"} and len(also) < len(straw)
     far = [e for e in w["structure"] if e.get("name", "").startswith("cover_far")]
-    assert far and all(e["size_m"][0] > 3 for e in far) and {e["material"] for e in far} == {"scrub"}
+    assert far and all(e["size_m"][0] > 1 for e in far) and {e["material"] for e in far} == {"scrub"}
 
 
 def test_a_field_has_its_sheaves_carts_jars_and_bushes():
@@ -127,3 +127,24 @@ def test_a_field_has_its_sheaves_carts_jars_and_bushes():
     ex = LY.expand({"size_m": [12, 6, 8], "structure": w["structure"], "lights": [], "fixtures": [], "props": []}, {})
     cones = [p for p in ex["prims"] if p["m"] == "cone"]
     assert len(cones) == 3 and all("z" in p for p in cones)
+
+
+def test_a_far_town_stands_up_its_own_slope_lit_and_large_enough_to_see_on_the_land():
+    plan = WL.lay(json.loads(json.dumps(PLAN)), {"land": LAND}, COLS)
+    plan["parts"].insert(0, {"kind": "town", "name": "far town", "at": [60, 240, 0], "size_m": [30, 20], "count": 20})
+    plan["parts"].insert(0, {"kind": "rock", "name": "far stone", "at": [-150, 200, 0], "size_m": 2.0})
+    w = WP.build(plan)
+    houses = [e for e in w["structure"] if e["kind"] == "box" and e["name"].startswith("far town_") and "window" not in e["name"]]
+    lit = [e for e in w["structure"] if e["name"].endswith("_window")]
+    assert len(houses) == 20 and len(lit) > 10 and {e["material"] for e in lit} == {"glow_warm"}
+    xs = [e["base"][0] for e in houses]
+    assert max(xs) - min(xs) > 0.2 * 247                    # (wide enough for how far off it is)
+    tops = sorted(e["base"][2] + e["size_m"][2] for e in houses)
+    assert tops[-1] - tops[0] > 8                           # (its back stands over its front)
+    # written on level ground, a thing stands on the land that rises under it
+    o = WP._Out()
+    for p in plan["parts"]:
+        if p["kind"] == "rise":
+            WP.rise(o, p)
+    stone = next(e for e in w["structure"] if e["name"] == "far stone")
+    assert WP.land_z(o, -150, 200) > 1 and stone["center"][2] > WP.land_z(o, -150, 200)
