@@ -21,7 +21,10 @@ from pathlib import Path
 
 POSES = ("lying", "sitting", "standing")
 HELD = r",?\s*(?:and\s+)?(?:holding|cradling|carrying|rocking|nursing)\s+(?:the\s+|a\s+)?(?:baby\s+|infant\s+|little\s+)?{who}(?:\s+in\s+(?:her|his|their)\s+(?:arms|lap))?"
-TEXTS = ("picture", "action", "setting")
+RESTS = r",?\s*(?:resting|sleeping|nestled|cradled|held)\s+(?:quietly\s+|close\s+)?(?:in\s+[A-Z][\w' ]*?'s\s+(?:arms|lap)|against\s+[A-Z]\w+)"
+TEXTS = ("picture", "keyshot", "action", "moment", "setting")
+# ... nor that they are in someone's arms or lap: there they are where the maker put them
+IN_ARMS = r"{who}\s+(?:lies|lie|rests|sleeps|stands|sits|is|nestles)\s+(?:quietly\s+|asleep\s+)?in\s+[A-Z][\w' ]*?'s\s+(?:arms|lap)"
 
 
 def read(book: Path) -> list:
@@ -117,6 +120,7 @@ def apply(plan: dict, puts: list) -> int:
     for put in puts:
         who, at, pose = str(put["who"]), str(put["at"]).strip(), str(put.get("pose") or "standing")
         held = re.compile(HELD.format(who=re.escape(who)), re.I)
+        arms = re.compile(IN_ARMS.format(who=re.escape(who)))
         prev = None
         for i in ids:
             sh = plan[i][0]
@@ -141,6 +145,7 @@ def apply(plan: dict, puts: list) -> int:
                 if mine.get("at") != at or mine.get("pose") != pose:
                     changed.add(i)
                 mine.update(at=at, pose=pose)
+                mine.pop("state", None)            # (what the plan had them doing where they were)
                 for k in ("pose", "pose_end", "pose_held"):
                     if isinstance(sh.get(k), dict):
                         sh[k][who] = pose
@@ -154,8 +159,11 @@ def apply(plan: dict, puts: list) -> int:
                             q.pop(k)
                             changed.add(i)
             for k in TEXTS:                            # nobody holds them any more, in this place and time
-                if isinstance(sh.get(k), str) and held.search(sh[k]):
-                    sh[k] = held.sub("", sh[k])
+                if isinstance(sh.get(k), str) and (held.search(sh[k]) or arms.search(sh[k])
+                                                   or (who in sh[k] and re.search(RESTS, sh[k]))):
+                    sh[k] = arms.sub(f"{who} is {pose} {at}", held.sub("", sh[k]))
+                    if who in sh[k]:
+                        sh[k] = re.sub(RESTS, "", sh[k])
                     changed.add(i)
             if named and isinstance(sh.get("picture"), str) and who in (sh.get("who") or []) \
                     and f"{who} " not in sh["picture"]:
