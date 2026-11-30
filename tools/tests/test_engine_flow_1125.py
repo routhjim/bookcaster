@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as td:
     SF.assemble_stretch = lambda b, s, pl, a, z, out, log=print: calls.append(("cut", a, z)) or out
     sys.modules["shot_flow"] = SF
     made = {"ids": ["m1_s1", "m2_s1"], "rc": 0}
-    def fake_keys(book_, plan_, keys_, log=print, redo=()):
+    def fake_keys(book_, plan_, keys_, log=print, redo=(), *more):
         calls.append(("engine", Path(plan_).name) + ((tuple(redo),) if redo else ()))
         keys_.mkdir(parents=True, exist_ok=True)
         for i in made["ids"]:
