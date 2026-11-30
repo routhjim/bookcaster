@@ -1065,7 +1065,7 @@ class Story:
             before = {}
         rc = llm(f"spec_{self.places[place]['slug']}", d / "spec.log", [[
             PY, HERE / "scenes" / "place_spec.py", self.plan_p, d / "shots.txt", self.timeline, place,
-            d / "place_spec.json", "--cache", d / "cache"]])
+            d / "place_spec.json", "--cache", d / "cache"] + self.period_args()])
         if not (d / "place_spec.json").exists() or rc not in (0, 1):    # (1: written with faults, reported there)
             return False
         # where the plan has people lying, by its own place phrases (the set builder gives each such place a bed)
@@ -1124,6 +1124,14 @@ class Story:
         wp = self.d(place) / "world_plan.json"
         return ["--world-plan", wp] if wp.exists() else []
 
+    def period_args(self) -> list:
+        """The book's own time and country (`bookcaster period`) for the steps that write a place: its things are
+        of that time, whatever the shots' words slipped in (a stable of 4 BC had coopered barrels and a glass
+        lantern because a shot line named them, 11-30)."""
+        f = self.book / "period.txt"
+        per = " ".join(f.read_text().split())[:200] if f.exists() else ""
+        return ["--period", per] if per else []
+
     def mood(self) -> str:
         f = self.book / "mood.txt"
         return " ".join(f.read_text().split())[:400] if f.exists() else ""
@@ -1149,7 +1157,7 @@ class Story:
             # (the place's own drawing, read: the world is that drawing built)
             + (["--concept", sheet] if sheet else [])
             # (the feeling the film's maker asked for in its places: `bookcaster mood`)
-            + (["--mood", self.mood()] if self.mood() else [])])
+            + (["--mood", self.mood()] if self.mood() else []) + self.period_args()])
         if rc or not tmp.exists():
             log(f"{place}: no solid world plan without faults (world_plan.log); built from its picture")
             return False

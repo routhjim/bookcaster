@@ -98,3 +98,14 @@ def test_a_block_written_by_its_middle_stands_on_the_ground_and_the_shell_shades
     assert by["rack"]["at"][2] == 0 and by["shelf"]["at"][2] == 1.6
     w = WP.build(plan)
     assert all(e.get("shadow") is False for e in w["structure"] if e["name"].startswith("byre_") and e["name"] != "byre_floor")
+
+
+def test_the_books_time_and_country_is_told_to_every_step_that_writes_a_place():
+    import place_spec as PS
+    p = PS.prompt("Byre (inside)", ["by the pump"], ["she works the pump"], "A byre.", "a made-up age and land")
+    assert p.startswith("The story's time and country: a made-up age and land.") and "what that time and country had in its place" in p
+    assert "time and country" not in PS.prompt("Byre (inside)", ["by the pump"], ["she works the pump"], "A byre.")
+    assert "build what it had in its place" in WQ.prompt(SPEC, None, "night", "", "a made-up age and land")
+    assert "never\nthat thing" in WS.prompt(SPEC, "night", "", "a made-up age").replace("never that thing", "never\nthat thing")
+    src = (A / "story_keys.py").read_text()
+    assert src.count("self.period_args()") >= 2
