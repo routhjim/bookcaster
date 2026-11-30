@@ -467,60 +467,56 @@ def mend(plan):
 
 
 def without_faulty(plan, fl, spec):
-    """The plan without the parts its faults name, when that leaves one that can be built; else None."""
+    """The plan without the parts its faults are about, when that leaves one that can be built; else None. A part
+    is known by its name at the fault's head, or by a solid of its own where the fault says one stands (several
+    parts may share a name: only the one that stands there goes). A spot inside a solid loses that solid's part
+    (it is most often the spot's own thing, built twice); a spot still not free is moved to where it is."""
     parts = [p for p in plan.get("parts") or [] if isinstance(p, dict)]
-
-    # a spot the plan put inside a solid is moved to where the fault says it stands free (the plan's solids are
-    # right; one point is not a reason to lose the world), a few times: moved, it may stand in the next solid
-    for _ in range(4):
-        moved = False
-        for x in fl:
-            m = re.match(r'spot "([^"]+)" at .* Put it at about \[(-?[\d.]+), (-?[\d.]+)\]', x)
-            sp = (plan.get("spots") or {}).get(m.group(1)) if m else None
-            if isinstance(sp, dict):
-                plan = dict(plan, spots=dict(plan["spots"], **{m.group(1): dict(sp, at=[float(m.group(2)), float(m.group(3))])}))
-                moved = True
-        if not moved:
-            break
-        fl = faults(plan, spec)
-    if not fl:
-        return plan
     where = {}                                   # each part's own solids' middles (a cart's is not its "at")
 
-    def solids_of(p):
-        k = str(p.get("name"))
-        if k not in where:
+    def solids_of(i):
+        if i not in where:
+            p = parts[i]
             try:
-                where[k] = [q[:2] for q in WP.build({"schema": WP.SCHEMA, "parts": [p], "spots": plan.get("spots")})["solids"]]
+                where[i] = [q[:2] for q in WP.build({"schema": WP.SCHEMA, "parts": [p], "spots": plan.get("spots")})["solids"]]
             except Exception:                    # noqa: BLE001  (a part that cannot be built alone: by its "at")
-                where[k] = []
+                where[i] = []
             if isinstance(p.get("at"), list) and len(p["at"]) >= 2 and _num(p["at"][0]) and _num(p["at"][1]):
-                where[k].append(p["at"][:2])
-        return where[k]
+                where[i].append(p["at"][:2])
+        return where[i]
 
-    def of(x):                                  # the parts a fault is about: by its name, or by where its solid stands
+    def of(x):
         m = re.search(r"(?:^a solid at|the solid whose middle is at) \[(-?[\d.]+), (-?[\d.]+)\]", x)
-        return [str(p.get("name")) for p in parts
-                if x.startswith(str(p.get("name")) + ": ")
-                or (m and any(abs(q[0] - float(m.group(1))) < 0.01 and abs(q[1] - float(m.group(2))) < 0.01
-                              for q in solids_of(p)))]
-    bad = set()
-    for _ in range(3):                          # (a fault of the solids shows only once the parts' own are gone)
+        if m:
+            return [i for i in range(len(parts)) if any(abs(q[0] - float(m.group(1))) < 0.01
+                                                        and abs(q[1] - float(m.group(2))) < 0.01 for q in solids_of(i))]
+        return [i for i, p in enumerate(parts) if x.startswith(str(p.get("name")) + ": ")]
+    bad, less = set(), plan
+    for _ in range(6):                          # (a fault of the solids shows only once the parts' own are gone)
         if not fl:
             break
         hit = [of(x) for x in fl]
         if not all(hit):
-            return None
-        bad |= {n for h in hit for n in h}
-        less = dict(plan, parts=[p for p in plan["parts"] if not (isinstance(p, dict) and str(p.get("name")) in bad)])
+            # what is left may be a spot off its place with no part to blame: moved to where the fault says
+            moved = False
+            for x, h in zip(fl, hit):
+                m = None if h else re.match(r'spot "([^"]+)" at .* Put it at about \[(-?[\d.]+), (-?[\d.]+)\]', x)
+                sp = (less.get("spots") or {}).get(m.group(1)) if m else None
+                if isinstance(sp, dict):
+                    less = dict(less, spots=dict(less["spots"], **{m.group(1): dict(sp, at=[float(m.group(2)), float(m.group(3))])}))
+                    moved = True
+                elif not h:
+                    return None
+            if not moved:
+                return None
+        bad |= {i for h in hit for i in h}
+        less = dict(less, parts=[p for i, p in enumerate(parts) if i not in bad])
         if not less["parts"]:
             return None
         fl = faults(less, spec)
     else:
         return None
-    if not bad:
-        return None
-    return less
+    return less if less is not plan else None
 
 
 def parse(txt: str):
