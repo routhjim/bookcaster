@@ -528,7 +528,8 @@ def _thing(form, r, x, y, w, h, wide):
     out = []
     if form == "grass":            # a tuft: a low root mass and blades fanned out of it
         # (its root in a flat patch of its own litter: the ground between tufts is not swept bare)
-        out.append(("ball", [x, y, 0.0], [w * (1.2 + r()), w * (0.8 + 0.6 * r()), 0.07], None))
+        # (barely proud of the ground: thicker, each patch stood as a plate with a rim of shadow)
+        out.append(("ball", [x, y, -0.005], [w * (1.2 + r()), w * (0.8 + 0.6 * r()), 0.03], None))
         for i in range(BLADES):
             a, lean = 2 * math.pi * (i + r()) / BLADES, 0.15 + 0.6 * r()
             ln = h * (0.7 + 0.6 * r())
