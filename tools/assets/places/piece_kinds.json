@@ -1047,6 +1047,25 @@
    "placement": "floor",
    "sized_by": "longest",
    "about": "a fixed thing of the place that people work on, at or with and that no other kind is: its look says what it is, its longest_m how big"
+  },
+  "cradle": {
+   "synonyms": [
+    "cradle",
+    "crib",
+    "manger",
+    "bassinet",
+    "moses basket",
+    "baby basket"
+   ],
+   "parent": null,
+   "size_m": [
+    0.6,
+    1.1,
+    0.75
+   ],
+   "needs": "lie",
+   "placement": "floor",
+   "about": "what a baby is laid in: a cradle, a crib, a basket, a manger filled with straw; its look says which"
   }
  }
 }

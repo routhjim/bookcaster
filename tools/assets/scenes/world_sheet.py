@@ -19,8 +19,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 SEED = 7
-LEAST, MOST = 12, 18        # how many things the description names
-WORDS_MOST = 190
+LEAST, MOST = 16, 22        # how many things the description names
+WORDS_MOST = 240
 FEEL = 4                    # how many of them carry the feeling the maker asks for
 
 ASK = """You are the art director of a film. Describe the FINISHED SET of the place "{place}" for a painter who
@@ -30,16 +30,31 @@ What the story says of the place: {words}
 Write ONE paragraph of at most {most_words} words that names {least} to {most} separate things of the set, each with
 where it is (near, in the middle distance or far; to the left, in the centre or to the right), what it is made of
 and its colour. A set is BUILT and DRESSED: be generous, a place that is only its bare land is an empty stage.
-- Large things first, at least half of all you name larger than a person: what the people of the story built or set
-  up there or would find there (shelters, pens, walls, gates, carts, stacks, stores, a well, trees, a fire), on
-  both sides and behind the open ground.
-- Then what they work with, sit on, eat at and store things in, standing about in groups.
-- Everything the story's words say is there.
-- At night or dusk, several things that give light and where (fires, lamps, lit windows far off).
-- The land round it and the sky, in one sentence at the end.
-{feel_rule}Everything of the period, nothing later. Open ground in the middle where the people will stand. No people.
+{rules}
+{feel_rule}Everything of the period, nothing later. {middle} No people.
 Reply with the paragraph only.
 """
+
+
+OPEN_RULES = """- Large things first, at least half of all you name larger than a person: what the people of the story built or set
+  up there or would find there (houses and huts, shelters, pens, walls, gates, carts, stacks, stores, a well, trees,
+  a fire), on both sides and behind the open ground. Where people live or work there, several buildings, not one.
+- Then what they work with, sit on, eat at and store things in, standing about in groups.
+- The beasts kept or herded there, where and how many.
+- Everything the story's words say is there.
+- At night or dusk, several things that give light and where (fires, lamps, lit windows far off).
+- Far off, what the country has there to be seen (a town or village and how large, a road, woods, water), and then
+  the land round it and the sky, in one sentence at the end."""
+INSIDE_RULES = """- This place is INDOORS, seen from where its fourth wall would be. Say where each thing is by the back wall, the left
+  wall, the right wall, the middle of the floor, or overhead.
+- Large things first, at least half of all you name larger than a person: what is built into such a place (stalls
+  and partitions, a loft, racks, troughs, a hearth, shelves, stores, a door and what is seen through it) along the
+  back wall and both side walls.
+- Then what is kept and used there, standing and lying about in groups (heaps, bundles, jars, sacks, tools, harness).
+- The beasts kept there, each by name, where it stands or lies.
+- Everything the story's words say is there.
+- What gives light and where (lamps, lanterns, a fire, a window).
+- The walls, the floor and the roof's timbers, what they are made of, in one sentence at the end."""
 
 
 FEEL_RULE = """The feeling the film's maker asks for must be seen at a glance: someone shown the drawing should be able to say
@@ -57,7 +72,11 @@ def prompt(spec: dict, time: str = "", mood: str = "", period: str = "") -> str:
     looks = [str(p.get("look") or "").split(";")[0].strip() for p in s.get("pieces") or [] if p.get("look")]
     if looks:
         words += " Things of the place: " + "; ".join(looks) + "."
+    inside = str(s.get("kind") or "") not in ("", "outdoors")
     return ASK.format(place=s.get("place") or "", words=words, least=LEAST, most=MOST,
+                      rules=INSIDE_RULES if inside else OPEN_RULES,
+                      middle="The middle of the floor clear, where the people will stand." if inside else
+                      "Open ground in the middle where the people will stand.",
                       feel_rule=FEEL_RULE.format(feel=FEEL) if mood.strip() else "", most_words=WORDS_MOST,
                       period=f"The period: {period.strip()}.\n" if period.strip() else "",
                       time=f"The hour: {time.strip()}.\n" if time.strip() else "",

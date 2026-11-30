@@ -1,0 +1,77 @@
+"""11-30: a place indoors is built as a solid world too: its shell one "room" seen through its open side, what
+stands in it from the kit, the beasts each one. What a baby is laid in is a piece a baby lies in. Made-up places."""
+import json
+import sys
+from pathlib import Path
+
+A = Path(__file__).resolve().parents[1] / "assets"
+for sub in ("sets", "places", "scenes", ""):
+    sys.path.insert(0, str(A / sub))
+import layout as LY  # noqa: E402
+import place_build as PB  # noqa: E402
+import world_parts as WP  # noqa: E402
+import world_plan as WQ  # noqa: E402
+import world_sheet as WS  # noqa: E402
+
+SPEC = {"place": "Byre (inside)", "kind": "cottage_room", "room": "A byre of rough stone.",
+        "pieces": [{"id": "p1", "kind": "cradle", "look": "a cot of withies", "phrases": ["in the cot"], "against": "free"}],
+        "named_places": {"in the cot": "p1"}, "_lying_phrases": ["in the cot"], "relations": []}
+PLAN = {"schema": "world/1", "stage_m": [8, 6, 2.8], "ground": [{"name": "earth", "material": "earth", "z_m": 0}],
+        "parts": [{"kind": "room", "name": "byre", "at": [0, 0, 0], "size_m": [8, 6, 2.8], "wall": "stone",
+                   "doors": [{"side": "north", "at_m": 1.0, "width_m": 1.2, "height_m": 2.0}],
+                   "windows": [{"side": "east", "at_m": 0, "width_m": 0.6, "z_m": 1.3, "height_m": 0.6}]},
+                  {"kind": "beast", "name": "ox", "at": [-2.5, 2, 0], "height_m": 1.4, "lying": True},
+                  {"kind": "beast", "name": "ass", "at": [2.5, 2, 0], "height_m": 1.1, "yaw_deg": 180},
+                  {"kind": "lantern", "name": "lamp", "at": [-3.5, 0, 1.8]}, {"kind": "lantern", "name": "lamp 2", "at": [3.5, 0, 1.8]},
+                  {"kind": "lantern", "name": "lamp 3", "at": [0, 2.7, 1.8]}],
+        "spots": {"p1": {"at": [1.5, 0.5]}}, "night": True}
+
+
+def test_a_room_is_three_walls_its_doorway_its_timbers_and_a_roof_that_shades_nobody():
+    w = WP.build(PLAN)
+    by = {}
+    for e in w["structure"]:
+        by.setdefault(e["name"], []).append(e)
+    assert "byre_wall_south" not in by and {"byre_wall_north", "byre_wall_east", "byre_wall_west", "byre_floor"} <= set(by)
+    north = by["byre_wall_north"]                           # a doorway: wall to each side and over it
+    assert len(north) == 3 and any(abs(e["base"][2] - 2.0) < 1e-6 for e in north)
+    assert not any(abs(e["base"][0] - 1.0) < 0.6 and e["base"][2] == 0 for e in north)
+    assert len(by["byre_wall_east"]) == 4                   # a window: under it and over it too
+    assert len(by["byre_beam"]) >= 3 and by["byre_roof"][0]["shadow"] is False
+    ex = LY.expand({"size_m": [8, 6, 2.8], "structure": w["structure"], "lights": [], "fixtures": [], "props": []}, {})
+    assert sum(1 for p in ex["prims"] if p.get("ns")) >= 1
+    # the beasts: one lying low, one standing on four legs; each stops a person
+    assert "ox_leg" not in by and len(by["ass_leg"]) == 4
+    tops = sorted(round(s[5], 2) for s in w["solids"] if s[5] < 2)
+    assert tops[0] < 0.7 and 1.1 in tops
+
+
+def test_a_place_indoors_is_asked_for_as_a_room_and_kept_to_one():
+    p = WQ.prompt(SPEC, {"shows": ["a rack; 1; back wall; 2; wood"], "land": []}, "night")
+    assert "This place is INDOORS" in p and "FILL THE WORLD" not in p and "add no sort of thing it lacks" in p
+    assert "This place is INDOORS" not in WQ.prompt(dict(SPEC, kind="outdoors"), None, "night")
+    assert WQ.faults(json.loads(json.dumps(PLAN)), SPEC) == [] and WQ.thin(PLAN, True) == []
+    none = dict(PLAN, parts=[q for q in PLAN["parts"] if q["kind"] != "room"])
+    assert any("exactly one" in x for x in WQ.faults(none, SPEC))
+    assert any("in the open" in x for x in WQ.faults(json.loads(json.dumps(PLAN)), dict(SPEC, kind="outdoors")))
+
+
+def test_its_stage_is_said_indoors_and_its_cameras_stay_by_it():
+    sp = PB.with_world(dict(SPEC, period="not stated", size="small", openings=[]), dict(PLAN, inside=True))
+    sp["_time"] = "night"
+    out = {"structure": [], "materials": {}, "exposure_ev100": 5.0, "lights": [], "words": ""}
+    PB.solid_world_stage(out, sp)
+    assert out["words"].startswith("Indoors at night") and out["world"]["inside"] and out["world"]["camera_r_m"] == 7.0
+
+
+def test_the_art_director_dresses_a_room_by_its_walls_and_names_its_beasts():
+    p = WS.prompt(SPEC, "night", "", "long ago")
+    assert "INDOORS" in p and "back wall" in p and "The beasts kept there" in p and "sky" not in p.split("INDOORS")[1]
+    assert "several buildings" in WS.prompt(dict(SPEC, kind="outdoors"), "night")
+
+
+def test_what_a_baby_is_laid_in_is_no_reason_for_a_bed():
+    assert PB.with_beds(SPEC) is SPEC
+    other = json.loads(json.dumps(SPEC))
+    other["pieces"][0]["kind"] = "work_piece"
+    assert any(q["kind"] == "bed" for q in PB.with_beds(other)["pieces"])

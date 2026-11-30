@@ -743,6 +743,11 @@ SHEET_SAID = ("The finished film set of a place{hour}, {period}drawn rich and fu
               "little way back at eye level, a wide view of the whole set: the open ground in the middle, every "
               "thing named standing whole from the ground up and clear to see, none left out, the land and the sky "
               "behind. Empty: no people. {style}")
+# ... of a place indoors: the room through its fourth wall
+SHEET_SAID_INSIDE = ("The finished film set of a place indoors{hour}, {period}drawn rich and full of things: {said} "
+                     "Seen from where its fourth wall would be, at eye level, a wide view of the whole room: the "
+                     "floor clear in the middle, the back wall and both side walls with every thing named standing "
+                     "whole and clear to see, none left out, the roof's timbers overhead. Empty: no people. {style}")
 SHEET_SIZE = (1344, 768)
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
@@ -1124,7 +1129,8 @@ class Story:
         return " ".join(f.read_text().split())[:400] if f.exists() else ""
 
     def world_plan(self, place) -> bool:
-        """A place in the open is built as a solid world by default: its plan (the big things of the place and round
+        """A place, in the open or indoors, is built as a solid world by default (indoors its shell is the world's
+        own "room", seen through its open side): its plan (the big things of the place and round
         it, by kind, real size and position) is written by the directing model from the place's spec and hour
         (scenes/world_plan.py) and kept as the place's world_plan.json. A plan that still has faults is not kept:
         the place is then built from its picture."""
@@ -1134,8 +1140,6 @@ class Story:
         try:
             sp = json.loads((d / "place_spec.json").read_text())
         except (OSError, ValueError):
-            return False
-        if sp.get("sheet", sp).get("kind") != "outdoors":
             return False
         tod = self.place_time(place)
         sheet = self.world_sheet(place, sp, tod)
@@ -1164,7 +1168,8 @@ class Story:
         per = str(s.get("period") or "").replace("_", " ").strip()
         room = str(s.get("whole") or s.get("room") or "").strip()
         hour = f" at {tod}" if tod and tod != "day" else " by day" if tod else ""
-        sty = key_style(style.read_text(), open_air=True) if style.exists() else ""
+        inside = str(s.get("kind") or "") not in ("", "outdoors")
+        sty = key_style(style.read_text(), open_air=not inside) if style.exists() else ""
         # the book's own period (`bookcaster period`), else the place spec's
         pf = self.book / "period.txt"
         book_per = pf.read_text().strip() if pf.exists() else ""
@@ -1176,7 +1181,7 @@ class Story:
             + (["--period", book_per or per] if (book_per or (per and per != "not stated")) else [])])
         said = said_f.read_text().strip() if said_f.exists() else ""
         if said:
-            words = SHEET_SAID.format(hour=hour, said=said, style=sty,
+            words = (SHEET_SAID_INSIDE if inside else SHEET_SAID).format(hour=hour, said=said, style=sty,
                                       period=f"in {book_per}, " if book_per else "")
         else:
             words = SHEET_WORDS.format(
@@ -1202,7 +1207,7 @@ class Story:
                 return None
             shutil.copy2(pic, png)
             line("igpu", "choose", f"sheet_{self.places[place]['slug']}", d / "world_sheet.log",
-                 [VENV_PY, HERE / "scenes" / "concept.py", "--sheet", png, js])
+                 [VENV_PY, HERE / "scenes" / "concept.py", "--sheet", png, js] + (["--inside"] if inside else []))
             if not js.exists():
                 log(f"{place}: its world sheet could not be read (world_sheet.log); its world is written from its words")
                 return None

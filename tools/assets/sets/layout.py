@@ -68,7 +68,7 @@ class Scene:
         self.stats[k] = self.stats.get(k, 0) + 1
 
     # box from its centre and size (size in the box's own frame, turned by yaw degrees CCW), tiled for Lumen
-    def box(self, c, size, mat, folder, yaw=0.0, tile=True):
+    def box(self, c, size, mat, folder, yaw=0.0, tile=True, shadow=True):
         n = [max(1, math.ceil(size[i] / TILE_M - 1e-6)) if tile and i < 2 else 1 for i in range(3)]
         if size[2] > TILE_M * 1.5 and tile:
             n[2] = max(1, math.ceil(size[2] / TILE_M - 1e-6))
@@ -82,6 +82,8 @@ class Scene:
                     p = {"m": "cube", "c": ue_pt(cc), "s": [round(x, 4) for x in step], "mat": mat, "f": folder}
                     if yaw % 180:
                         p["yaw"] = round(-yaw, 4)
+                    if not shadow:           # (a roof over a stage: seen, and the stage's key still lights under it)
+                        p["ns"] = 1
                     self.prims.append(p)
                     self._count(folder)
 
@@ -670,7 +672,7 @@ def expand(spec, assets):
             b = el["base"]
             sz = el["size_m"]
             S.box([b[0], b[1], b[2] + sz[2] / 2], sz, el["material"], f"Boxes/{el.get('name', 'box')}",
-                  yaw=el.get("yaw_deg", 0.0), tile=el.get("tile", True))
+                  yaw=el.get("yaw_deg", 0.0), tile=el.get("tile", True), shadow=el.get("shadow", True))
         elif k == "ground":
             # (a world's far ground or water: its top at z_m, round `center`, out to the horizon)
             ext = el.get("extent_m", 400)
