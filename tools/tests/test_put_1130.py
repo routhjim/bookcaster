@@ -83,3 +83,14 @@ def test_the_shot_command_keeps_its_directions_beside_what_is_put(tmp_path):
     assert PUT.read_shots(book) == [{"t": 31.0, "words": "Ann, close, smiling", "framing": "close"}] and len(PUT.read(book)) == 1
     r = subprocess.run(bc + ["shot", str(book), "0:31", "--clear"], capture_output=True, text=True, cwd=root)
     assert "no shot" in r.stdout and len(PUT.read(book)) == 1          # (what is put stays)
+
+
+def test_someone_put_elsewhere_is_no_longer_in_anothers_arms_in_any_of_the_shots_words():
+    plan = json.loads(json.dumps(PLAN))
+    sh = plan["action-00m30s-000300"][0]
+    sh.update(picture="Tam lies in Ann's arms on the left, facing upward; Ann stands near the cot.",
+              keyshot="Ann stands near the cot, holding Tam close.")
+    sh["people"][1]["state"] = "resting in Ann's arms"
+    PUT.apply(plan, [{"who": "Tam", "at": "in the cot", "pose": "lying", "place": "byre"}])
+    assert sh["picture"].startswith("Tam is lying in the cot on the left") and "holding Tam" not in sh["keyshot"]
+    assert "state" not in next(q for q in sh["people"] if q["name"] == "Tam")
