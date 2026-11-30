@@ -893,10 +893,22 @@ class Story:
     def __init__(self, plan_p: Path, book: Path, work: Path, keys: Path, prefix: str):
         self.plan_p, self.book, self.work, self.keys, self.prefix = plan_p, book, work, keys, prefix
         self.plan = json.loads(plan_p.read_text())
+        self.timeline = chapter_timeline(book, plan_p)
+        # where the film's maker put someone by hand (`bookcaster put`): written into the plan before anything reads
+        # it, and that plan is the one every step is given
+        sys.path.insert(0, str(HERE / "scenes"))
+        import put as PUT
+        puts = PUT.read(book)
+        if puts:
+            n = PUT.apply(self.plan, puts)
+            work.mkdir(parents=True, exist_ok=True)
+            self.plan_p = work / "plan_put.json"
+            self.plan_p.write_text(json.dumps(self.plan))
+            log(f"{len(puts)} person(s) put by hand ({', '.join(str(p['who']) + ' ' + str(p['at']) for p in puts)}): "
+                f"{n} shot(s) changed")
         self.video = book / "work" / "video"
         self.look_p = self.video / "look.json"
         self.look = json.loads(self.look_p.read_text())
-        self.timeline = chapter_timeline(book, plan_p)
         work.mkdir(parents=True, exist_ok=True)
         keys.mkdir(parents=True, exist_ok=True)
         self.ids = [k for k, v in self.plan.items() if not k.startswith("_") and isinstance(v, list) and v]

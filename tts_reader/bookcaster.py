@@ -2732,6 +2732,16 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("book")
     s.add_argument("mood", nargs="*", help="plain words, e.g. 'warm and festive, lantern light'")
     s.add_argument("--clear", action="store_true")
+    s = sub.add_parser("put", help="3d: put someone somewhere by hand (a baby in a manger, someone in a bed), whatever "
+                                   "the shot plan says; no words = show what is put")
+    s.add_argument("book")
+    s.add_argument("who", nargs="?", help="the character's name, as `bookcaster look` lists it")
+    s.add_argument("where", nargs="?", help="where, in plain words: 'in the manger', 'on the bench by the door'")
+    s.add_argument("--pose", choices=["lying", "sitting", "standing"], default="lying")
+    s.add_argument("--place", default="", help="only in the place whose name holds these words")
+    s.add_argument("--from", dest="t0", help="only from this time (mm:ss)")
+    s.add_argument("--to", dest="t1", help="only up to this time (mm:ss)")
+    s.add_argument("--clear", action="store_true", help="take back what was put (all of it, or this person's)")
     s = sub.add_parser("period", help="set or show the story's time period (every picture is drawn in it)")
     s.add_argument("book")
     s.add_argument("period", nargs="*", help="plain words, e.g. 'early medieval Northern Europe, around 1000 AD'")
@@ -2980,6 +2990,44 @@ def main(argv: list[str] | None = None) -> int:
                 sys.exit("the music server isn't up: tools/fish_stack.sh up all")
             with foreground(d, "music --sample"):
                 print(music_sample(d))
+    elif a.cmd == "put":
+        d = book_dir(a.book)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "assets" / "scenes"))
+        import put as PUT
+        puts = PUT.read(d)
+
+        def secs(v):
+            if not v:
+                return None
+            m = re.fullmatch(r"(?:(\d+):)?(\d+(?:\.\d+)?)", v.strip())
+            if not m:
+                sys.exit(f"'{v}' is not a time: write mm:ss")
+            return int(m.group(1) or 0) * 60 + float(m.group(2))
+        if a.clear:
+            puts = [p for p in puts if a.who and p["who"].lower() != a.who.lower()]
+            PUT.write(d, puts)
+        elif a.who and a.where:
+            cast = [c.get("name") for c in (json.loads((d / "book.cast.json").read_text()).get("characters") or [])
+                    if isinstance(c, dict) and c.get("name")] if (d / "book.cast.json").exists() else []
+            who = next((c for c in cast if c.lower() == a.who.lower()), None) \
+                or next((c for c in cast if a.who.lower() in c.lower()), None)
+            if cast and not who:
+                sys.exit(f"no character '{a.who}' in {d.name}: {', '.join(cast)}")
+            who = who or a.who
+            new = {"who": who, "at": a.where.strip(), "pose": a.pose, "place": a.place.strip(),
+                   "from": secs(a.t0), "to": secs(a.t1)}
+            puts = [p for p in puts if not (p["who"] == who and (p.get("place") or "") == new["place"]
+                                            and p.get("from") == new["from"] and p.get("to") == new["to"])] + [new]
+            PUT.write(d, puts)
+        elif a.who:
+            sys.exit('say where too: bookcaster put <book> "<who>" "<where>" [--pose lying|sitting|standing]')
+        if not puts:
+            print(f"nobody is put by hand in {d.name}: the shot plan alone places people")
+        for p in puts:
+            when = "".join(f" {k} {int(v // 60)}:{int(v % 60):02d}" for k, v in (("from", p.get("from")), ("to", p.get("to"))) if v is not None)
+            print(f"  {p['who']}: {p.get('pose', 'standing')} {p['at']}" + (f" (in {p['place']})" if p.get("place") else "") + when)
+        if a.clear or (a.who and a.where):
+            print("  used when the places are next built: `bookcaster video <book> --flow 3d --rebuild places`")
     elif a.cmd == "period":
         d = book_dir(a.book)
         f = d / "period.txt"
