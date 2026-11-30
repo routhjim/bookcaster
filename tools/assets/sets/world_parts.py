@@ -965,7 +965,9 @@ def room(o, p):
                 return
             um = (u0 + u1) / 2
             size = [u1 - u0, t, z1 - z0] if ny else [t, u1 - u0, z1 - z0]
-            o.box(f"{n}_wall_{side}", [mid[0] + along[0] * um, mid[1] + along[1] * um, c[2] + z0], size, wall)
+            # (the shell shades nothing: the stage is lit through it, as a film set's is)
+            o.box(f"{n}_wall_{side}", [mid[0] + along[0] * um, mid[1] + along[1] * um, c[2] + z0], size, wall,
+                  shadow=False)
         cuts = sorted((max(-ln / 2, a - gw / 2), min(ln / 2, a + gw / 2), z0, min(h, z0 + gh))
                       for a, gw, z0, gh in gaps.get(side, []))
         u = -ln / 2
@@ -986,7 +988,7 @@ def room(o, p):
             v = -run / 2 + run * i / k
             if roof == "beams":
                 o.box(f"{n}_beam", [c[0] if across_x else c[0] + v, c[1] + v if across_x else c[1], c[2] + h],
-                      [w + 2 * t, 0.2, 0.25] if across_x else [0.2, d + 2 * t, 0.25], "timber", solid=False)
+                      [w + 2 * t, 0.2, 0.25] if across_x else [0.2, d + 2 * t, 0.25], "timber", solid=False, shadow=False)
         o.box(f"{n}_roof", [c[0], c[1], c[2] + h + 0.25], [w + 2 * t + 0.6, d + 2 * t + 0.6, 0.15],
               p.get("roof_material", "thatch"), solid=False, shadow=False)
 
