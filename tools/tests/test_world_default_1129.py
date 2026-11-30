@@ -290,16 +290,17 @@ def test_a_place_whose_land_is_drawn_is_not_filled_and_writes_no_hills():
     assert n == 1 and fl == [] and [q["kind"] for q in plan["parts"]] == ["block"]
 
 
-def test_a_spot_in_a_solid_is_moved_and_a_part_is_found_by_its_solid():
+def test_a_spot_in_a_solid_loses_that_solid_and_a_part_is_found_by_its_own_solid():
     import world_plan as WQ
     bad = json.loads(json.dumps(PLAN))
-    bad["parts"] += [{"kind": "block", "name": "trough", "at": [4, 2, 0], "size_m": [1, 1, 1], "material": "stone"},
+    # (three things of one name: only the one that stands in the way goes)
+    bad["parts"] += [{"kind": "block", "name": "trough", "at": [3, -3, 0], "size_m": [1, 1, 1], "material": "stone"},
+                     {"kind": "block", "name": "trough", "at": [5, -3, 0], "size_m": [1, 1, 1], "material": "stone"},
                      {"kind": "cart", "name": "dray", "at": [0.8, -0.5, 0], "size_m": [2.4, 1.3, 1.2], "yaw_deg": 20}]
-    bad["spots"] = {"p1": {"at": [4, 2]}}
+    bad["spots"] = {"p1": {"at": [3, -3]}}
     spec = dict(SPEC, pieces=[{"id": "p1", "kind": "pump"}])
     fl = WQ.faults(bad, spec)
     assert any(x.startswith('spot "p1"') for x in fl) and any(x.startswith("a solid at") for x in fl)
     less = WQ.without_faulty(bad, fl, spec)
-    names = [p["name"] for p in less["parts"]]
-    assert "trough" in names and "dray" not in names and less["spots"]["p1"]["at"] != [4, 2]
-    assert WQ.faults(less, spec) == []
+    assert [p["at"][0] for p in less["parts"] if p["name"] == "trough"] == [5]
+    assert "dray" not in [p["name"] for p in less["parts"]] and WQ.faults(less, spec) == []
