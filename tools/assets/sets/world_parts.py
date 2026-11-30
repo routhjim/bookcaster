@@ -88,6 +88,8 @@ MATERIALS = {
     "dry_grass": {"preset": "fabric", "color": "#8f8048", "color2": "#a39355", "feature_m": 3.0},
     "wool": {"preset": "fabric", "color": "#d6cfbc", "color2": "#c4bca8", "feature_m": 0.2},
     "crop": {"preset": "fabric", "color": "#b89a48", "color2": "#c9ad5a", "feature_m": 0.15},
+    "rough_wall": {"preset": "worn_concrete", "color": "#8a7a62", "color2": "#74664f", "panel_m": [0, 0, 0],
+                   "grime": 0.5},
     "hide_brown": {"preset": "fabric", "color": "#6b4a2f", "color2": "#7a5638", "feature_m": 0.3},
     "hide_grey": {"preset": "fabric", "color": "#7d7770", "color2": "#8a847c", "feature_m": 0.3},
     "scrub": {"preset": "fabric", "color": "#4d5a34", "color2": "#5b683c", "feature_m": 0.2},
@@ -106,7 +108,7 @@ MATERIAL_WORDS = {
     "earth": "bare brown earth", "sand": "pale sand", "snow": "white snow", "grass": "green grass",
     "dry_grass": "dry straw-coloured grass", "wool": "off-white wool", "crop": "ripe golden grain",
     "scrub": "dull grey-green scrub",
-    "hide_brown": "brown hide", "hide_grey": "grey hide",
+    "hide_brown": "brown hide", "hide_grey": "grey hide", "rough_wall": "rough old stone",
 }
 SURFACES_MOST = 8                # how many built things the words name, the largest first
 SURFACES_NEAR_M = 3.0            # how far off the stage a built thing may stand and still be named
@@ -941,7 +943,7 @@ def room(o, p):
     lights the people under it."""
     c = _at(p)
     w, d, h = [float(v) for v in p["size_m"]]
-    wall, n, t = p.get("wall", "stone"), p["name"], ROOM_WALL_M
+    wall, n, t = p.get("wall", "rough_wall"), p["name"], ROOM_WALL_M
     open_ = p.get("open", "south")
     o.box(f"{n}_floor", [c[0], c[1], c[2] - 0.2], [w + 2 * t, d + 2 * t, 0.2], p.get("floor", "earth"), solid=False)
     gaps = {}

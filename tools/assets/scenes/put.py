@@ -84,6 +84,7 @@ def apply_shots(plan: dict, shots: list) -> list:
         for q in (sh.get("people") or []) + (sh.get("placed") or []):   # (what each was doing there is said anew)
             if isinstance(q, dict):
                 q.pop("state", None)
+                q.pop("facing", None)      # (which way each looks is in the maker's words now, not the plan's)
         sh["_directed"] = True
         done.append(sid)
     return done

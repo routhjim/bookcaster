@@ -722,6 +722,16 @@ def main():
         return 1
     if isinstance(plan, dict) and is_inside(spec):
         plan["inside"] = True
+        if not fl and concept and concept.get("sheet"):
+            import world_land as WL         # (the room's own surfaces, rough and in the colours its sheet shows)
+            try:
+                plan = WL.finish_room(plan, concept)
+            except Exception as exc:        # noqa: BLE001  (a finish that cannot be taken is no reason to lose the world)
+                print(f"world plan: the room's finish was not taken from its sheet ({type(exc).__name__}: {str(exc)[:160]})")
+    if isinstance(plan, dict) and concept and concept.get("shows"):
+        # how the place is finished, in its drawing's own words: the keys paint the plain solids as that
+        said = re.split(r"(?<=[.!?])\s+", str(concept.get("said") or "").strip())
+        plan["finish"] = " ".join(said[-2:] if is_inside(spec) else said[-1:])[:400]
     if not fl and concept and concept.get("land") and not is_inside(spec):
         import world_land as WL             # (the land its sheet shows: its rolling and what grows, laid by rule)
         try:
