@@ -509,15 +509,15 @@ def land_z(o, x, y):
 
 # what grows or lies, by its form, as the things of one 4 m tile when it stands thick: (how many, each one's width
 # least and most, its height least and most, a low bed under them as a share of the tile or None)
-TILES = {"crop": (7, (0.5, 0.9), (0.9, 1.3), 0.55), "grass": (5, (0.5, 0.9), (0.3, 0.6), None),
+TILES = {"crop": (7, (0.5, 0.9), (0.9, 1.3), 0.55), "grass": (7, (0.4, 0.8), (0.35, 0.7), None),
          "straw": (5, (0.9, 1.7), (0.05, 0.09), None), "bush": (2, (0.8, 1.6), (0.5, 1.1), None),
          "stones": (3, (0.3, 0.9), (0.2, 0.5), None)}
 TILE_KINDS = 3             # how many different tiles of a form are made; each clone is one of them, turned
 LOW_M = 0.3                # on the stage and by a spot nothing grows higher than this (the people stand there)
 THIN = 0.45                # of a thick cover's clones, the share a thin one keeps
 COVER_MOST = 900           # the clones one cover may hold
-BLADES = 3                 # the blades of one tuft of grass, fanned from its root
-BLADE_M = 0.09             # a blade's width on a 4 m tile
+BLADES = 5                 # the blades of one tuft of grass, fanned from its root
+BLADE_M = 0.05             # a blade's width on a 4 m tile
 STALKS = 3                 # the cut stalks lying by one patch of straw
 
 
@@ -526,10 +526,10 @@ def _thing(form, r, x, y, w, h, wide):
     ("pole", [x, y, z], [x, y, z], d). Heights are the thing's own: a clone on low ground presses them down."""
     out = []
     if form == "grass":            # a tuft: a low root mass and blades fanned out of it
-        out.append(("ball", [x, y, h * 0.1], [w * 0.7, w * 0.7, h * 0.35], None))
+        out.append(("ball", [x, y, h * 0.05], [w * 0.4, w * 0.4, h * 0.2], None))
         for i in range(BLADES):
-            a, lean = 2 * math.pi * (i + r()) / BLADES, 0.25 + 0.4 * r()
-            ln = h * (0.75 + 0.5 * r())
+            a, lean = 2 * math.pi * (i + r()) / BLADES, 0.15 + 0.6 * r()
+            ln = h * (0.7 + 0.6 * r())
             u = [math.cos(a) * lean, math.sin(a) * lean, 1.0]
             k = math.sqrt(sum(v * v for v in u))
             u = [v / k for v in u]
@@ -559,16 +559,19 @@ def _thing(form, r, x, y, w, h, wide):
     return out
 
 
-def _tile(form, side, seed, wide, high):
+FAR_WIDE = 3.0
+
+
+def _tile(form, side, seed, wide, high, times=1):
     """One tile: its things (each a list of shapes, with the thing's middle and height), and its bed's height or
     None. `wide` and `high`: a far tile's things are larger masses."""
     n, ws, hs, bed = TILES[form]
     r = _rnd(f"tile|{form}|{seed}")
     out = []
-    for _ in range(n):
+    for _ in range(n * times):
         x, y = (r() - 0.5) * side * 0.8, (r() - 0.5) * side * 0.8
         w, h = (ws[0] + (ws[1] - ws[0]) * r()) * wide, (hs[0] + (hs[1] - hs[0]) * r()) * high
-        out.append((x, y, w, h, _thing(form, r, x, y, w, h, wide)))
+        out.append((x, y, w, h, _thing(form, r, 0.0, 0.0, w, h, wide)))
     return out, bed
 
 
@@ -586,9 +589,10 @@ def cover(o, p):
     Nothing of it stops anyone; on the stage it stays low, and no clone stands where a solid or a spot is."""
     form = p.get("form") if p.get("form") in TILES else "grass"
     side = float(p.get("tile_m", 4.0))
-    wide = side / 4.0 if p.get("far") else 1.0             # (far tiles: fewer, larger masses, not as much higher)
+    # (far tiles: fewer, larger masses, not as much higher; never more than FAR_WIDE: a wider tile holds more)
+    wide = min(side / 4.0, FAR_WIDE) if p.get("far") else 1.0
     high = math.sqrt(wide)
-    tiles = [_tile(form, side, i, wide, high) for i in range(TILE_KINDS)]
+    tiles = [_tile(form, side, i, wide, high, int(round((side / (4.0 * wide)) ** 2))) for i in range(TILE_KINDS)]
     sw, sd = [float(v) / 2 for v in (p.get("stage_m") or [0, 0])[:2]]
     r0, r1 = [float(v) for v in p["ring_m"]]               # (how far beyond the stage's edge; from 0: the stage too)
     a0, a1 = [float(v) for v in p["bearing_deg"]]
@@ -626,15 +630,15 @@ def cover(o, p):
                 low = on_stage or any(math.hypot(px - q[0], py - q[1]) < q[2] for q in o.keep)
                 kz = min(1.0, LOW_M / h) if low else 1.0   # (pressed low where the people stand)
                 z = land_z(o, px, py)
-                for sh in shapes:
+                for sh in shapes:          # (each shape is given round the thing's own root)
                     if sh[0] == "pole":
                         a_, b_ = _turned(sh[1], turn), _turned(sh[2], turn)
-                        o.pole(p["name"], [x + a_[0], y + a_[1], z + a_[2] * kz], [x + b_[0], y + b_[1], z + b_[2] * kz],
+                        o.pole(p["name"], [px + a_[0], py + a_[1], z + a_[2] * kz], [px + b_[0], py + b_[1], z + b_[2] * kz],
                                round(sh[3], 3), m)
                     else:
                         c, sz = _turned(sh[1], turn), sh[2]
                         up = _turned(sh[3], turn) if sh[3] else None
-                        o.ball(p["name"], [x + c[0], y + c[1], z + c[2] * kz], round(sz[0], 3), m,
+                        o.ball(p["name"], [px + c[0] * kz, py + c[1] * kz, z + c[2] * kz], round(sz[0], 3), m,
                                size=[sz[0], sz[1], sz[2] * kz], up=up)
 
 
@@ -799,8 +803,8 @@ def stack(o, p):
     m = p.get("material", "thatch")
     # (a heap is one mass: a ball set on a low mound read as a great ball floating over the ground, and a ball
     # drawn up to the heap's height stood as a great egg, 11-29)
-    o.ball(p["name"], [c[0], c[1], c[2] + h * 0.3], round(d, 3), m, size=[d, d, h * 1.1])
-    o.cone(p["name"], [c[0], c[1], c[2] + h * 0.45], d * 0.86, h * 0.55, m)
+    o.ball(p["name"], [c[0], c[1], c[2] + h * 0.12], round(d, 3), m, size=[d, d, h * 0.7])
+    o.cone(p["name"], [c[0], c[1], c[2] + h * 0.15], d * 0.93, h * 0.85, m)
     o.solids.append([round(c[0], 3), round(c[1], 3), d / 2, d / 2, round(c[2], 3), round(c[2] + h, 3), 0.0])
 
 

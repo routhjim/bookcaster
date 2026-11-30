@@ -111,7 +111,8 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
 - "fire": an open fire on the ground at "at" (a campfire, a brazier's coals): it glows and lights what is near.
 - "tent": "size_m": [width, depth, ridge height], "material". "stack": a rounded heap standing on the ground (hay,
   straw, sacks, nets), "diameter_m", "height_m", "material". "sheaf": cut stalks standing tied in a bundle (grain,
-  reeds, flax), "height_m", "diameter_m" (at its foot), "material"; one part for each sheaf.
+  reeds, flax), "height_m", "diameter_m" (at its foot), "material"; one part for each sheaf (a bundle of
+  stalks is a sheaf, never a stack).
 - "cart": a two-wheeled cart or wagon, "size_m": [length, width, height of its bed's rim], "load": "jars" | "sacks" |
   "hay" (what stands in it, if anything), its shafts toward +x before "yaw_deg". "jars": "count" tall clay jars
   or pots standing together at "at", "height_m".

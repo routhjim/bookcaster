@@ -103,7 +103,7 @@ def test_straw_lies_flat_grass_stands_in_blades_and_far_land_carries_scrub():
     also = [e for e in w["structure"] if e.get("name", "").startswith("also_near")]
     assert also and {e["material"] for e in also} == {"scrub"} and len(also) < len(straw)
     far = [e for e in w["structure"] if e.get("name", "").startswith("cover_far")]
-    assert far and all(e["size_m"][0] > 3 for e in far) and {e["material"] for e in far} == {"scrub"}
+    assert far and all(e["size_m"][0] > 1 for e in far) and {e["material"] for e in far} == {"scrub"}
 
 
 def test_a_field_has_its_sheaves_carts_jars_and_bushes():
