@@ -29,6 +29,8 @@ CLEAR_R_M = 1.5            # the middle of the stage is kept clear of solids: th
 HILL_OFF_M = 60.0          # a hill's nearest edge is at least this far beyond the stage
 HORIZON_M = 2000           # a ground or water at least this wide: the world reaches the horizon
 MAX_PARTS = 120
+SAME_MOST = 5              # how many parts of one kind and one name a plan may hold, of the kinds written one by one
+ONE_BY_ONE = ("sheaf", "stack", "rock", "tree", "barrel", "bench", "table", "jars", "cart", "tent", "lantern", "lamp")
 MAX_DRESSING = 30          # how many dressing parts a plan may hold
 DRESSING = ("bench", "table", "barrel", "lantern", "garland", "star")
 # How full a world is. A plan that can be built but stands bare is asked again with what it lacks; the last answer
@@ -445,6 +447,20 @@ def mend(plan):
     did = []
     if not isinstance(plan, dict):
         return did
+    # one small thing written many times over (a field of sheaves in rows) is the ground's look, not parts: the
+    # first SAME_MOST of a kind and name stay, spread through the rest
+    seen = {}
+    for i, p in enumerate(plan.get("parts") or []):
+        if isinstance(p, dict) and p.get("kind") in ONE_BY_ONE:
+            seen.setdefault((p.get("kind"), str(p.get("name"))), []).append(i)
+    drop = set()
+    for (k, n), ix in seen.items():
+        if len(ix) > SAME_MOST:
+            keep = {ix[int(j * len(ix) / SAME_MOST)] for j in range(SAME_MOST)}
+            drop |= set(ix) - keep
+            did.append(f"{n}: {len(ix)} of them, {SAME_MOST} kept")
+    if drop:
+        plan["parts"] = [p for i, p in enumerate(plan["parts"]) if i not in drop]
     for p, keys, drop in ([(q, ("material", "wall", "roof_material"), True) for q in plan.get("parts") or []]
                           + [(q, ("material",), False) for q in plan.get("ground") or []]):
         if not isinstance(p, dict):
