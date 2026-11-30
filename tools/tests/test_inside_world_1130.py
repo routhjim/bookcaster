@@ -75,3 +75,15 @@ def test_what_a_baby_is_laid_in_is_no_reason_for_a_bed():
     other = json.loads(json.dumps(SPEC))
     other["pieces"][0]["kind"] = "work_piece"
     assert any(q["kind"] == "bed" for q in PB.with_beds(other)["pieces"])
+
+
+def test_the_rooms_shell_written_again_is_left_out_and_a_named_doorway_is_the_floor():
+    plan = json.loads(json.dumps(PLAN))
+    plan["parts"] += [{"kind": "block", "name": "back wall", "at": [0, 3, 1.4], "size_m": [8, 0.4, 2.8]},
+                      {"kind": "block", "name": "ceiling", "at": [0, 0, 2.6], "size_m": [8, 6, 0.3]},
+                      {"kind": "block", "name": "rack", "at": [-2, 2.6, 0], "size_m": [2, 0.5, 1.5]}]
+    assert WQ.mend_inside(plan) == ["back wall", "ceiling"] and "rack" in [p["name"] for p in plan["parts"]]
+    spec = dict(SPEC, period="not stated", size="small", openings=[{"id": "o1", "kind": "door", "wall": "north"}],
+                named_places={"in the cot": "p1", "by the door": "o1", "in the middle": "floor"})
+    sp = PB.with_world(spec, dict(PLAN, inside=True))
+    assert sp["named_places"] == {"in the cot": "p1", "by the door": "floor", "in the middle": "floor"}

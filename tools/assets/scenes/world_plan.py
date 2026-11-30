@@ -567,6 +567,38 @@ def without_faulty(plan, fl, spec):
     return less if less is not plan else None
 
 
+SHELL_COVERS = 0.6         # a slab over this share of a room's floor is its floor or roof written again
+SHELL_ALONG = 0.7          # a part this long along one of its walls, by that wall, is the wall written again
+
+
+def mend_inside(plan) -> list:
+    """A place indoors: the parts that are its room's own shell written a second time (a wall as a block, the
+    roof as a slab) are left out: the "room" builds them, and a slab over the stage shades it. -> what went."""
+    did = []
+    rooms = [p for p in plan.get("parts") or [] if isinstance(p, dict) and p.get("kind") == "room"]
+    if len(rooms) != 1 or not isinstance(rooms[0].get("size_m"), list) or len(rooms[0]["size_m"]) != 3:
+        return did
+    w, d, h = [float(v) for v in rooms[0]["size_m"]]
+    keep = []
+    for p in plan["parts"]:
+        sz, at = (p.get("size_m"), p.get("at")) if isinstance(p, dict) else (None, None)
+        if isinstance(p, dict) and p.get("kind") == "wall" and isinstance(p.get("from"), list) and isinstance(p.get("to"), list):
+            a, b = p["from"], p["to"]
+            if all(_num(v) for v in list(a[:2]) + list(b[:2])):
+                sz, at = [abs(b[0] - a[0]), abs(b[1] - a[1]), 1.0], [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        if (isinstance(p, dict) and p.get("kind") in ("block", "deck", "wall") and isinstance(sz, list) and len(sz) >= 2
+                and isinstance(at, list) and len(at) >= 2 and all(_num(v) for v in list(sz[:2]) + list(at[:2]))):
+            slab = sz[0] >= SHELL_COVERS * w and sz[1] >= SHELL_COVERS * d
+            by_ns = sz[0] >= SHELL_ALONG * w and abs(abs(at[1]) - d / 2) < 0.6
+            by_ew = sz[1] >= SHELL_ALONG * d and abs(abs(at[0]) - w / 2) < 0.6
+            if slab or by_ns or by_ew:
+                did.append(str(p.get("name")))
+                continue
+        keep.append(p)
+    plan["parts"] = keep
+    return did
+
+
 def parse(txt: str):
     m = re.search(r"\{.*\}", txt, re.S)
     try:
@@ -604,6 +636,10 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             plan["posts"] = True               # (what it hangs in the air is stood on posts: world_parts._posts)
             for d in mend(plan):
                 log(f"world plan: material {d}")
+            if is_inside(spec) and isinstance(plan.get("parts"), list):
+                gone = mend_inside(plan)
+                if gone:
+                    log(f"world plan: the room's own shell written again, left out: {gone}")
             if drawn and isinstance(plan.get("parts"), list):      # (the land's rises stand for every hill)
                 plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
         fl = faults(plan, spec)
