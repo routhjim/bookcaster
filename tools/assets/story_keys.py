@@ -158,6 +158,7 @@ def key_style(style: str, open_air: bool = False) -> str:
 
 
 SHEET_LAND_READ = 3         # how a sheet's land is read (concept.read_land): a sheet read another way is read again
+SHEET_BG_INSIDE = 0.65           # ... and of such a world indoors
 SHEET_BG = 0.5                   # ... of a world written from its own drawn sheet: the sheet is the keys' reference
                                  # and the engine's plain solids are painted over as it shows them (user, 11-29)
 ROOM_BG = 0.3                    # how far a room's background may be redrawn from the engine's frame
@@ -2021,8 +2022,9 @@ class Story:
             # At the open's share a deckhouse wall changed colour and finish from shot to shot (11-29)
             # ... but a world written from its own drawn sheet is plain solids the sheet shows finished: the keys
             # paint them over as the sheet has them
-            run["strength_bg"] = SHEET_BG if (self.d(place) / "world_sheet.json").exists() and \
-                (self.d(place) / "world_plan.json").exists() else ROOM_BG
+            drawn = (self.d(place) / "world_sheet.json").exists() and (self.d(place) / "world_plan.json").exists()
+            # (indoors every surface is near and plain: at the open's share the walls stayed the engine's blocks)
+            run["strength_bg"] = (SHEET_BG_INSIDE if (ss.get("world") or {}).get("inside") else SHEET_BG) if drawn else ROOM_BG
             hero = self.d(place) / "concept.png"
             if hero.exists() and not run["extra_refs"]:
                 run["extra_refs"] = [str(hero)]

@@ -89,6 +89,50 @@ def colours(picture, horizon: float) -> dict:
     return out
 
 
+# a room's own surfaces in its sheet, seen through the fourth wall: where each is looked for (shares of the
+# picture: x from, x to, y from, y to), clear of most of what stands against it
+ROOM_PARTS = {"wall": (0.3, 0.7, 0.14, 0.4), "floor": (0.25, 0.75, 0.82, 0.98), "roof": (0.2, 0.8, 0.0, 0.08)}
+ROOM_LIKE = {"wall": "rough_wall", "floor": "earth", "roof": "timber"}
+
+
+def room_colours(picture) -> dict:
+    """{"wall" | "floor" | "roof": "#rrggbb"}: the colour of each of a room's surfaces in its drawn sheet (the
+    middle of the brighter half, as the land's)."""
+    from PIL import Image
+    im = Image.open(picture).convert("RGB")
+    im.thumbnail((240, 240))
+    w, h = im.size
+    out = {}
+    for k, (x0, x1, y0, y1) in ROOM_PARTS.items():
+        px = sorted(im.crop((int(w * x0), int(h * y0), max(int(w * x1), int(w * x0) + 1),
+                             max(int(h * y1), int(h * y0) + 1))).getdata(), key=sum)
+        if px:
+            out[k] = "#%02x%02x%02x" % px[len(px) * 3 // 4]
+    return out
+
+
+def finish_room(plan: dict, read: dict, cols: dict = None) -> dict:
+    """A place indoors, finished as its sheet shows it: the room's walls, floor and roof take their colour from
+    the drawing and stand rough and unjointed (built of the plain stone of the list, a stable was a room of clean
+    pale blocks, 11-30). -> the plan with the room's own materials."""
+    rooms = [p for p in plan.get("parts") or [] if isinstance(p, dict) and p.get("kind") == "room"]
+    if len(rooms) != 1:
+        return plan
+    if cols is None:
+        try:
+            cols = room_colours(read["sheet"])
+        except Exception:                 # noqa: BLE001  (no picture to take colours from: the rough materials' own)
+            cols = {}
+    mats = dict(plan.get("materials") or {})
+    room = dict(rooms[0])
+    for k, key in (("wall", "wall"), ("floor", "floor"), ("roof", "roof_material")):
+        m = f"room_{k}"
+        mats[m] = {"like": ROOM_LIKE[k], "panel_m": [0, 0, 0],
+                   **({"color": _lit(cols[k], 90.0), "color2": _lit(cols[k], 75.0)} if k in cols else {})}
+        room[key] = m
+    return dict(plan, materials=mats, parts=[room if p is rooms[0] else p for p in plan["parts"]])
+
+
 def _lit(hexc: str, least: float = 70.0) -> str:
     """A colour raised so its brightest channel is at least `least` of 255 (the hue kept): the set is lit by its
     own lamps, and a ground painted in the picture's night shadow would stand black."""

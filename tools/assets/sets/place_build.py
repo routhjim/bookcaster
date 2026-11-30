@@ -1836,6 +1836,12 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
         + (f"; standing there: {held}" if held else "") + "."
     # the place's surfaces are the world's own, not the period's room walls (room_words)
     out["surfaces_words"] = WP.surfaces_words(w["structure"], plan["stage_m"], set(plan.get("materials") or {}))
+    if "finish" in plan:
+        # a world written from its own drawn sheet is plain solids the sheet shows finished: told to keep each as
+        # the engine has it, the keys painted a stable as a room of clean pale blocks and bare boxes (11-30)
+        out["surfaces_words"] = ("What is built here is plain in the engine's frame and is finished as the place's "
+                                 "own drawing shows it: old, rough, worn and of its time, never clean, flat or new"
+                                 + (f". {str(plan['finish']).strip()}" if str(plan.get("finish") or "").strip() else "."))
     out["world"] = {"solid": True, "sun": {"dir": list(OPEN_SUN_TOWARD)}, "parts": len(plan.get("parts") or []),
                     # (a camera may stand off the floor of a solid world: on what lies beside it, out over the
                     # water; kept to the floor, a narrow deck's wide stills were all the widest lens from 2 m)

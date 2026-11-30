@@ -181,3 +181,26 @@ def test_a_spot_by_the_rooms_wall_is_moved_and_the_room_stays_and_a_low_lamp_is_
     less = WQ.without_faulty(plan, fl, SPEC)
     assert less and any(p["kind"] == "room" for p in less["parts"]) and WQ.faults(less, SPEC) == []
     assert less["spots"]["p1"]["at"] != [-3.9, 1.5]
+
+
+def test_a_room_is_finished_rough_in_its_sheets_own_colours_and_the_keys_are_told_to_paint_it_so():
+    import world_land as WL
+    plan = WL.finish_room(json.loads(json.dumps(PLAN)), {}, {"wall": "#806040", "floor": "#403020", "roof": "#201810"})
+    room = next(p for p in plan["parts"] if p["kind"] == "room")
+    assert (room["wall"], room["floor"], room["roof_material"]) == ("room_wall", "room_floor", "room_roof")
+    assert plan["materials"]["room_wall"]["like"] == "rough_wall" and plan["materials"]["room_wall"]["panel_m"] == [0, 0, 0]
+    assert plan["materials"]["room_wall"]["color"] == "#806040"
+    assert plan["materials"]["room_floor"]["color"] == "#5a432d"        # (lit: a drawing's night shadow would stand black)
+    w = WP.build(plan)
+    assert w["materials"]["room_wall"]["panel_m"] == [0, 0, 0] and w["materials"]["room_wall"]["preset"] == "worn_concrete"
+    assert all(e["material"] == "room_wall" for e in w["structure"] if "_wall_" in e["name"])
+    assert WP.MATERIALS["rough_wall"]["panel_m"] == [0, 0, 0]            # (no joints: a room is not laid of clean blocks)
+    sp = PB.with_world(dict(SPEC, period="not stated", size="small", openings=[]),
+                       dict(plan, inside=True, finish="The walls are of rough stone and the floor is strewn."))
+    sp["_time"] = "night"
+    out = {"structure": [], "materials": {}, "exposure_ev100": 5.0, "lights": [], "words": ""}
+    PB.solid_world_stage(out, sp)
+    assert "finished as the place's own drawing shows it" in out["surfaces_words"] and "strewn" in out["surfaces_words"]
+    assert "keeps one material" not in out["surfaces_words"]
+    import story_keys as SK
+    assert SK.SHEET_BG_INSIDE > SK.SHEET_BG > SK.ROOM_BG
