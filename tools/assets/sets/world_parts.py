@@ -148,6 +148,7 @@ class _Out:
         self.keep = list(keep)                # [x, y, r]: where scattered things never stand (the people, the spots)
         self.land = []                        # the solids that are land itself: things grow on them
         self.rises = []                       # the land's rises (x, y, half across, half deep, high): land_z
+        self.ground = None                    # the material of the ground everything stands on
 
     def mat(self, m):
         self.used.add(m)
@@ -809,7 +810,7 @@ def stack(o, p):
 
 
 SHEAF_TIE = 0.6            # how far up a sheaf its band is
-SHEAF_STRAYS = 6           # the stalks that stand out of its head
+SHEAF_STRAYS = 10          # the stalks that stand out of its head
 
 
 def sheaf(o, p):
@@ -817,15 +818,16 @@ def sheaf(o, p):
     c = _at(p)
     h = float(p.get("height_m", 1.4))
     d = float(p.get("diameter_m") or h * 0.7)
+    d = max(d, h * 0.6)                                    # (narrow, it stood as a vase)
     m, r = p.get("material", "crop"), _rnd(p["name"])
     tie = h * SHEAF_TIE
     o.cone(p["name"], c, d, h * 0.95, m)                                               # the foot, narrowing upward
-    o.cone(p["name"], [c[0], c[1], c[2] + h], d * 0.85, h * 0.7, m, up=[0, 0, -1])      # the head, widening upward
+    o.cone(p["name"], [c[0], c[1], c[2] + h], d, h * 0.7, m, up=[0, 0, -1])      # the head, widening upward
     o.pole(f"{p['name']}_band", [c[0], c[1], c[2] + tie - 0.05], [c[0], c[1], c[2] + tie + 0.05], d * 0.42, "rope")
     for i in range(SHEAF_STRAYS):
         a = 2 * math.pi * (i + r()) / SHEAF_STRAYS
         o.pole(p["name"], [c[0], c[1], c[2] + tie], [c[0] + math.cos(a) * d * 0.5, c[1] + math.sin(a) * d * 0.5,
-                                                    c[2] + h * (1.0 + 0.12 * r())], 0.04, m)
+                                                    c[2] + h * (1.0 + 0.12 * r())], 0.05, m)
     o.solids.append([round(c[0], 3), round(c[1], 3), d / 2, d / 2, round(c[2], 3), round(c[2] + h, 3), 0.0])
 
 
@@ -1026,7 +1028,10 @@ def town(o, p):
     wall, lit, flat = p.get("wall", "plaster"), float(p.get("lit", 0.7)), p.get("roof", "flat") != "gable"
     yaw = math.degrees(math.atan2(uy, ux))
     z0 = land_z(o, c[0], c[1])
-    _dome(o, f"{p['name']}_ground", [c[0], c[1], z0], across * 1.5, up * 1.15, p.get("ground", "earth"), depth=deep * 1.8)
+    # its own rising ground, of the land's own colour; every house stands on it where it is
+    rise(o, {"name": f"{p['name']}_ground", "at": [c[0] - ux * deep * 0.35, c[1] - uy * deep * 0.35],
+             "size_m": [max(across, deep) * 1.7, max(across, deep) * 1.7, z0 + up],   # (over the land it stands on)
+             "material": p.get("ground") or o.ground or "earth"})
     per = max(1, -(-n // TOWN_TIERS))
     for i in range(n):
         tier, k = i // per, i % per
@@ -1034,7 +1039,7 @@ def town(o, p):
         t = (k + 0.5 + (r() - 0.5) * 0.5) / per - 0.5      # along the town
         back = (tier + 0.3 * r()) / TOWN_TIERS - 0.4       # from its front to its back
         x, y = c[0] - uy * t * across - ux * back * deep, c[1] + ux * t * across - uy * back * deep
-        z = z0 + up * (tier + 0.4 * r()) / TOWN_TIERS
+        z = land_z(o, x, y)
         name = f"{p['name']}_{i}"
         if flat:
             o.box(name, [x, y, z - 2.0], [d, w, h + 2.0], wall, yaw)
@@ -1108,6 +1113,7 @@ def build(plan: dict) -> dict:
     o = _Out([[0.0, 0.0, SCATTER_MID_M]] + [
         [sp["at"][0], sp["at"][1], SCATTER_SPOT_M] for sp in (plan.get("spots") or {}).values()
         if isinstance(sp, dict) and isinstance(sp.get("at"), list) and len(sp["at"]) >= 2])
+    o.ground = next((g["material"] for g in plan.get("ground") or [] if g.get("material") != "water"), None)
     for g in plan.get("ground") or []:      # the far ground and water, out to the horizon
         o.structure.append({"kind": "ground", "name": g.get("name", "ground"), "material": o.mat(g["material"]),
                             "extent_m": g.get("extent_m", 6000), "z_m": g.get("z_m", -0.1),

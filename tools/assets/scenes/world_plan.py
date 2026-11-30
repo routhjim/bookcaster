@@ -144,14 +144,30 @@ Rules:
 - Sizes are real. A thing the people stand beside is as large beside them as it would be in life.
 - Every part is of the story's own time and country: nothing of a later age or another land (no lamp posts or
   strings of lamps where light is fire, torches and oil lamps), and nothing the story's people would not have.
-- FILL THE WORLD. A camera may look any way from the stage, and every way it looks it must find something: on EACH
+{fill}- At night at least {lights} lights burn within {lightm:g} m of the stage (lamps, lanterns, a fire, strings of lights,
+  lit windows), a far town or village is a "town" with lit windows, never bare blocks, and a clear sky has "stars".
+"""
+
+
+FILL = """- FILL THE WORLD. A camera may look any way from the stage, and every way it looks it must find something: on EACH
   of the four sides (north, east, south, west), from the stage's rim out to {far:g} m beyond it, at least {side} things stand
   (buildings, a row, walls, fences, trees, rocks, tents, stacks, a flock: what that country and that story would
   have there). Open country is never empty: it has its trees, walls, rocks, paths' edges, beasts and far roofs.
 - By the people, within {near:g} m of the stage's edge, at least {nearn} things stand, the dressing among them.
-- At night at least {lights} lights burn within {lightm:g} m of the stage (lamps, lanterns, a fire, strings of lights,
-  lit windows), a far town or village is a "town" with lit windows, never bare blocks, and a clear sky has "stars".
 """
+# a place whose land is laid from its drawn sheet stands in a full world already: nothing is asked for to fill it
+DRAWN = """- The drawing is the place. Add no sort of thing it does not show: on the sides it does not show, more of the
+  very things it shows, placed as unevenly as they lie in it (never one at each corner or side). The ground's cover,
+  the land's rolling and the far hills are laid for you: write no "hill".
+- The open ground stays open: nothing taller than a person stands within {open:g} m of the stage's edge unless the
+  drawing has it there.
+"""
+OPEN_M = 5.0
+
+
+def land_drawn(concept) -> bool:
+    """Whether the place's land is laid from its drawn sheet (world_land.lay does so from six parts read)."""
+    return bool(concept) and len(concept.get("land") or []) >= 6
 
 
 def words_of(spec: dict) -> str:
@@ -199,8 +215,9 @@ def prompt(spec: dict, concept: dict | None, time: str, mood: str = "") -> str:
     return ASK.format(place=s.get("place") or "", words=words_of(spec), seen=seen,
                       time=f"The hour: {time}.\n" if time else "", spots=spots or "(none)",
                       materials=", ".join(m for m in WP.MATERIALS if not m.startswith(("glow_", "window_"))),
-                      clear=CLEAR_R_M, dress=MAX_DRESSING, far=SIDE_FAR_M, side=SIDE_LEAST, near=NEAR_M,
-                      nearn=NEAR_LEAST, lights=NIGHT_LIGHTS, lightm=NIGHT_LIGHT_M,
+                      clear=CLEAR_R_M, dress=MAX_DRESSING, lights=NIGHT_LIGHTS, lightm=NIGHT_LIGHT_M,
+                      fill=DRAWN.format(open=OPEN_M) if land_drawn(concept) else
+                      FILL.format(far=SIDE_FAR_M, side=SIDE_LEAST, near=NEAR_M, nearn=NEAR_LEAST),
                       mood=f"The film's maker asks for this feeling in how the place is built and dressed: {mood.strip()}\n"
                       if mood.strip() else "")
 
@@ -370,8 +387,9 @@ def _lit(p: dict) -> bool:
     return k == "building" and bool(win.get("rows") and win.get("cols") and (win.get("lit", 0.5) or 0) > 0)
 
 
-def thin(plan: dict) -> list:
-    """Where a plan that can be built stands bare, in words the model can act on; [] for a full world."""
+def thin(plan: dict, drawn: bool = False) -> list:
+    """Where a plan that can be built stands bare, in words the model can act on; [] for a full world. `drawn`:
+    its land is laid from its sheet, so no side of it is bare and nothing is asked for to fill it."""
     st, out = plan["stage_m"], []
     hw, hd = st[0] / 2, st[1] / 2
     per, near, lights = {n: 0 for n, _ in SIDES}, 0, 0
@@ -392,13 +410,13 @@ def thin(plan: dict) -> list:
             if off <= SIDE_FAR_M and math.hypot(*w) >= SIDE_NEAR_M and p.get("kind") not in DRESSING:
                 a = math.degrees(math.atan2(w[1], w[0])) % 360
                 per[min(SIDES, key=lambda s: min(abs(a - s[1]), 360 - abs(a - s[1])))[0]] += 1
-    bare = [n for n, _ in SIDES if per[n] < SIDE_LEAST]
+    bare = [] if drawn else [n for n, _ in SIDES if per[n] < SIDE_LEAST]
     if bare:
         out.append(f"the world stands bare to the {', '.join(bare)}: from the stage's rim out to {SIDE_FAR_M:g} m "
                    f"beyond it at least {SIDE_LEAST} things stand on every side (buildings, a row, walls, fences, trees, rocks, "
                    "tents, stacks, a flock: what that country and that story would have there); add them there and "
                    "keep everything you already have")
-    if near < NEAR_LEAST:
+    if near < NEAR_LEAST and not drawn:
         out.append(f"only {near} thing(s) stand by the people: within {NEAR_M:g} m of the stage's edge at least "
                    f"{NEAR_LEAST}, the dressing among them; add them and keep everything you already have")
     if plan.get("night") and lights < NIGHT_LIGHTS:
@@ -505,6 +523,7 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
     """(plan or None, faults, asks): the first answer that can be built, else the last one with its faults."""
     text = prompt(spec, concept, time, mood)
     plan, fl, said, good = None, ["no answer"], text, None
+    drawn = land_drawn(concept)
     for n in range(MAX_ASKS):
         txt = (ask_ or ask)(url, said, cache)
         plan = parse(txt)
@@ -512,6 +531,8 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             plan["posts"] = True               # (what it hangs in the air is stood on posts: world_parts._posts)
             for d in mend(plan):
                 log(f"world plan: material {d}")
+            if drawn and isinstance(plan.get("parts"), list):      # (the land's rises stand for every hill)
+                plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
         fl = faults(plan, spec)
         if plan is None and len(txt) > 2000:
             # (an answer that ran on until it was cut off is no JSON: told only that, the same hundred small
@@ -519,7 +540,7 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             fl = [f"the answer was too long and was cut off before its end: write far fewer parts (at most "
                   f"{MAX_DRESSING} dressing parts, the large masses as few big parts), the whole plan complete"]
         if not fl:
-            bare = thin(plan)
+            bare = thin(plan, drawn)
             if not bare:
                 return plan, [], n + 1
             good, fl = (plan, bare), bare          # (kept: a later answer may add things and break a rule)
