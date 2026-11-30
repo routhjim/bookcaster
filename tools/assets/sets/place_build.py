@@ -1706,6 +1706,11 @@ def with_world(sp: dict, plan: dict) -> dict:
               _picture_stage=True, _solid_world=plan,
               _room_m=[float(plan["stage_m"][0]), float(plan["stage_m"][1]),
                        max(float(plan["stage_m"][2]), OPEN_TOP_STAGE_M)])
+    # (the world has its own doorways, in its shell: a phrase that named one of the spec's openings names the floor)
+    gone = {o.get("id") for o in (sp.get("sheet", sp).get("openings") or []) if isinstance(o, dict)} | \
+        {v for v in (sp.get("named_places") or {}).values() if isinstance(v, str) and re.fullmatch(r"o\d+", v)}
+    if sp.get("named_places"):
+        sp["named_places"] = {k: ("floor" if v in gone else v) for k, v in sp["named_places"].items()}
     spots = plan.get("spots") or {}
     sp["pieces"] = [dict(p, at_xy=[float(v) for v in spots[p["id"]]["at"][:2]],
                          **({"facing_xy": spots[p["id"]]["facing"]} if spots[p["id"]].get("facing") else {}))
