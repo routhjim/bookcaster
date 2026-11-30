@@ -389,6 +389,75 @@ def thin(plan: dict) -> list:
     return out
 
 
+# a material word the table does not hold, as the nearest it does (a plan is never lost to the name of a surface)
+LIKE = {"rock": "stone", "rocks": "stone", "marble": "stone", "concrete": "stone", "cobble": "stone",
+        "clay": "tile", "terracotta": "tile", "pottery": "tile", "ceramic": "tile",
+        "wood": "timber", "wooden": "timber", "oak": "timber", "pine": "timber", "bark": "timber",
+        "straw": "thatch", "hay": "thatch", "reed": "thatch", "reeds": "thatch",
+        "cloth": "canvas", "linen": "canvas", "fabric": "canvas", "hide": "canvas", "leather": "canvas",
+        "metal": "iron", "steel": "iron", "bronze": "iron", "copper": "iron",
+        "dirt": "earth", "soil": "earth", "mud": "earth", "gravel": "earth", "dust": "earth",
+        "leaves": "greenery", "foliage": "greenery", "moss": "greenery", "ivy": "greenery",
+        "adobe": "plaster", "mudbrick": "plaster", "stucco": "plaster", "lime": "plaster",
+        "hemp": "rope", "fleece": "wool", "ice": "snow", "turf": "grass", "lawn": "grass"}
+
+
+def mend(plan):
+    """A plan's unknown material names made known ones: the table's own word in the name, else the nearest (LIKE),
+    else the part's own default. Returns what was changed, for the log."""
+    did = []
+    if not isinstance(plan, dict):
+        return did
+    for p, keys, drop in ([(q, ("material", "wall", "roof_material"), True) for q in plan.get("parts") or []]
+                          + [(q, ("material",), False) for q in plan.get("ground") or []]):
+        if not isinstance(p, dict):
+            continue
+        for k in keys:
+            m = p.get(k)
+            if not m or not isinstance(m, str) or m in WP.MATERIALS:
+                continue
+            ws = re.findall(r"[a-z]+", m.lower())
+            to = (m.lower().replace(" ", "_") if m.lower().replace(" ", "_") in WP.MATERIALS else None) \
+                or next((w for w in ws if w in WP.MATERIALS), None) or next((LIKE[w] for w in ws if w in LIKE), None)
+            if to:
+                p[k] = to
+            elif drop:
+                del p[k]
+            else:
+                continue
+            did.append(f'{p.get("name")}: "{m}" -> {to or "its own"}')
+    return did
+
+
+def without_faulty(plan, fl, spec):
+    """The plan without the parts its faults name, when that leaves one that can be built; else None."""
+    parts = [p for p in plan.get("parts") or [] if isinstance(p, dict)]
+
+    def of(x):                                  # the parts a fault is about: by its name, or by where its solid stands
+        m = re.match(r"a solid at \[(-?[\d.]+), (-?[\d.]+)\]", x)
+        return [str(p.get("name")) for p in parts
+                if x.startswith(str(p.get("name")) + ": ")
+                or (m and isinstance(p.get("at"), list) and len(p["at"]) >= 2 and _num(p["at"][0]) and _num(p["at"][1])
+                    and abs(p["at"][0] - float(m.group(1))) < 1e-3 and abs(p["at"][1] - float(m.group(2))) < 1e-3)]
+    bad = set()
+    for _ in range(3):                          # (a fault of the solids shows only once the parts' own are gone)
+        if not fl:
+            break
+        hit = [of(x) for x in fl]
+        if not all(hit):
+            return None
+        bad |= {n for h in hit for n in h}
+        less = dict(plan, parts=[p for p in plan["parts"] if not (isinstance(p, dict) and str(p.get("name")) in bad)])
+        if not less["parts"]:
+            return None
+        fl = faults(less, spec)
+    else:
+        return None
+    if not bad:
+        return None
+    return less
+
+
 def parse(txt: str):
     m = re.search(r"\{.*\}", txt, re.S)
     try:
@@ -423,6 +492,8 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
         plan = parse(txt)
         if isinstance(plan, dict):
             plan["posts"] = True               # (what it hangs in the air is stood on posts: world_parts._posts)
+            for d in mend(plan):
+                log(f"world plan: material {d}")
         fl = faults(plan, spec)
         if plan is None and len(txt) > 2000:
             # (an answer that ran on until it was cut off is no JSON: told only that, the same hundred small
@@ -440,6 +511,10 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
     if good:                                       # a bare world is still a world: built as it is, and said
         log(f"world plan: built bare after {MAX_ASKS} ask(s): {good[1]}")
         return good[0], [], MAX_ASKS
+    less = without_faulty(plan, fl, spec) if isinstance(plan, dict) else None
+    if less:                                       # one wrong part is no reason to lose the world: built without it
+        log(f"world plan: built without the part(s) still at fault after {MAX_ASKS} ask(s): {fl[:4]}")
+        return less, [], MAX_ASKS
     return plan, fl, MAX_ASKS
 
 

@@ -239,3 +239,27 @@ def test_the_sheet_is_drawn_from_the_set_described_thing_by_thing():
     assert "names its things more exactly: A stool of pale wood stands near the pump." in WPL.prompt(spec, got, "night")
     src = (A / "story_keys.py").read_text()
     assert "SHEET_SAID.format(" in src and '"world_sheet.py"' in src
+
+
+def test_an_unknown_surface_or_one_wrong_part_does_not_lose_the_world(monkeypatch):
+    good = json.loads(json.dumps(PLAN))
+    good["spots"] = {"p1": {"at": [6.5, 2.0]}}
+    good["parts"] += [{"kind": "block", "name": "trough", "at": [-5, 2, 0], "size_m": [1, 1, 1], "material": "glazed clay"},
+                      {"kind": "block", "name": "slab", "at": [-5, -2, 0], "size_m": [1, 1, 1], "material": "Dry Grass"},
+                      {"kind": "block", "name": "cot", "at": [5, -2, 0], "size_m": [1, 1, 1], "material": "zzz"}]
+    did = WQ.mend(good)
+    by = {p["name"]: p for p in good["parts"]}
+    assert by["trough"]["material"] == "tile" and by["slab"]["material"] == "dry_grass" and "material" not in by["cot"]
+    assert len(did) == 3 and WQ.faults(good, SPEC) == []
+    bad = json.loads(json.dumps(good))
+    bad["parts"].append({"kind": "lamp", "name": "stub", "at": [3, -3, 0], "height_m": 0.2})
+    fl = WQ.faults(bad, SPEC)
+    assert fl and all(x.startswith("stub: ") for x in fl)
+    less = WQ.without_faulty(bad, fl, SPEC)
+    assert less and "stub" not in [p["name"] for p in less["parts"]] and len(less["parts"]) == len(bad["parts"]) - 1
+    assert WQ.without_faulty(bad, fl + ["the stage is too wide"], SPEC) is None      # (a fault of the whole plan stays one)
+    bad["parts"].append({"kind": "block", "name": "stool", "at": [0.5, 0.5, 0], "size_m": [1, 1, 1]})
+    monkeypatch.setattr(WQ, "thin", lambda plan: [])
+    plan, left, n = WQ.write(SPEC, None, "", "", None, ask_=lambda *a: json.dumps(bad))
+    assert "stool" not in [p["name"] for p in plan["parts"]]      # (in the people's middle: seen once the stub is gone)
+    assert left == [] and n == WQ.MAX_ASKS and "stub" not in [p["name"] for p in plan["parts"]]

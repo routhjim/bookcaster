@@ -57,6 +57,22 @@ from urllib.request import Request, urlopen
 
 HOME = Path(os.environ.get("BOOKCASTER_HOME", Path.home() / "audiobooks")).expanduser()
 ARCHIVE = Path(os.environ.get("BOOKCASTER_ARCHIVE", Path.home() / "dev-nvme" / "bookcaster-archive")).expanduser()
+
+
+def _settings_of_the_login(home: Path = None):
+    """The BOOKCASTER_* settings of the user's login (~/.config/environment.d/*.conf), for a shell that was started
+    without them (a job directed by the box's model because its caller's shell had no director set, 11-29)."""
+    for f in sorted(((home or Path.home()) / ".config" / "environment.d").glob("*.conf")):
+        try:
+            for ln in f.read_text().splitlines():
+                k, eq, v = ln.strip().partition("=")
+                if eq and k.startswith("BOOKCASTER_") and v.strip():
+                    os.environ.setdefault(k, v.strip().strip('"'))
+        except OSError:
+            pass
+
+
+_settings_of_the_login()
 LLM_URL = os.environ.get("BOOKCASTER_LLM_URL", "http://127.0.0.1:18100/v1/chat/completions")
 LLM_MODEL = os.environ.get("BOOKCASTER_LLM_MODEL", "flashnext-c2t8")
 # The director's own chat model (text only: the passes that write the shots and their direction). Unset: the model
