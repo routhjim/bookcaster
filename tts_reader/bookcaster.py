@@ -2124,13 +2124,16 @@ def unit_name(book: Path) -> str:
 
 
 # `bookcaster video --flow 3d --rebuild [places|keys]`: the steps of the keys run asked for again
-REBUILD_REDO = {"places": ("spec",), "keys": ("redraw",)}
+REBUILD_REDO = {"places": ("spec",), "keys": ("redraw",), "sets": ("spec",)}
+# `--rebuild sets`: the places built again as far as their sets and no further (no figures, staging or keys): a
+# sheet of each set's own wide pictures in out/, to judge a place's world in minutes. `--place` names which.
+REBUILD_UNTIL = {"sets": "set"}
 
 
 @_runner
 def run_mannequin_job(book: Path, chapter: str | None, span: str | None, keys_only: bool = False,
                       guide: str | None = None, flow: str = "mannequin", render: str | None = None,
-                      review: str | None = None, rebuild: str | bool = False) -> int:
+                      review: str | None = None, rebuild: str | bool = False, place: str | None = None) -> int:
     """The mannequin flow (tools/mannequin_flow.py) over one chapter's stretch, as the book's job: needs the 3D plan
     + stage (the moments' shots and motion); draws the hero images and keys, runs LTX, assembles out/*_mannequin.mp4."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -2166,6 +2169,10 @@ def run_mannequin_job(book: Path, chapter: str | None, span: str | None, keys_on
             kw["review"] = review
         if rebuild and flow == "3d":                          # the stretch's places built again from their spec,
             kw["redo"] = REBUILD_REDO[rebuild if rebuild in REBUILD_REDO else "places"]   # or only their keys drawn
+            if REBUILD_UNTIL.get(rebuild):
+                kw["stop"] = REBUILD_UNTIL[rebuild]
+            if place:
+                kw["only"] = place
         out = MF.run(book, stem, t0, t1, None, mix, log, until="keys" if keys_only else None, guide=guide, **kw)
         if not keys_only and not render and (span is None or covers_chapter(book, stem, out)):  # a whole chapter is the chapter's video
             chapter_video(book, stem, out, log, send=span is None)   # a CLI span run is never sent on its own
@@ -2506,7 +2513,7 @@ def start_job(book: Path, level: str = "music", music_only: bool = False,
               sfx_only: bool = False, flow3d: str | None = None, chapter: str | None = None,
               auto_approve: bool = False, jellyfin: bool = False, keys_only: bool = False,
               span: str | None = None, guide: str | None = None, render: str | None = None,
-              review: str | None = None, rebuild: str | bool = False) -> None:
+              review: str | None = None, rebuild: str | bool = False, place: str | None = None) -> None:
     from . import boxlease
     unit = unit_name(book)
     if _unit_active(unit):
@@ -2552,7 +2559,8 @@ def start_job(book: Path, level: str = "music", music_only: bool = False,
             (["--render", render] if render else []) + \
             (["--review", review] if review else []) + \
             (["--guide", guide] if guide else []) + \
-            (["--rebuild", rebuild if rebuild in REBUILD_REDO else "places"] if rebuild else [])
+            (["--rebuild", rebuild if rebuild in REBUILD_REDO else "places"] if rebuild else []) + \
+            (["--place", place] if place else [])
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode:
         if old is None:
@@ -2762,9 +2770,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="3d: draw + check every keyframe and make the keyframe preview video (out/*_keys.mp4); no LTX")
     s.add_argument("--rebuild", nargs="?", const="places", choices=sorted(REBUILD_REDO),
                    help="3d: build the stretch's places again from their spec (set, crowd, staging, keys), though "
-                        "they were finished; the cast's figures and the library's pieces are kept. `--rebuild keys`: "
+                        "they were finished; the cast's figures and the library's pieces are kept. `--rebuild sets`: "
+                        "only as far as the sets, with a sheet of their wide pictures in out/. `--rebuild keys`: "
                         "only the keys are drawn again from the staging as it stands (a picture whose words did not "
                         "change is kept)")
+    s.add_argument("--place", help="3d, with --rebuild: only the place whose name holds these words")
     s.add_argument("--guide", choices=["depth", "full", "pins"],
                    help="mannequin: how a landing action's staging steers its clip - depth (the staged depth video, "
                         "light), full (the depth video at full strength), pins (start/hit/end keys drawn on the staging)")
@@ -2896,6 +2906,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--keys-only", action="store_true")
     s.add_argument("--guide")
     s.add_argument("--rebuild", nargs="?", const="places", choices=sorted(REBUILD_REDO))
+    s.add_argument("--place")
     a = ap.parse_args(argv)
     if a.cmd in RETIRED_CMDS or (a.cmd == "video" and a.flow == "mannequin"):
         sys.exit(RETIRED.format(what=f"`bookcaster {a.cmd}`" + (" --flow mannequin" if a.cmd == "video" else "")))
@@ -3014,7 +3025,8 @@ def main(argv: list[str] | None = None) -> int:
             render = f"{w0}:{w1}"
         set_book_flow(d, a.flow)
         start_job(d, flow3d=a.flow, chapter=a.chapter or "1", span=span, keys_only=a.keys_only, guide=a.guide,
-                  render=render, review=getattr(a, "review", None), rebuild=getattr(a, "rebuild", False))
+                  render=render, review=getattr(a, "review", None), rebuild=getattr(a, "rebuild", False),
+                  place=getattr(a, "place", None))
         print(f"making the {a.flow}-flow {'keyframes (stops before the video; review sheet in out/)' if a.keys_only else 'video'} "
               f"of {d.name} ({a.t_from or '0'}-{a.t_to or 'end'}) in the background — `bookcaster status {d.name}`")
     elif a.cmd == "song":
@@ -3192,7 +3204,8 @@ def main(argv: list[str] | None = None) -> int:
             if a.flow3d in ("shots", "3d"):
                 return run_mannequin_job(Path(a.book), a.chapter, a.span, keys_only=a.keys_only, guide=a.guide,
                                          flow=a.flow3d, render=getattr(a, "render", None),
-                                         review=getattr(a, "review", None), rebuild=getattr(a, "rebuild", False))
+                                         review=getattr(a, "review", None), rebuild=getattr(a, "rebuild", False),
+                                         place=getattr(a, "place", None))
             if a.flow3d:
                 return run_flow3d_job(Path(a.book), a.flow3d, a.chapter, auto=a.auto_approve, jellyfin=a.jellyfin,
                                       keys_only=a.keys_only, span=a.span)

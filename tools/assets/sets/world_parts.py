@@ -78,6 +78,7 @@ MATERIALS = {
     "glow_lamp": {"preset": "emissive", "color": "#ffd59a", "nits": 4000.0},
     "dry_grass": {"preset": "fabric", "color": "#8f8048", "color2": "#a39355", "feature_m": 3.0},
     "wool": {"preset": "fabric", "color": "#d6cfbc", "color2": "#c4bca8", "feature_m": 0.2},
+    "crop": {"preset": "fabric", "color": "#b89a48", "color2": "#c9ad5a", "feature_m": 0.15},
     "glow_fire": {"preset": "emissive", "color": "#ff8a3a", "nits": 3000.0},
     "glow_star": {"preset": "emissive", "color": "#e6ecff", "nits": 1500.0},
     "window_dark": {"preset": "painted_wood", "color": "#14161a", "roughness": [0.1, 0.2]},
@@ -91,7 +92,7 @@ MATERIAL_WORDS = {
     "stone": "grey stone", "plaster": "pale cream plaster", "brick": "red-brown brick", "slate": "dark grey slate",
     "tile": "red-brown clay tile", "thatch": "straw-coloured thatch", "canvas": "pale cream canvas",
     "earth": "bare brown earth", "sand": "pale sand", "snow": "white snow", "grass": "green grass",
-    "dry_grass": "dry straw-coloured grass", "wool": "off-white wool",
+    "dry_grass": "dry straw-coloured grass", "wool": "off-white wool", "crop": "ripe golden grain",
 }
 SURFACES_MOST = 8                # how many built things the words name, the largest first
 SURFACES_NEAR_M = 3.0            # how far off the stage a built thing may stand and still be named
@@ -138,6 +139,8 @@ class _Out:
     def __init__(self, keep=()):
         self.structure, self.lights, self.solids, self.used = [], [], [], set()
         self.keep = list(keep)                # [x, y, r]: where scattered things never stand (the people, the spots)
+        self.land = []                        # the solids that are land itself: things grow on them
+        self.rises = []                       # the land's rises (x, y, half across, half deep, high): land_z
 
     def mat(self, m):
         self.used.add(m)
@@ -463,6 +466,100 @@ def _dome(o, name, c, width, height, mat, depth=None):
            size=[width * k, (depth or width) * k, 2 * up])
 
 
+def rise(o, p):
+    """One rounded rise of the land ("size_m": [across, deep, high]); what grows stands on it (land_z)."""
+    sx, sy, sz = p["size_m"]
+    c = _at(p)
+    _dome(o, p["name"], [c[0], c[1], 0.0], sx, sz, p.get("material", "grass"), depth=sy)
+    o.rises.append((c[0], c[1], sx / 2, sy / 2, sz))
+    if sz > RISE_STOPS_M:                  # (high land stops a camera where it stands higher than a head)
+        k = math.sqrt(max(0.0, 1 - RISE_STOPS_M / sz))
+        o.solids.append([round(c[0], 3), round(c[1], 3), round(sx / 2 * k, 3), round(sy / 2 * k, 3), 0.0, round(sz, 3), 0.0])
+        o.land.append(o.solids[-1])
+
+
+RISE_STOPS_M = 1.6
+
+
+def land_z(o, x, y):
+    """How high the land stands at a point: the highest of its rises there (each the low cap of a sunk ball)."""
+    z = 0.0
+    for cx, cy, a, b, h in o.rises:
+        k = 1 / math.sqrt(1 - (RISE_SINK / (1 + RISE_SINK)) ** 2)
+        q = 1 - ((x - cx) / (a * k)) ** 2 - ((y - cy) / (b * k)) ** 2
+        if q > 0:
+            z = max(z, h * (1 + RISE_SINK) * math.sqrt(q) - h * RISE_SINK)
+    return z
+
+
+# what grows, by its form, as the things of one tile: (how many on a 4 m tile when it grows thick, each thing's
+# width least and most, its height least and most, a low bed under them as a share of the tile or None)
+TILES = {"crop": (5, (0.5, 0.9), (0.8, 1.2), 0.55), "grass": (6, (0.5, 1.1), (0.15, 0.35), None),
+         "bush": (3, (0.8, 1.6), (0.5, 1.2), None), "stones": (3, (0.3, 0.9), (0.2, 0.5), None)}
+TILE_KINDS = 3             # how many different tiles of a form are made; each clone is one of them, turned
+LOW_M = 0.3                # on the stage and by a spot nothing grows higher than this (the people stand there)
+THIN = 0.45                # of a thick cover's clones, the share a thin one keeps
+COVER_MOST = 900           # the clones one cover may hold
+
+
+def _tile(form, side, seed, scale):
+    """One tile: its things as (dx, dy, width, height) round its middle, and its bed's height or None."""
+    n, ws, hs, bed = TILES[form]
+    r = _rnd(f"tile|{form}|{seed}")
+    return [((r() - 0.5) * side * 0.8, (r() - 0.5) * side * 0.8, (ws[0] + (ws[1] - ws[0]) * r()) * scale,
+             (hs[0] + (hs[1] - hs[0]) * r()) * scale) for _ in range(n)], bed
+
+
+def cover(o, p):
+    """What grows over a stretch of land: a few tiles built once and cloned over it on a grid, each clone one of
+    the tiles turned by quarter turns, standing on the land's own height. The stretch is a ring round the stage
+    ("ring_m": from and to, beyond a stage "stage_m" wide and deep) between two bearings ("bearing_deg").
+    Nothing of it stops anyone; on the stage it stays low, and no clone stands where a solid or a spot is."""
+    form = p.get("form") if p.get("form") in TILES else "grass"
+    side = float(p.get("tile_m", 4.0))
+    scale = side / 4.0 if p.get("far") else 1.0            # (far tiles: fewer, larger masses)
+    tiles = [_tile(form, side, i, scale) for i in range(TILE_KINDS)]
+    sw, sd = [float(v) / 2 for v in (p.get("stage_m") or [0, 0])[:2]]
+    r0, r1 = [float(v) for v in p["ring_m"]]               # (how far beyond the stage's edge; from 0: the stage too)
+    a0, a1 = [float(v) for v in p["bearing_deg"]]
+    m, r, n = p.get("material", "dry_grass"), _rnd(p["name"]), 0
+    built = [q for q in o.solids if not any(q is g for g in o.land)]
+    k = int((max(sw, sd) + r1) // side) + 1
+    for i in range(-k, k):
+        for j in range(-k, k):
+            x, y = (i + 0.5) * side, (j + 0.5) * side
+            off = max(abs(x) - sw, abs(y) - sd)
+            a = math.degrees(math.atan2(y, x))
+            if not any(a0 <= a + t < a1 for t in (-360.0, 0.0, 360.0)):
+                continue
+            if not (r0 <= off < r1 or (off < 0 and r0 == 0)):
+                continue
+            pick, turn = r(), int(r() * 4)
+            if p.get("thick") != "thick" and r() > THIN:
+                continue
+            if n >= COVER_MOST:
+                return
+            things, bed = tiles[int(pick * TILE_KINDS) % TILE_KINDS]
+            on_stage = abs(x) <= sw + side / 2 and abs(y) <= sd + side / 2
+            n += 1
+            if bed and not on_stage:
+                z = land_z(o, x, y)
+                if not any(abs(x - s[0]) < s[2] + side / 2 and abs(y - s[1]) < s[3] + side / 2 for s in built):
+                    o.box(p["name"], [x, y, z - 0.3], [side, side, bed * scale + 0.3], m, solid=False)
+            for dx, dy, w, h in things:
+                for _ in range(turn):
+                    dx, dy = -dy, dx
+                px, py = x + dx, y + dy
+                if any(abs(px - s[0]) < s[2] + w / 2 and abs(py - s[1]) < s[3] + w / 2 for s in built):
+                    continue
+                if any(math.hypot(px - q[0], py - q[1]) < q[2] * 0.4 for q in o.keep):
+                    continue
+                if on_stage or any(math.hypot(px - q[0], py - q[1]) < q[2] for q in o.keep):
+                    h, w = min(h, LOW_M), min(w, 1.0)
+                z = land_z(o, px, py)
+                o.ball(p["name"], [px, py, z + h * 0.3], round(w, 3), m, size=[w, w, h * 1.4])
+
+
 def hill(o, p):
     f, yaw = _local(p)
     sx, sy, sz = p["size_m"]
@@ -740,7 +837,11 @@ def row(o, p):
 KINDS = {"ship": ship, "row": row, "bench": bench, "table": table, "barrel": barrel, "garland": garland,
          "star": star, "lantern": lantern, "block": block, "deck": deck, "building": building, "hull": hull, "mast": mast, "pole": pole, "lamp": lamp,
          "lights": lights, "hill": hill, "tree": tree, "trees": trees, "rock": rock, "rocks": rocks, "wall": wall,
-         "fence": fence, "fire": fire, "tent": tent, "stack": stack, "flock": flock, "stars": stars}
+         "fence": fence, "fire": fire, "tent": tent, "stack": stack, "flock": flock, "stars": stars,
+         "rise": rise, "cover": cover}
+
+
+LAND_KINDS = ("rise", "cover")       # laid by rule from the place's sheet (world_land.py), never asked of the plan's writer
 
 
 POST_FROM_M = 1.0          # a thing hung this high or higher hangs from something
@@ -790,7 +891,7 @@ def build(plan: dict) -> dict:
         KINDS[p["kind"]](o, p)
     if plan.get("posts"):               # (a plan the model wrote; a world written by hand hangs things as it says)
         _posts(o, plan.get("parts") or [])
-    mats = {m: dict(MATERIALS[m]) for m in sorted(o.used)}
+    mats = {m: dict(MATERIALS[m]) for m in sorted(o.used) if m in MATERIALS}
     for m, over in (plan.get("materials") or {}).items():   # (a plan's own colour for a material of the list)
         mats.setdefault(m, dict(MATERIALS.get(over.get("like", m), {})))
         mats[m].update({k: v for k, v in over.items() if k != "like"})

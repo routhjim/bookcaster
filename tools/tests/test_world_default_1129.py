@@ -53,7 +53,7 @@ def test_the_plan_is_asked_to_dress_the_place_and_hills_stand_far():
     spec = {"place": "Meadow (outside)", "kind": "outdoors", "room": "a meadow by a jetty", "pieces": []}
     t = WPL.prompt(spec, None, "night")
     for k in WP.KINDS:
-        assert f'"{k}"' in t, k
+        assert f'"{k}"' in t or k in WP.LAND_KINDS, k
     plan = {"schema": "world/1", "stage_m": [20, 20, 8], "ground": [{"name": "meadow", "material": "grass", "z_m": 0}],
             "parts": [{"kind": "hill", "name": "near hill", "at": [60, 0, 0], "size_m": [80, 200, 30], "material": "grass"},
                       {"kind": "garland", "name": "swag", "from": [-4, 6, 2.2], "to": [4, 6, 2.2], "sag_m": 0.3},

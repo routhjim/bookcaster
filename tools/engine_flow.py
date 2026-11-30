@@ -83,7 +83,7 @@ def line_up(log=print) -> None:
             raise RuntimeError(f"the asset line did not start: {(r.stdout + r.stderr).strip()[-300:]}")
 
 
-def engine_keys(book: Path, plan: Path, keys: Path, log=print, redo=()) -> int:
+def engine_keys(book: Path, plan: Path, keys: Path, log=print, redo=(), stop=None, only=None) -> int:
     """story_keys.py on the plan, its lines told as they come (and kept in work/video/engine/keys.log). -> its exit code"""
     work = engine_dir(book)
     work.mkdir(parents=True, exist_ok=True)
@@ -92,6 +92,10 @@ def engine_keys(book: Path, plan: Path, keys: Path, log=print, redo=()) -> int:
            "--prefix", prefix_of(book), "--jobs", str(KEYS_JOBS)]
     for st in redo or ():                # steps asked for again (`bookcaster video --flow 3d --rebuild`)
         cmd += ["--redo", st]
+    if stop:                             # the places' steps as far as this one and no further
+        cmd += ["--until", stop]
+    if only:                             # the places whose name holds these words
+        cmd += ["--only", *only]
     with open(work / "keys.log", "a") as f:
         f.write(f"\n=== {time.strftime('%m-%d %H:%M')} {' '.join(cmd)}\n")
         p = subprocess.Popen(cmd, cwd=str(HERE.parent), env=engine_env(), stdout=subprocess.PIPE,
@@ -102,6 +106,39 @@ def engine_keys(book: Path, plan: Path, keys: Path, log=print, redo=()) -> int:
             if ln.strip():
                 log("3d keys: " + ln.rstrip()[:300])
         return p.wait()
+
+
+def places_named(book: Path, words: str) -> list:
+    """The slugs of the engine's places whose name holds the words (any case)."""
+    try:
+        pl = json.loads((engine_dir(book) / "places.json").read_text())
+    except (OSError, ValueError):
+        return []
+    w = words.lower().split()
+    return [v["slug"] for k, v in pl.items() if all(x in k.lower() for x in w)]
+
+
+def sets_sheet(book: Path, slugs, out: Path, w: int = 960) -> Path:
+    """Every place's set as its own wide pictures, one row a place, on one picture."""
+    from PIL import Image
+    sys.path.insert(0, str(HERE / "assets"))
+    import config as C
+    pl = json.loads((engine_dir(book) / "places.json").read_text())
+    rows = [sorted((C.LIBRARY / "set" / v["set"] / "ue").glob("*wide*.png")) for v in pl.values()
+            if not slugs or v["slug"] in slugs]
+    rows = [r for r in rows if r]
+    if not rows:
+        raise RuntimeError("3d: no set has its wide pictures (see work/video/engine/keys.log)")
+    cols, h = max(len(r) for r in rows), w * 9 // 16
+    cols2 = 2 if cols > 2 else cols                       # (two a row: each large enough to judge)
+    lines = [r[i:i + cols2] for r in rows for i in range(0, len(r), cols2)]
+    sh = Image.new("RGB", (cols2 * w, len(lines) * h), (16, 16, 16))
+    for j, ln in enumerate(lines):
+        for i, f in enumerate(ln):
+            sh.paste(Image.open(f).convert("RGB").resize((w, h)), (i * w, j * h))
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sh.save(out, quality=88)
+    return out
 
 
 def key_sheet(shots: list, keys: Path, out: Path, cols: int = 4, w: int = 480) -> Path:
@@ -124,14 +161,21 @@ def key_sheet(shots: list, keys: Path, out: Path, cols: int = 4, w: int = 480) -
 
 
 def run(book: Path, stem: str, t0: float, t1: float, hero, mix: Path, log=print, until: str | None = None,
-        guide: str | None = None, render: tuple | None = None, review: str | None = None, redo=()) -> Path:
+        guide: str | None = None, render: tuple | None = None, review: str | None = None, redo=(),
+        stop: str | None = None, only: str | None = None) -> Path:
     import shot_flow as SF
     plan = SF.run(book, stem, t0, t1, hero, mix, log, until="plan", render=render)
     shots = plan_shots(plan)
     keys = keys_dir(SF.shot_dir(book, stem), plan)
     SF._step(book, f"3d keys: figures, sets and staging in the engine ({len(shots)} shots)")
     line_up(log)
-    rc = engine_keys(book, plan, keys, log, redo)
+    named = places_named(book, only) if only else None
+    if only and not named:
+        raise RuntimeError(f"3d: no place of this stretch is named like {only!r}")
+    rc = engine_keys(book, plan, keys, log, redo, stop, named)
+    if stop:                             # (as far as the sets: their own wide pictures on one sheet)
+        op = SF.out_path(book, stem, *(render or (t0, t1)))
+        return sets_sheet(book, named, op.with_name(op.stem.replace("_shots", "_3d") + "_sets.jpg"))
     have, lost = keyed(shots, keys)
     if lost:
         log(f"!!! 3d: {len(lost)} of {len(shots)} shots have no engine key: {lost[:12]}")

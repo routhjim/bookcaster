@@ -1177,7 +1177,9 @@ class Story:
         png, js = d / "world_sheet.png", d / "world_sheet.json"
         tag = hashlib.sha1(words.encode()).hexdigest()[:8]
         if not (png.exists() and js.exists() and (d / "world_sheet.txt").exists()
-                and (d / "world_sheet.txt").read_text() == words):
+                and (d / "world_sheet.txt").read_text() == words
+                # (a sheet read before its land was asked for is read again: the land is laid from it)
+                and "land" in json.loads(js.read_text())):
             png.unlink(missing_ok=True)
             js.unlink(missing_ok=True)
             pid = f"sheet_{self.prefix}_{self.places[place]['slug']}_{tag}"
