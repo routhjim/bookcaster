@@ -2,7 +2,11 @@
 the shot plan says (`bookcaster put <book> "<who>" "<where>" --pose lying`). Kept in the book's put.json:
 
     {"put": [{"who": name, "at": place phrase, "pose": "lying" | "sitting" | "standing",
-              "place": words of the place's name or "", "from": seconds or null, "to": seconds or null}]}
+              "place": words of the place's name or "", "from": seconds or null, "to": seconds or null}],
+     "shots": [{"t": seconds, "words": what is seen, "framing": "close" | "medium" | "wide" or null}]}
+
+A shot directed by hand (`bookcaster shot <book> 2:46 "<what is seen>" --framing close`): the shot on screen at
+that time is seen as the maker says, in those words and that framing, in place of the plan's.
 
 `apply(plan, puts)` writes each into the shot plan before anything reads it: in every shot of the place (and of the
 time, when given) that names the person, the person is where and how the maker said; in the first shot of each
@@ -28,12 +32,58 @@ def read(book: Path) -> list:
         return []
 
 
-def write(book: Path, puts: list) -> None:
+def read_shots(book: Path) -> list:
     f = Path(book) / "put.json"
-    if puts:
-        f.write_text(json.dumps({"put": puts}, indent=1) + "\n")
+    try:
+        return [s for s in json.loads(f.read_text()).get("shots") or [] if isinstance(s, dict) and s.get("words")
+                and isinstance(s.get("t"), (int, float))]
+    except (OSError, ValueError):
+        return []
+
+
+def write(book: Path, puts: list, shots: list | None = None) -> None:
+    f = Path(book) / "put.json"
+    shots = read_shots(book) if shots is None else shots
+    if puts or shots:
+        f.write_text(json.dumps({"put": puts, "shots": shots}, indent=1) + "\n")
     else:
         f.unlink(missing_ok=True)
+
+
+FRAMINGS = ("close", "medium", "wide")
+SHOT_TEXTS = ("picture", "keyshot", "action", "moment")
+
+
+def shot_at(plan: dict, t: float):
+    """The id of the shot on screen at a time: the last one that starts at or before it."""
+    best = None
+    for k in plan:
+        s = None if str(k).startswith("_") else seconds(k)
+        if s is not None and s <= float(t) + 0.5 and (best is None or s >= best[0]):
+            best = (s, k)
+    return best[1] if best else None
+
+
+def apply_shots(plan: dict, shots: list) -> list:
+    """Each shot directed by hand written into the plan (in place): what is seen there and how it is framed are
+    the maker's. -> the ids changed."""
+    done = []
+    for s in shots:
+        sid = shot_at(plan, s["t"])
+        if not sid:
+            continue
+        sh = plan[sid][0]
+        words = str(s["words"]).strip()
+        for k in SHOT_TEXTS:
+            sh[k] = words
+        if s.get("framing") in FRAMINGS:
+            sh["framing"] = s["framing"]
+        for q in (sh.get("people") or []) + (sh.get("placed") or []):   # (what each was doing there is said anew)
+            if isinstance(q, dict):
+                q.pop("state", None)
+        sh["_directed"] = True
+        done.append(sid)
+    return done
 
 
 def seconds(sid: str):
@@ -97,6 +147,12 @@ def apply(plan: dict, puts: list) -> int:
                 for q in sh.get("placed") or []:
                     if isinstance(q, dict) and q.get("name") == who:
                         q.update(at=at, pose=pose)
+            for q in (sh.get("people") or []) + (sh.get("placed") or []):
+                if isinstance(q, dict) and q.get("name") != who:
+                    for k in ("holds", "state"):
+                        if who.lower() in str(q.get(k) or "").lower():
+                            q.pop(k)
+                            changed.add(i)
             for k in TEXTS:                            # nobody holds them any more, in this place and time
                 if isinstance(sh.get(k), str) and held.search(sh[k]):
                     sh[k] = held.sub("", sh[k])

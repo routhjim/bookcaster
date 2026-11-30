@@ -898,8 +898,10 @@ class Story:
         # it, and that plan is the one every step is given
         sys.path.insert(0, str(HERE / "scenes"))
         import put as PUT
-        puts = PUT.read(book)
-        if puts:
+        puts, shots_ = PUT.read(book), PUT.read_shots(book)
+        if shots_:                           # (a shot directed by hand first: who is put where holds in it too)
+            log(f"{len(shots_)} shot(s) directed by hand: {PUT.apply_shots(self.plan, shots_)}")
+        if puts or shots_:
             n = PUT.apply(self.plan, puts)
             work.mkdir(parents=True, exist_ok=True)
             self.plan_p = work / "plan_put.json"
