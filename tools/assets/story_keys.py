@@ -619,6 +619,7 @@ def check_files(files: list, tag: str, logd: Path) -> bool:
     return on_cards(split_even(files, len(DRAW_CARDS)), cmd, tag, logd)
 
 
+DIRECTOR_WORD_S = 45.0           # how long it has to say one word (it may be loading its model)
 DIRECTOR_ANSWER_S = 5.0          # how long the director's own server has to answer before the box's model directs
 _DIRECTOR_LOCK = __import__("threading").Lock()      # it serves one request at a time: its jobs go one by one
 _DIRECTOR_SAID: set = set()
@@ -631,14 +632,21 @@ def director_url():
     if not url:
         return None
     try:
-        from urllib.request import urlopen
-        with urlopen(url.rsplit("/chat/", 1)[0] + "/models", timeout=DIRECTOR_ANSWER_S) as r:
+        # (asked for one word, not for its list of models: a server that lists its models and refuses every
+        # request sent a place's world down the picture route, 11-29)
+        from urllib.request import Request, urlopen
+        body = {"model": os.environ.get("BOOKCASTER_DIRECTOR_MODEL", "").strip() or "default", "max_tokens": 1,
+                "messages": [{"role": "user", "content": "Say ok."}]}
+        req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        with urlopen(req, timeout=DIRECTOR_WORD_S) as r:
             r.read(1)
+        _DIRECTOR_SAID.discard("down")
         return url
     except Exception as e:                    # noqa: BLE001  (any failure to answer: the box's own model)
         if "down" not in _DIRECTOR_SAID:
             _DIRECTOR_SAID.add("down")
-            log(f"!!! the director's server {url} did not answer ({e.__class__.__name__}): the box's model directs")
+            log(f"!!! the director's server {url} did not answer ({e.__class__.__name__}: {str(e)[:80]}): "
+                f"the box's model directs")
         return None
 
 
