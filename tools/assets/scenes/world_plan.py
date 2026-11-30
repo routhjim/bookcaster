@@ -490,6 +490,13 @@ def mend(plan):
                 and p["at"][2] > 0.1):
             p["at"] = [p["at"][0], p["at"][1], 0]
             did.append(f'{p.get("name")}: written by its middle, stood on the ground')
+    # a block too small to be a part of a world is left out (asked about, it cost a whole answer)
+    tiny = [p for p in plan.get("parts") or [] if isinstance(p, dict) and p.get("kind") == "block"
+            and isinstance(p.get("size_m"), list) and len(p["size_m"]) == 3 and all(_num(v) for v in p["size_m"])
+            and max(p["size_m"]) < TINY_M]
+    if tiny:
+        plan["parts"] = [p for p in plan["parts"] if not any(p is t for t in tiny)]
+        did.append(f"{len(tiny)} block(s) smaller than {TINY_M} m left out")
     # one small thing written many times over (a field of sheaves in rows) is the ground's look, not parts: the
     # first SAME_MOST of a kind and name stay, spread through the rest
     seen = {}
@@ -542,6 +549,10 @@ def without_faulty(plan, fl, spec):
                 where[i] = []
             if isinstance(p.get("at"), list) and len(p["at"]) >= 2 and _num(p["at"][0]) and _num(p["at"][1]):
                 where[i].append(p["at"][:2])
+            for k in ("from", "to"):         # (the post a hung thing is stood on is that thing's: its ends)
+                if p.get("kind") in ("garland", "lights") and isinstance(p.get(k), list) and len(p[k]) >= 2 \
+                        and _num(p[k][0]) and _num(p[k][1]):
+                    where[i].append(p[k][:2])
         return where[i]
 
     def of(x):
@@ -578,6 +589,7 @@ def without_faulty(plan, fl, spec):
     return less if less is not plan else None
 
 
+OPEN_ONLY = ("stars", "hill", "town", "trees", "flock")      # the kinds a place indoors has none of
 SHELL_COVERS = 0.6         # a slab over this share of a room's floor is its floor or roof written again
 SHELL_ALONG = 0.7          # a part this long along one of its walls, by that wall, is the wall written again
 
@@ -590,6 +602,10 @@ def mend_inside(plan) -> list:
     if len(rooms) != 1 or not isinstance(rooms[0].get("size_m"), list) or len(rooms[0]["size_m"]) != 3:
         return did
     w, d, h = [float(v) for v in rooms[0]["size_m"]]
+    sky = [p for p in plan["parts"] if isinstance(p, dict) and p.get("kind") in OPEN_ONLY]
+    if sky:                                 # (what belongs to the open: no sky or far land stands in a room)
+        plan["parts"] = [p for p in plan["parts"] if not any(p is q for q in sky)]
+        did += [str(p.get("name")) for p in sky]
     keep = []
     for p in plan["parts"]:
         sz, at = (p.get("size_m"), p.get("at")) if isinstance(p, dict) else (None, None)

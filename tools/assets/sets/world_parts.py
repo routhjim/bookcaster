@@ -1176,8 +1176,15 @@ def _posts(o, parts):
         elif k in ("lantern", "star"):
             ends.append(_at(p))
     done = []
+    # under a roof a hung thing hangs from the roof's timbers, on a cord: no post stands on the floor for it
+    roofs = [p for p in parts if p.get("kind") == "room" and p.get("roof", "beams") != "none"]
     for e in ends:
         e = (list(e) + [0.0])[:3]
+        over = next((r for r in roofs if abs(e[0] - _at(r)[0]) <= r["size_m"][0] / 2
+                     and abs(e[1] - _at(r)[1]) <= r["size_m"][1] / 2 and e[2] < r["size_m"][2]), None)
+        if over and e[2] >= POST_FROM_M:
+            o.pole("cord", [e[0], e[1], e[2] + 0.15], [e[0], e[1], _at(over)[2] + over["size_m"][2]], 0.03, "rope")
+            continue
         if e[2] < POST_FROM_M or any(math.hypot(e[0] - d[0], e[1] - d[1]) < POST_NEAR_M for d in done):
             continue
         held = False
