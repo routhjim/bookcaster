@@ -490,6 +490,13 @@ def mend(plan):
                 and p["at"][2] > 0.1):
             p["at"] = [p["at"][0], p["at"][1], 0]
             did.append(f'{p.get("name")}: written by its middle, stood on the ground')
+    # a "lamp" is a post with a lit head: one written lower than a post stands is a small lamp set down, a lantern
+    for p in plan.get("parts") or []:
+        if isinstance(p, dict) and p.get("kind") == "lamp" and _num(p.get("height_m")) \
+                and p["height_m"] < RANGES["lamp"]["height_m"][0]:
+            p["kind"] = "lantern"
+            p.pop("height_m")
+            did.append(f'{p.get("name")}: a lamp lower than a post, set down as a lantern')
     # a block too small to be a part of a world is left out (asked about, it cost a whole answer)
     tiny = [p for p in plan.get("parts") or [] if isinstance(p, dict) and p.get("kind") == "block"
             and isinstance(p.get("size_m"), list) and len(p["size_m"]) == 3 and all(_num(v) for v in p["size_m"])
@@ -557,8 +564,9 @@ def without_faulty(plan, fl, spec):
 
     def of(x):
         m = re.search(r"(?:^a solid at|the solid whose middle is at) \[(-?[\d.]+), (-?[\d.]+)\]", x)
-        if m:
-            return [i for i in range(len(parts)) if any(abs(q[0] - float(m.group(1))) < 0.01
+        if m:                               # (never the room itself: a spot by its wall is moved, the room stays)
+            return [i for i in range(len(parts)) if parts[i].get("kind") != "room"
+                    and any(abs(q[0] - float(m.group(1))) < 0.01
                                                         and abs(q[1] - float(m.group(2))) < 0.01 for q in solids_of(i))]
         return [i for i, p in enumerate(parts) if x.startswith(str(p.get("name")) + ": ")]
     bad, less = set(), plan

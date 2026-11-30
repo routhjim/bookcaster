@@ -115,6 +115,8 @@ def clean(txt: str) -> str:
     t = re.sub(r"<think>.*?</think>", " ", txt or "", flags=re.S)
     t = re.sub(r"[*#`]+", "", t)
     t = re.sub(r"\s+", " ", t).strip().strip('"')
+    # (the question's own opening said back before the answer is no part of the set)
+    t = re.sub(r"^This describes a film set\.\s*The film is set in this time and country:[^.]*\.(?:\s*\d+\s*BC\.)?\s*", "", t)
     n = len(t.split())
     return t if 40 <= n <= WORDS_MOST * 2 else ""
 
