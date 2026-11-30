@@ -288,3 +288,18 @@ def test_a_place_whose_land_is_drawn_is_not_filled_and_writes_no_hills():
     plan, fl, n = WQ.write(spec, drawn, "day", "", None, log=lambda m: None, ask_=ask)
     # one ask: the hill too near is no fault (the land's rises stand for it), and a bare side is not asked about
     assert n == 1 and fl == [] and [q["kind"] for q in plan["parts"]] == ["block"]
+
+
+def test_a_spot_in_a_solid_is_moved_and_a_part_is_found_by_its_solid():
+    import world_plan as WQ
+    bad = json.loads(json.dumps(PLAN))
+    bad["parts"] += [{"kind": "block", "name": "trough", "at": [4, 2, 0], "size_m": [1, 1, 1], "material": "stone"},
+                     {"kind": "cart", "name": "dray", "at": [0.8, -0.5, 0], "size_m": [2.4, 1.3, 1.2], "yaw_deg": 20}]
+    bad["spots"] = {"p1": {"at": [4, 2]}}
+    spec = dict(SPEC, pieces=[{"id": "p1", "kind": "pump"}])
+    fl = WQ.faults(bad, spec)
+    assert any(x.startswith('spot "p1"') for x in fl) and any(x.startswith("a solid at") for x in fl)
+    less = WQ.without_faulty(bad, fl, spec)
+    names = [p["name"] for p in less["parts"]]
+    assert "trough" in names and "dray" not in names and less["spots"]["p1"]["at"] != [4, 2]
+    assert WQ.faults(less, spec) == []
