@@ -136,7 +136,7 @@ def test_a_far_town_stands_up_its_own_slope_lit_and_large_enough_to_see_on_the_l
     w = WP.build(plan)
     houses = [e for e in w["structure"] if e["kind"] == "box" and e["name"].startswith("far town_") and "window" not in e["name"]]
     lit = [e for e in w["structure"] if e["name"].endswith("_window")]
-    assert len(houses) == 20 and len(lit) > 10 and {e["material"] for e in lit} == {"glow_warm"}
+    assert len(houses) == WP.TOWN_LEAST and len(lit) > 10 and {e["material"] for e in lit} == {"glow_warm"}
     xs = [e["base"][0] for e in houses]
     assert max(xs) - min(xs) > 0.2 * 247                    # (wide enough for how far off it is)
     tops = sorted(e["base"][2] + e["size_m"][2] for e in houses)

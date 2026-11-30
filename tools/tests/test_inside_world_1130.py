@@ -87,3 +87,14 @@ def test_the_rooms_shell_written_again_is_left_out_and_a_named_doorway_is_the_fl
                 named_places={"in the cot": "p1", "by the door": "o1", "in the middle": "floor"})
     sp = PB.with_world(spec, dict(PLAN, inside=True))
     assert sp["named_places"] == {"in the cot": "p1", "by the door": "floor", "in the middle": "floor"}
+
+
+def test_a_block_written_by_its_middle_stands_on_the_ground_and_the_shell_shades_nothing():
+    plan = json.loads(json.dumps(PLAN))
+    plan["parts"] += [{"kind": "block", "name": "rack", "at": [-2, 2.6, 0.75], "size_m": [2, 0.5, 1.5], "material": "timber"},
+                      {"kind": "block", "name": "shelf", "at": [2, 2.6, 1.6], "size_m": [2, 0.4, 0.1], "material": "timber"}]
+    WQ.mend(plan)
+    by = {p["name"]: p for p in plan["parts"]}
+    assert by["rack"]["at"][2] == 0 and by["shelf"]["at"][2] == 1.6
+    w = WP.build(plan)
+    assert all(e.get("shadow") is False for e in w["structure"] if e["name"].startswith("byre_") and e["name"] != "byre_floor")

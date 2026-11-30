@@ -965,7 +965,9 @@ def room(o, p):
                 return
             um = (u0 + u1) / 2
             size = [u1 - u0, t, z1 - z0] if ny else [t, u1 - u0, z1 - z0]
-            o.box(f"{n}_wall_{side}", [mid[0] + along[0] * um, mid[1] + along[1] * um, c[2] + z0], size, wall)
+            # (the shell shades nothing: the stage is lit through it, as a film set's is)
+            o.box(f"{n}_wall_{side}", [mid[0] + along[0] * um, mid[1] + along[1] * um, c[2] + z0], size, wall,
+                  shadow=False)
         cuts = sorted((max(-ln / 2, a - gw / 2), min(ln / 2, a + gw / 2), z0, min(h, z0 + gh))
                       for a, gw, z0, gh in gaps.get(side, []))
         u = -ln / 2
@@ -986,7 +988,7 @@ def room(o, p):
             v = -run / 2 + run * i / k
             if roof == "beams":
                 o.box(f"{n}_beam", [c[0] if across_x else c[0] + v, c[1] + v if across_x else c[1], c[2] + h],
-                      [w + 2 * t, 0.2, 0.25] if across_x else [0.2, d + 2 * t, 0.25], "timber", solid=False)
+                      [w + 2 * t, 0.2, 0.25] if across_x else [0.2, d + 2 * t, 0.25], "timber", solid=False, shadow=False)
         o.box(f"{n}_roof", [c[0], c[1], c[2] + h + 0.25], [w + 2 * t + 0.6, d + 2 * t + 0.6, 0.15],
               p.get("roof_material", "thatch"), solid=False, shadow=False)
 
@@ -1104,7 +1106,8 @@ def row(o, p):
 
 
 TOWN_SEEN = 0.5            # a far town is at least this wide for every metre it stands off: small, it is not seen
-TOWN_TIERS = 4             # the rows its houses stand in, each higher than the one before it
+TOWN_LEAST = 36           # the houses a far town has at the least
+TOWN_TIERS = 6             # the rows its houses stand in, each higher than the one before it
 
 
 def town(o, p):
@@ -1116,9 +1119,10 @@ def town(o, p):
     ux, uy = -c[0] / dist, -c[1] / dist                    # toward the stage
     sx, sy = (list(p.get("size_m") or [80, 50]) + [50])[:2]
     across, deep = max(float(sx), dist * TOWN_SEEN), max(float(sy), dist * TOWN_SEEN * 0.5)
-    lo, hi = _range(p.get("height_m"), 3.0, 6.0)
+    lo, hi = _range(p.get("height_m"), 3.0, 7.0)
     up = float(p.get("rise_m") or max(across * 0.12, 3 * hi))
-    n, r = int(p.get("count", 28)), _rnd(p["name"])
+    # (a town is many houses: a dozen far off read as a farm)
+    n, r = max(TOWN_LEAST, int(p.get("count", 48))), _rnd(p["name"])
     wall, lit, flat = p.get("wall", "plaster"), float(p.get("lit", 0.7)), p.get("roof", "flat") != "gable"
     yaw = math.degrees(math.atan2(uy, ux))
     z0 = land_z(o, c[0], c[1])
@@ -1129,7 +1133,7 @@ def town(o, p):
     per = max(1, -(-n // TOWN_TIERS))
     for i in range(n):
         tier, k = i // per, i % per
-        w, d, h = 4.5 + 4.0 * r(), 4.5 + 3.0 * r(), lo + (hi - lo) * r()
+        w, d, h = 5.0 + 5.0 * r(), 5.0 + 3.0 * r(), lo + (hi - lo) * r()
         t = (k + 0.5 + (r() - 0.5) * 0.5) / per - 0.5      # along the town
         back = (tier + 0.3 * r()) / TOWN_TIERS - 0.4       # from its front to its back
         x, y = c[0] - uy * t * across - ux * back * deep, c[1] + ux * t * across - uy * back * deep

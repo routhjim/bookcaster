@@ -479,6 +479,14 @@ def mend(plan):
     did = []
     if not isinstance(plan, dict):
         return did
+    # a block written by its middle (its "at" half its own height up) stands on the ground: it hung in the air
+    for p in plan.get("parts") or []:
+        if (isinstance(p, dict) and p.get("kind") == "block" and isinstance(p.get("at"), list) and len(p["at"]) == 3
+                and isinstance(p.get("size_m"), list) and len(p["size_m"]) == 3 and all(_num(v) for v in p["at"] + p["size_m"])
+                and p["size_m"][2] > 0 and abs(p["at"][2] - p["size_m"][2] / 2) < 0.02 * max(1.0, p["size_m"][2])
+                and p["at"][2] > 0.1):
+            p["at"] = [p["at"][0], p["at"][1], 0]
+            did.append(f'{p.get("name")}: written by its middle, stood on the ground')
     # one small thing written many times over (a field of sheaves in rows) is the ground's look, not parts: the
     # first SAME_MOST of a kind and name stay, spread through the rest
     seen = {}
