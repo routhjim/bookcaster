@@ -112,6 +112,41 @@ def kit_period(words: str) -> str:
     return next((k for k, pat in KIT_WORDS if re.search(pat, t)), NOT)
 
 
+THEN_ASK = """A film is set in this time and country: {period}.
+Below are things of one of its sets, each with the words it is to be built from. For each one: could exactly such a
+thing, made that way, have stood there then? A thing made with a craft, a material or a design that came later, or
+that belongs to another country, could not, however old-fashioned it sounds today.
+{things}
+Reply with JSON only, one entry for every id:
+{{"<id>": {{"then": true | false, "instead": "<only when false: what people there and then used for the same purpose:
+its plain name first, then its shape, what it is made of and its colour, in one line>"}}}}"""
+
+
+def things_of_then(spec: dict, period: str, url: str, cache: Path, log=print) -> int:
+    """Each piece asked about on its own terms: could such a thing have stood there then? One that could not takes
+    the look of what that time and country used for the same purpose (its old look kept as "_was"). Told only as
+    a rule beside everything else, the place's writer kept the shot lines' coopered barrel and glass lantern in a
+    stable of 4 BC (11-30). -> how many looks were changed."""
+    ps = [p for p in spec.get("pieces") or [] if isinstance(p, dict) and p.get("id") and p.get("look")]
+    if not period.strip() or not ps:
+        return 0
+    txt = ask(url, THEN_ASK.format(period=period.strip(), things="\n".join(f'- {p["id"]}: {p["look"]}' for p in ps)), cache)
+    m = re.search(r"\{.*\}", txt, re.S)
+    try:
+        got = json.loads(m.group(0)) if m else {}
+    except ValueError:
+        got = {}
+    n = 0
+    for p in ps:
+        g = got.get(p["id"]) if isinstance(got, dict) else None
+        new = str((g or {}).get("instead") or "").strip() if isinstance(g, dict) and g.get("then") is False else ""
+        if len(new.split()) >= 3:
+            log(f'of its time: {p["id"]}: "{p["look"][:60]}" -> "{new[:80]}"')
+            p["_was"], p["look"] = p["look"], new
+            n += 1
+    return n
+
+
 def of_its_time(spec: dict, book_period: str = "") -> dict:
     """The spec with its period settled: "period_words" the book's own time and country, else the writer's; "period"
     the kit's period nearest to it."""
@@ -866,6 +901,11 @@ def write(plan: dict, all_ids: list, timeline: list, place: str, url: str, cache
     out = dict(spec or {}, _prompt_sha=hashlib.sha256(base.encode()).hexdigest()[:16], _asks=asks,
                _phrases=phr, _shots=ids)
     out = of_its_time(out, period)           # (its time and country in words; the kit's period worked out from them)
+    try:
+        out["_of_then"] = things_of_then(out, out.get("period_words") or "", url, cache,
+                                         log=lambda m: print(m, file=sys.stderr))
+    except OSError:                          # (the server's failure: the looks stay as written)
+        out["_of_then"] = 0
     # the director's own set-sheet line for the place, as the plan carries it (what lies outside a vehicle's cabin
     # is said there and nowhere else)
     out["_director_room"] = next((plan[i][0].get("room") for i in ids if plan[i][0].get("room")), "")

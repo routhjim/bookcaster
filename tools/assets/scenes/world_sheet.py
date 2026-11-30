@@ -85,6 +85,24 @@ def prompt(spec: dict, time: str = "", mood: str = "", period: str = "") -> str:
                       mood=f"The feeling the film's maker asks for: {mood.strip()}.\n" if mood.strip() else "")
 
 
+THEN_ASK = """This describes a film set. The film is set in this time and country: {period}.
+{said}
+Write the description again so that every thing in it is one that time and country had. A thing made with a craft, a
+material or a design that came later, or that belongs to another country, is replaced by what people there and then
+used for the same purpose, in the same place in the set, with what it is made of and its colour; the thing it
+replaces is not named at all. Everything else stays as it is, word for word where it can.
+Reply with the paragraph only."""
+
+
+def of_then(said: str, period: str, url: str, cache: Path | None) -> str:
+    """The description with what its time and country did not have replaced by what they had; the description
+    itself when the answer is no paragraph."""
+    if not period.strip():
+        return said
+    got = clean(ask(url, THEN_ASK.format(period=period.strip(), said=said), cache))
+    return got or said
+
+
 def clean(txt: str) -> str:
     """The answer as one paragraph of plain words, or "" when it is none (empty, a list of a few words, far too long)."""
     t = re.sub(r"<think>.*?</think>", " ", txt or "", flags=re.S)
@@ -120,6 +138,16 @@ def main():
     if not got:
         print("world sheet: no usable description")
         return 1
+    if opt("--period").strip():              # (asked on its own, after: told as a rule among others it was not kept)
+        was = got
+        try:
+            got = of_then(got, opt("--period"), opt("--url") or "http://127.0.0.1:18100/v1/chat/completions",
+                          Path(opt("--cache")) if opt("--cache") else None)
+        except OSError:
+            pass
+        if got != was:
+            Path(a[1]).with_suffix(".was.txt").write_text(was)
+            print("world sheet: described again with the things of its own time")
     Path(a[1]).write_text(got)
     print(f"world sheet: described in {len(got.split())} words")
     return 0

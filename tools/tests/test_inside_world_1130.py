@@ -127,3 +127,36 @@ def test_a_places_period_is_plain_words_and_the_kit_is_worked_out_not_asked():
     assert spec == {"period": "rural_traditional", "period_words": "a far land, c. 4 BC"}
     assert PS.period_words({"period": "far_future"}) == "far future" and PS.period_words({"period": "not stated"}) == ""
     assert PS.period_words(spec) == "a far land, c. 4 BC"
+
+
+def test_each_thing_is_asked_whether_it_could_have_stood_there_then(tmp_path, monkeypatch):
+    import place_spec as PS
+    spec = {"pieces": [{"id": "p1", "kind": "work_piece", "look": "Pump, of cast iron, painted green", "phrases": ["by the pump"]},
+                       {"id": "p2", "kind": "bench", "look": "Bench, a plank on two stones", "phrases": []}]}
+    asked = []
+
+    def ask(url, text, cache):
+        asked.append(text)
+        return json.dumps({"p1": {"then": False, "instead": "Well, a ring of rough stones with a rope and a skin bucket"},
+                           "p2": {"then": True, "instead": ""}})
+    monkeypatch.setattr(PS, "ask", ask)
+    assert PS.things_of_then(spec, "an age of stone", "", tmp_path, log=lambda m: None) == 1
+    assert "an age of stone" in asked[0] and "- p1: Pump, of cast iron" in asked[0]
+    assert spec["pieces"][0]["look"].startswith("Well, a ring") and spec["pieces"][0]["_was"].startswith("Pump")
+    assert spec["pieces"][0]["phrases"] == ["by the pump"] and spec["pieces"][1]["look"].startswith("Bench")
+    assert PS.things_of_then(spec, "", "", tmp_path) == 0
+    monkeypatch.setattr(WS, "ask", lambda url, text, cache: "A well of rough stones stands by the back wall, " + "and a bench of planks " * 12)
+    assert WS.of_then("A pump of iron stands there.", "an age of stone", "", None).startswith("A well of rough stones")
+    monkeypatch.setattr(WS, "ask", lambda url, text, cache: "no")
+    assert WS.of_then("A pump of iron stands there.", "an age of stone", "", None) == "A pump of iron stands there."
+
+
+def test_under_a_roof_a_lantern_hangs_from_the_timbers_and_no_sky_stands_in_a_room():
+    plan = json.loads(json.dumps(PLAN))
+    plan["posts"] = True
+    plan["parts"] += [{"kind": "lantern", "name": "mid lamp", "at": [0, 0, 2.2]}, {"kind": "stars", "name": "sky", "at": [0, 0, 0]},
+                      {"kind": "block", "name": "peg", "at": [2, 2, 0], "size_m": [0.1, 0.1, 0.1]}]
+    assert any("left out" in d for d in WQ.mend(plan)) and "sky" in WQ.mend_inside(plan)
+    w = WP.build(plan)
+    assert not any(e["name"] == "post" for e in w["structure"]) and any(e["name"] == "cord" for e in w["structure"])
+    assert WQ.faults(plan, SPEC) == []                      # (no post in the people's middle)
