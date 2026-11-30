@@ -78,7 +78,9 @@ def prompt(spec: dict, time: str = "", mood: str = "", period: str = "") -> str:
                       middle="The middle of the floor clear, where the people will stand." if inside else
                       "Open ground in the middle where the people will stand.",
                       feel_rule=FEEL_RULE.format(feel=FEEL) if mood.strip() else "", most_words=WORDS_MOST,
-                      period=f"The period: {period.strip()}.\n" if period.strip() else "",
+                      period=(f"The period: {period.strip()}. Where the story's words name a thing that time and "
+                              f"country did not have, name what it had in its place for the same use, never "
+                              f"that thing.\n") if period.strip() else "",
                       time=f"The hour: {time.strip()}.\n" if time.strip() else "",
                       mood=f"The feeling the film's maker asks for: {mood.strip()}.\n" if mood.strip() else "")
 

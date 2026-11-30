@@ -210,7 +210,7 @@ def spot_ids(spec: dict) -> list:
     return [p["id"] for p in s.get("pieces") or [] if p.get("id")]
 
 
-def prompt(spec: dict, concept: dict | None, time: str, mood: str = "") -> str:
+def prompt(spec: dict, concept: dict | None, time: str, mood: str = "", period: str = "") -> str:
     s = spec.get("sheet", spec)
     seen = ""
     if concept and concept.get("shows"):
@@ -241,7 +241,10 @@ def prompt(spec: dict, concept: dict | None, time: str, mood: str = "") -> str:
     pieces = {p["id"]: p for p in s.get("pieces") or [] if p.get("id")}
     spots = ", ".join(f'"{i}" ({(p.get("look") or p.get("kind") or "")[:80]})' for i, p in pieces.items())
     return ASK.format(place=s.get("place") or "", words=words_of(spec), seen=seen,
-                      time=f"The hour: {time}.\n" if time else "", spots=spots or "(none)",
+                      time=(f"The story's time and country: {period.strip()}. Where its words name a thing that time "
+                            f"and country did not have, build what it had in its place for the same use (a kind "
+                            f"that fits that, or a \"block\"), named for what it is.\n" if period.strip() else "")
+                      + (f"The hour: {time}.\n" if time else ""), spots=spots or "(none)",
                       materials=", ".join(m for m in WP.MATERIALS if not m.startswith(("glow_", "window_"))),
                       clear=CLEAR_R_M, dress=MAX_DRESSING, lights=NIGHT_LIGHTS, lightm=NIGHT_LIGHT_M,
                       inside="\n" + INSIDE if is_inside(spec) else "",
@@ -632,9 +635,9 @@ def ask(url: str, text: str, cache: Path | None) -> str:
 
 
 def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | None, log=print, mood: str = "",
-          ask_=None):
+          ask_=None, period: str = ""):
     """(plan or None, faults, asks): the first answer that can be built, else the last one with its faults."""
-    text = prompt(spec, concept, time, mood)
+    text = prompt(spec, concept, time, mood, period)
     plan, fl, said, good = None, ["no answer"], text, None
     drawn = land_drawn(concept) or is_inside(spec)     # (indoors nothing is asked for to fill the sides)
     for n in range(MAX_ASKS):
@@ -683,9 +686,10 @@ def main():
     mood = a[a.index("--mood") + 1] if "--mood" in a else ""
     url = a[a.index("--url") + 1] if "--url" in a else "http://127.0.0.1:18100/v1/chat/completions"
     cache = Path(a[a.index("--cache") + 1]) if "--cache" in a else None
-    out.with_suffix(".prompt.txt").write_text(prompt(spec, concept, time, mood))
+    period = a[a.index("--period") + 1] if "--period" in a else ""
+    out.with_suffix(".prompt.txt").write_text(prompt(spec, concept, time, mood, period))
     try:
-        plan, fl, n = write(spec, concept, time, url, cache, mood=mood)
+        plan, fl, n = write(spec, concept, time, url, cache, mood=mood, period=period)
     except OSError as e:                      # (the server's failure, not the plan's: said so, to be asked elsewhere)
         print(f"world plan: the model's server failed: {e}")
         return SERVER_FAILED

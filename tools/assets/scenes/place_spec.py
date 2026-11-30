@@ -71,9 +71,18 @@ def passage(timeline: list, plan: dict, ids: list, all_ids: list) -> str:
     return SP.span(timeline, t0 - 2.0, t1)
 
 
-def prompt(place: str, phr: list, actions: list, psg: str) -> str:
+OF_ITS_TIME = (
+    "The story's time and country: {period}. Every thing of the place is of that time and country. Where the "
+    "passage, a shot line or a place phrase names a thing that time and country did not have (a slip of whoever "
+    "wrote the shots), the piece is what that time and country had in its place for the same use, its look "
+    "beginning with that thing's own name and saying what it is made of; its kind is the nearest of PIECE_KINDS, "
+    "and the phrase still answers to it.\n")
+
+
+def prompt(place: str, phr: list, actions: list, psg: str, period: str = "") -> str:
     k = KINDS
     return (
+        (OF_ITS_TIME.format(period=period.strip()) if period.strip() else "") +
         "You describe one place of a story so that it can be built as a film set. Answer from the passage and the "
         "shot lines only; where they do not say, write \"not stated\" (never invent story facts).\n"
         f"Place name: {place}\n"
@@ -768,12 +777,12 @@ def time_of_day(plan: dict, all_ids: list, timeline: list, place: str, url: str,
     return next((t for t in TIMES if re.search(rf"\b{t}\b", w)), "")
 
 
-def write(plan: dict, all_ids: list, timeline: list, place: str, url: str, cache: Path) -> dict:
+def write(plan: dict, all_ids: list, timeline: list, place: str, url: str, cache: Path, period: str = "") -> dict:
     ids = place_shots(plan, all_ids, place)
     names = {p["name"] for s in all_ids for p in plan[s][0].get("people") or []}
     phr = phrases(plan, ids, names)
     acts = [plan[s][0].get("action") or "" for s in ids if plan[s][0].get("action")]
-    base = prompt(place, phr, acts, passage(timeline, plan, ids, all_ids))
+    base = prompt(place, phr, acts, passage(timeline, plan, ids, all_ids), period)
     text, spec, faults, asks, advised = base, None, ["no answer"], 0, False
     while asks < MAX_ASKS:
         asks += 1
@@ -826,7 +835,8 @@ def main():
         out.write_text(json.dumps({"place": place, "time": t}, indent=1))
         print(json.dumps({"place": place, "time": t}))
         return 0
-    spec, base = write(plan, ids, tl, place, url, cache)
+    spec, base = write(plan, ids, tl, place, url, cache,
+                       period=a[a.index("--period") + 1] if "--period" in a else "")
     out.write_text(json.dumps(spec, indent=1))
     out.with_suffix(".prompt.txt").write_text(base)
     print(json.dumps({"place": place, "asks": spec["_asks"], "faults": spec.get("_faults", []),
