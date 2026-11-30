@@ -255,7 +255,7 @@ def test_an_unknown_surface_or_one_wrong_part_does_not_lose_the_world(monkeypatc
     assert by["trough"]["material"] == "tile" and by["slab"]["material"] == "dry_grass" and "material" not in by["cot"]
     assert len(did) == 3 and WQ.faults(good, SPEC) == []
     bad = json.loads(json.dumps(good))
-    bad["parts"].append({"kind": "lamp", "name": "stub", "at": [3, -3, 0], "height_m": 0.2})
+    bad["parts"].append({"kind": "mast", "name": "stub", "at": [3, -3, 0], "height_m": 0.2})
     fl = WQ.faults(bad, SPEC)
     assert fl and all(x.startswith("stub: ") for x in fl)
     less = WQ.without_faulty(bad, fl, SPEC)
