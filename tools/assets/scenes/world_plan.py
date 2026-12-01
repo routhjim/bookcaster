@@ -112,7 +112,8 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
 - "mast": "height_m", "diameter_m", "yards": [{{"z_m", "length_m", "sail": "furled" | "set" | null}}],
   "stays": [[x, y, z], ...] where its ropes come down to.
 - "pole": a round bar from "at" to "to": [x, y, z], "diameter_m", "material" (a spar, a post, a flagstaff).
-- "lamp": a post with a lit head. "height_m", "lumens" (a lantern 600, a street lamp 1500).
+- "lamp": a post with a lit head. "height_m", "lumens" (a lantern 600, a street lamp 1500), "head": "flame" (a
+  torch, a cresset, a fire basket) | "globe" (a glass street lamp, only in a time that has them).
 - "lights": a string of small lamps hanging from "from": [x, y, z] to "to": [x, y, z], "count", "sag_m" (only in a
   time and country that has them).
 - "hill": far high land, a broad rounded rise. "size_m": [x, y, z], "material". Its middle stands at least as far
