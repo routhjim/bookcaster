@@ -133,7 +133,7 @@ def test_a_place_is_dressed_at_the_peoples_own_scale():
         {"kind": "lantern", "name": "lantern", "at": [2, 3, 2.2]}]})
     tops = sorted(round(s[5], 2) for s in w["solids"])
     assert tops == [0.45, 0.76, 0.9]                       # (a seat, a table top, a barrel: nothing else is in the way)
-    assert {"greenery", "berry_red", "paper_gold", "glow_lamp"} <= set(w["materials"])
+    assert {"greenery", "berry_red", "paper_gold", "glow_flame"} <= set(w["materials"])
     assert sum(l["type"] == "point" for l in w["lights"]) == 1
 
 
