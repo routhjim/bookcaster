@@ -410,7 +410,7 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     # bed's height, with nowhere a person could be seen lying)
     if any(n in NEED_WORDS for n in needs):                 # (first: the look's own words follow it)
         desc = desc.replace(f"One single {name}", f"One single {name} "
-                            + " ".join(NEED_WORDS[n] for n in needs if n in NEED_WORDS), 1)
+                            + " ".join(d.get("need_words") or NEED_WORDS[n] for n in needs if n in NEED_WORDS), 1)
     size = list(d["size_m"])
     seen = piece.get("_seen_size_m")
     if seen and len(seen) == 3 and d.get("sized_by") != "longest":

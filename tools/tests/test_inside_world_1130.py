@@ -277,3 +277,28 @@ def test_a_thing_a_step_too_near_the_middle_is_moved_out_and_a_spot_is_stood_on_
     by = {p["name"]: p["at"] for p in plan["parts"] if p.get("at")}
     assert by["heap"][0] == 0 and by["heap"][1] > 1.4 and by["pail"][1] < -1.0       # (straight out from the middle)
     assert WQ.faults(plan, spec) == []
+
+
+def test_the_things_of_a_world_are_real_props_made_a_few_at_a_time_their_solids_standing_meanwhile(monkeypatch):
+    import pieces as P
+    plan = json.loads(json.dumps(PLAN))
+    plan["parts"] += [{"kind": "block", "name": "rack", "at": [-3, 2, 0], "size_m": [1.5, 0.5, 1.8], "material": "timber"},
+                      {"kind": "block", "name": "mat", "at": [1, -1, 0], "size_m": [1.5, 1.0, 0.05]},
+                      {"kind": "stack", "name": "sacks", "at": [3, -1.5, 0], "height_m": 0.6},
+                      {"kind": "block", "name": "shelf", "at": [3, 2.5, 1.2], "size_m": [1.0, 0.3, 0.6]}]
+    spec = dict(SPEC, period="not stated", period_words="a made-up age", size="medium", openings=[])
+    pieces, less = PB.world_props(spec, plan, records=[])
+    names = {p["look"].split(";")[0] for p in pieces}
+    # the animals, the rack and the heap are made; a mat on the floor and a thing up on the wall stay as they are
+    assert len(pieces) == 4 and {"rack, of timber", "a heap of sacks"} <= names and any("lying down" in n for n in names)
+    assert all(p["_real"] and p["kind"] == "work_piece" and p["look"].endswith("a made-up age") for p in pieces)
+    assert len(less["parts"]) == len(plan["parts"])                 # (none is ready: every solid still stands)
+    monkeypatch.setattr(PB, "PROPS_NEW", 2)
+    assert len(PB.world_props(spec, plan, records=[])[0]) == 2      # (a few new ones a build, the nearest first)
+    K = P.kinds()
+    rack = next(p for p in pieces if p["look"].startswith("rack"))
+    have = [{"asset_id": P.generation_request(rack, K)["asset_id"]}]
+    pieces2, less2 = PB.world_props(spec, plan, records=have)
+    assert "rack" not in [q["name"] for q in less2["parts"]] and len(less2["parts"]) == len(plan["parts"]) - 1
+    assert rack["at_xy"] == [-3.0, 2.0] and any(p["look"] == rack["look"] for p in pieces2)
+    assert "nothing built over it" in json.dumps(P.generation_request({"id": "p1", "kind": "cradle", "look": "a cot of withies"}, K))
