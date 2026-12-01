@@ -118,3 +118,19 @@ def test_the_keys_are_told_a_baby_is_a_baby_a_room_is_a_room_and_a_directed_shot
     assert RD.directed_words(sd, "s02") == ""
     src = (A / "redraw" / "redraw.py").read_text()
     assert 'not (ssp.get("world") or {}).get("inside")' in src
+
+
+def test_the_video_is_made_from_the_plan_as_directed_by_hand(tmp_path):
+    sys.path.insert(0, str(A.parent))
+    import engine_flow as EF
+    book = tmp_path / "a_made_up_tale"
+    book.mkdir()
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(PLAN))
+    assert EF.directed_plan(book, plan, log=lambda m: None) == plan
+    PUT.write(book, [{"who": "Tam", "at": "in the cot", "pose": "lying", "place": "byre"}],
+              [{"t": 31.0, "words": "Ann, close, smiling down into the cot", "framing": "close"}])
+    out = EF.directed_plan(book, plan, log=lambda m: None)
+    got = json.loads(out.read_text())
+    assert out != plan and got["action-00m30s-000300"][0]["action"] == "Ann, close, smiling down into the cot"
+    assert json.loads(plan.read_text()) == PLAN                          # (the director's own plan is untouched)
