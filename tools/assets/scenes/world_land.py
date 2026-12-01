@@ -113,6 +113,8 @@ def room_colours(picture) -> dict:
 
 SWATCH_SHARE = 0.2         # a swatch is a square this share of the picture's height on a side
 SWATCH_STEP = 0.25         # ... looked for at steps of this share of its own side
+SWATCH_EDGES = 0.6         # how much a patch's outlines count against it, beside how its blocks differ
+SWATCH_EDGE = 0.22         # of a tile's side, the rim where the patch gives way to itself moved (the seam's cover)
 SWATCH_PX = 512            # the size a swatch's tile is saved at
 # how much of the sheet's height a room's back wall stands in, and how much nearer than it the floor in front lies:
 # what one swatch's side is in metres follows from them and the room's height
@@ -125,7 +127,7 @@ def swatch(picture, part, out):
     wall or a floor with the least standing against it, cut out and mirrored into a tile that repeats without a
     seam. -> (file, the patch's side as a share of the picture's height), or None."""
     from pathlib import Path
-    from PIL import Image, ImageOps, ImageStat
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
     im = Image.open(picture).convert("RGB")
     W, H = im.size
     x0, x1, y0, y1 = int(W * part[0]), int(W * part[1]), int(H * part[2]), int(H * part[3])
@@ -137,22 +139,30 @@ def swatch(picture, part, out):
     for y in range(y0, y1 - side + 1, step):
         for x in range(x0, x1 - side + 1, step):
             c = im.crop((x, y, x + side, y + side))
-            # (even: its coarse blocks all of one colour; a door, a lamp or a thing against it makes them differ)
-            small = c.resize((6, 6), Image.BOX)
-            found.append((sum(ImageStat.Stat(small).stddev), -sum(ImageStat.Stat(small).mean), len(found), c))
+            # (even: its coarse blocks all of one colour, and no hard outline in it; a door, a lamp, a hung bunch
+            # or a thing against it makes the blocks differ or draws an edge)
+            small = c.resize((8, 8), Image.BOX)
+            edges = ImageStat.Stat(c.convert("L").filter(ImageFilter.FIND_EDGES).crop((2, 2, side - 2, side - 2))).mean[0]
+            found.append((sum(ImageStat.Stat(small).stddev) + SWATCH_EDGES * edges,
+                          -sum(ImageStat.Stat(small).mean), len(found), c))
     if not found:
         return None
     # of the evenest fifth, the best lit: the evenest of all is the corner in deepest shadow
     even = sorted(found)[:max(1, len(found) // 5)]
     c = min(even, key=lambda t: t[1])[3]
-    tile = Image.new("RGB", (side * 2, side * 2))
-    tile.paste(c, (0, 0))
-    tile.paste(ImageOps.mirror(c), (side, 0))
-    tile.paste(ImageOps.flip(c), (0, side))
-    tile.paste(ImageOps.flip(ImageOps.mirror(c)), (side, side))
+    # made to repeat without a seam: the patch in its middle, and toward its edges the same patch moved half its
+    # own width and height (whose edges meet themselves). (Mirrored instead, a wall read as patterned paper and a
+    # floor as a carpet, 11-30.)
+    c = c.resize((SWATCH_PX, SWATCH_PX), Image.LANCZOS)
+    moved = ImageChops.offset(c, SWATCH_PX // 2, SWATCH_PX // 2)
+    mask = Image.new("L", (SWATCH_PX, SWATCH_PX), 0)
+    m = int(SWATCH_PX * SWATCH_EDGE)
+    ImageDraw.Draw(mask).rectangle((m, m, SWATCH_PX - m, SWATCH_PX - m), fill=255)
+    mask = mask.filter(ImageFilter.GaussianBlur(m * 0.45))
+    tile = Image.composite(c, moved, mask)
     out = Path(out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    tile.resize((SWATCH_PX, SWATCH_PX), Image.LANCZOS).save(out)
+    tile.save(out)
     return out, side / H
 
 
@@ -166,7 +176,7 @@ def room_swatches(picture, room_h: float, out_dir) -> dict:
         if not got:
             continue
         m = got[1] / ROOM_WALL_SHARE * float(room_h) / (ROOM_FLOOR_NEARER if k == "floor" else 1.0)
-        out[k] = {"texture": str(got[0]), "tile_m": round(max(0.6, 2 * m), 2)}      # (mirrored: two patches to a repeat)
+        out[k] = {"texture": str(got[0]), "tile_m": round(max(0.6, m), 2)}
     return out
 
 

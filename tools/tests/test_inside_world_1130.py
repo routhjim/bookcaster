@@ -221,7 +221,8 @@ def test_a_room_wears_swatches_cut_from_its_sheet(tmp_path):
     wall = Image.open(sw["wall"]["texture"])
     assert wall.size == (WL.SWATCH_PX, WL.SWATCH_PX)
     assert min(wall.resize((8, 8)).getdata(), key=sum)[0] > 100      # (the patch with nothing standing against it)
-    assert wall.getpixel((3, 200)) == wall.getpixel((WL.SWATCH_PX - 4, 200))        # (it repeats without a seam)
+    edge = [sum(abs(p - q) for p, q in zip(wall.getpixel((0, y)), wall.getpixel((WL.SWATCH_PX - 1, y)))) for y in range(0, WL.SWATCH_PX, 8)]
+    assert sum(edge) / len(edge) < 12                                 # (it repeats without a seam: its edges meet)
     plan = WL.finish_room(json.loads(json.dumps(PLAN)), {"sheet": str(pic)}, {"wall": "#806040"})
     m = plan["materials"]["room_wall"]
     assert m["preset"] == "picture" and m["texture"].endswith("wall.png") and m["like"] == "rough_wall"

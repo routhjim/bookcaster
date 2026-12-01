@@ -16,7 +16,7 @@ EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 SHARED = "/Game/Sets/_Shared"
-MASTER_VERSION = 8
+MASTER_VERSION = 9
 
 # Every parameter reads Custom Primitive Data (per mesh component, saved in the level), so one master serves all
 # sets and a new look never compiles a shader. Indices (floats): vectors take 4 slots (RGBA).
@@ -252,16 +252,26 @@ def master_picture():
     nrm = _expr(m, unreal.MaterialExpressionVertexNormalWS, -1600, 500)
     nab = _expr(m, unreal.MaterialExpressionAbs, -1450, 500)
     _link(nrm, nab, "")
+    big = _expr(m, unreal.MaterialExpressionConstant2Vector, -1600, 300, r=0.31, g=0.37)
+    half = _expr(m, unreal.MaterialExpressionConstant, -1300, 700, r=0.5)
     total = None
     for i, (chans, facing) in enumerate(((("r", "g"), "b"), (("r", "b"), "g"), (("g", "b"), "r"))):
         uv = _expr(m, unreal.MaterialExpressionComponentMask, -1400, i * 220, r="r" in chans, g="g" in chans,
                    b="b" in chans, a=False)
         _link(p, uv, "")
-        s = _expr(m, unreal.MaterialExpressionTextureSampleParameter2D, -1150, i * 220, parameter_name="Tex")
-        _link_any(uv, s, ("UVs", "Coordinates"))
-        w = _mask(m, nab, facing, -1150, 520 + i * 90)
+        s1 = _expr(m, unreal.MaterialExpressionTextureSampleParameter2D, -1150, i * 220, parameter_name="Tex")
+        _link_any(uv, s1, ("UVs", "Coordinates"))
+        # (the same picture read again larger and aslant, mixed in: one repeat no longer shows as a grid of itself)
+        uv2 = _bin(m, unreal.MaterialExpressionMultiply, uv, big, -1300, i * 220 + 110)
+        s2 = _expr(m, unreal.MaterialExpressionTextureSampleParameter2D, -1150, i * 220 + 110, parameter_name="Tex")
+        _link_any(uv2, s2, ("UVs", "Coordinates"))
+        s = _expr(m, unreal.MaterialExpressionLinearInterpolate, -1000, i * 220)
+        _link_any(s1, s, ("A",), "RGB")
+        _link_any(s2, s, ("B",), "RGB")
+        _link(half, s, "Alpha")
+        w = _mask(m, nab, facing, -1150, 720 + i * 90)
         part = _expr(m, unreal.MaterialExpressionMultiply, -850, i * 220)
-        _link_any(s, part, ("A",), "RGB")
+        _link(s, part, "A")
         _link(w, part, "B")
         if total is None:
             total = part
