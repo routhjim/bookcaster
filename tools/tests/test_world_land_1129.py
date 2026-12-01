@@ -94,8 +94,7 @@ def test_straw_lies_flat_grass_stands_in_blades_and_far_land_carries_scrub():
     w = WP.build(plan)
     straw = [e for e in w["structure"] if e.get("name", "").startswith("cover_near")]
     # strewn straw: flat patches and stalks lying on the ground, nothing standing
-    assert {e["kind"] for e in straw} == {"ball", "pole"}
-    assert all(e["size_m"][2] < 0.2 for e in straw if e["kind"] == "ball")
+    assert {e["kind"] for e in straw} == {"pole"}            # (stalks alone: a flat patch under them stood as a plate)
     assert all(abs(e["to"][2] - e["from"][2]) < 0.15 for e in straw if e["kind"] == "pole")
     grass = [e for e in w["structure"] if e.get("name", "").startswith("cover_middle")]
     blades = [e for e in grass if e.get("up")]

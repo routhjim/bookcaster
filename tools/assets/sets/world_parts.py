@@ -161,6 +161,7 @@ class _Out:
         self.land = []                        # the solids that are land itself: things grow on them
         self.rises = []                       # the land's rises (x, y, half across, half deep, high): land_z
         self.ground = None                    # the material of the ground everything stands on
+        self.written = False                  # the plan was written by the model (not by hand)
 
     def mat(self, m):
         self.used.add(m)
@@ -356,8 +357,16 @@ def pole(o, p):
 def lamp(o, p):
     f, _ = _local(p)
     H = p.get("height_m", 3.0)
-    o.pole(p["name"], f(0, 0, 0), f(0, 0, H), 0.1, "iron")
-    o.ball(f"{p['name']}_head", f(0, 0, H + 0.15), 0.3, "glow_lamp")
+    # its head: a flame in a holder (a torch, a cresset, a fire basket on a post) or a glass globe. A plan the
+    # model wrote that does not say has a flame: a white glass globe on an iron post stood in a field of 4 BC (12-01)
+    head = p.get("head") or ("flame" if o.written else "globe")
+    if head == "flame":
+        o.pole(p["name"], f(0, 0, 0), f(0, 0, H), 0.09, "timber")
+        o.ball(f"{p['name']}_holder", f(0, 0, H), 0.24, "iron", size=[0.24, 0.24, 0.12])
+        o.ball(f"{p['name']}_head", f(0, 0, H + 0.13), 0.14, "glow_flame", size=[0.12, 0.12, 0.24])
+    else:
+        o.pole(p["name"], f(0, 0, 0), f(0, 0, H), 0.1, "iron")
+        o.ball(f"{p['name']}_head", f(0, 0, H + 0.15), 0.3, "glow_lamp")
     o.lights.append({"type": "point", "position": [round(v, 3) for v in f(0, 0, H + 0.15)],
                      "lumens": p.get("lumens", 1200), "kelvin": p.get("kelvin", 2400), "radius_m": p.get("radius_m", 14),
                      "source_radius_m": 0.12, "shadows": bool(p.get("shadows", True))})
@@ -533,7 +542,7 @@ THIN = 0.45                # of a thick cover's clones, the share a thin one kee
 COVER_MOST = 900           # the clones one cover may hold
 BLADES = 5                 # the blades of one tuft of grass, fanned from its root
 BLADE_M = 0.05             # a blade's width on a 4 m tile
-STALKS = 3                 # the cut stalks lying by one patch of straw
+STALKS = 6                 # the cut stalks lying by one patch of straw
 
 
 def _thing(form, r, x, y, w, h, wide):
@@ -543,7 +552,7 @@ def _thing(form, r, x, y, w, h, wide):
     if form == "grass":            # a tuft: a low root mass and blades fanned out of it
         # (its root in a flat patch of its own litter: the ground between tufts is not swept bare)
         # (barely proud of the ground: thicker, each patch stood as a plate with a rim of shadow)
-        out.append(("ball", [x, y, -0.005], [w * (1.2 + r()), w * (0.8 + 0.6 * r()), 0.03], None))
+        r(), r()                           # (no flat patch under a tuft: however thin, it stood as a plate, 12-01)
         for i in range(BLADES):
             a, lean = 2 * math.pi * (i + r()) / BLADES, 0.15 + 0.6 * r()
             ln = h * (0.7 + 0.6 * r())
@@ -553,7 +562,7 @@ def _thing(form, r, x, y, w, h, wide):
             out.append(("ball", [x + u[0] * ln * 0.45, y + u[1] * ln * 0.45, u[2] * ln * 0.45],
                         [BLADE_M * wide, BLADE_M * wide, ln], u))
     elif form == "straw":          # strewn: a flat patch and cut stalks lying by it, every way
-        out.append(("ball", [x, y, 0.0], [w, w * (0.5 + 0.4 * r()), h * 2], None))
+        r()                                # (no flat patch: the stalks alone lie strewn)
         for _ in range(STALKS):
             a, ln = 2 * math.pi * r(), w * (0.5 + 0.5 * r())
             cx, cy = x + (r() - 0.5) * w, y + (r() - 0.5) * w
@@ -1263,6 +1272,7 @@ def build(plan: dict) -> dict:
         [sp["at"][0], sp["at"][1], SCATTER_SPOT_M] for sp in (plan.get("spots") or {}).values()
         if isinstance(sp, dict) and isinstance(sp.get("at"), list) and len(sp["at"]) >= 2])
     o.ground = next((g["material"] for g in plan.get("ground") or [] if g.get("material") != "water"), None)
+    o.written = bool(plan.get("posts"))
     for g in plan.get("ground") or []:      # the far ground and water, out to the horizon
         o.structure.append({"kind": "ground", "name": g.get("name", "ground"), "material": o.mat(g["material"]),
                             "extent_m": g.get("extent_m", 6000), "z_m": g.get("z_m", -0.1),
