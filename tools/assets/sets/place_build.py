@@ -1698,10 +1698,75 @@ def world_stage(out: dict, spec: dict, library) -> dict:
     return {"world": aid, "why": "placed", "land": land_said}
 
 
+# The things of a solid world are real props again (user, 11-30: the first all-solid stable was a room of boxes).
+# A world's plan lays the place out; each thing in it that stands by the people is then MADE, drawn and shaped as
+# the place's own pieces are (places/pieces.py), and stands where the plan has it. Until its model is in the
+# library its plain solid stands for it, and a build makes only a few new ones: a set gains detail build by build
+# and is usable at every one.
+PROP_KINDS = ("block", "barrel", "bench", "table", "jars", "cart", "stack", "sheaf", "beast")
+PROP_NEAR_M = 6.0                # ... those within this of the stage's edge (what is far stays a solid)
+PROP_LEAST_M = (0.4, 0.25)       # ... at least this long, and this high (a mat on the floor is no prop)
+PROPS_NEW = 6                    # how many props not yet in the library one build asks for, the nearest first
+PROP_WORDS = {"stack": "a heap of {name}", "beast": "{name}, a living animal{lying}", "jars": "{name}, standing together"}
+
+
+def _prop_size(p: dict) -> list:
+    k = p.get("kind")
+    if isinstance(p.get("size_m"), list) and len(p["size_m"]) == 3:
+        return [float(v) for v in p["size_m"]]
+    h = float(p.get("height_m") or {"barrel": 0.9, "stack": 1.6, "sheaf": 1.4, "beast": 1.3, "jars": 0.8}.get(k, 1.0))
+    d = float(p.get("diameter_m") or {"barrel": 0.6, "stack": 2.0, "sheaf": h * 0.7, "beast": h * 1.5, "jars": h * 1.2}.get(k, h))
+    return [d, d if k != "beast" else h * 0.5, h]
+
+
+def world_props(sp: dict, plan: dict, records=None) -> tuple:
+    """(the pieces to make for the plan's things, the plan less the solids whose model is in the library)."""
+    try:
+        recs = P.load_records() if records is None else records
+    except Exception:                    # noqa: BLE001  (no library to read: nothing is ready, every solid stands)
+        recs = []
+    have = {r["asset_id"] for r in recs}
+    K = P.kinds()
+    st = plan.get("stage_m") or [0, 0, 0]
+    per = str(sp.get("period_words") or "").strip()
+    found = []
+    for i, p in enumerate(plan.get("parts") or []):
+        at = p.get("at")
+        if p.get("kind") not in PROP_KINDS or not p.get("name") or not isinstance(at, list) or len(at) < 2:
+            continue
+        if len(at) > 2 and abs(float(at[2] or 0)) > 0.05:          # (what stands on something else stays its solid)
+            continue
+        sz = _prop_size(p)
+        off = max(abs(at[0]) - float(st[0]) / 2, abs(at[1]) - float(st[1]) / 2)
+        if max(sz) < PROP_LEAST_M[0] or sz[2] < PROP_LEAST_M[1] or off > PROP_NEAR_M:
+            continue
+        name = str(p["name"]).strip()
+        words = PROP_WORDS.get(p["kind"], "{name}").format(name=name, lying=", lying down" if p.get("lying") else "")
+        mat = str(p.get("material") or "").replace("_", " ").strip()
+        look = words + (f", of {mat}" if mat and mat not in name else "") + (f"; {per}" if per else "")
+        yaw = math.radians(float(p.get("yaw_deg") or 0.0))
+        piece = {"id": f"w{i}", "kind": "work_piece", "look": look, "phrases": [], "against": "free",
+                 "longest_m": round(max(sz), 2), "at_xy": [float(at[0]), float(at[1])],
+                 "facing_xy": [round(-math.sin(yaw), 3), round(-math.cos(yaw), 3)] if p.get("yaw_deg") else [0.0, -1.0],
+                 "_real": True, "_world_part": i}
+        ready = P.generation_request(piece, K)["asset_id"] in have
+        found.append((math.hypot(at[0], at[1]), ready, i, piece))
+    new, pieces, gone = 0, [], set()
+    for _, ready, i, piece in sorted(found, key=lambda t: (t[0], t[2])):
+        if ready:
+            pieces.append(piece)
+            gone.add(i)
+        elif new < PROPS_NEW:
+            new += 1
+            pieces.append(piece)                                   # (asked for now; its solid stands meanwhile)
+    return pieces, dict(plan, parts=[p for i, p in enumerate(plan.get("parts") or []) if i not in gone])
+
+
 def with_world(sp: dict, plan: dict) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
     piece the plan gives a spot stands there."""
+    props, plan = world_props(sp, plan)
     sp = dict(sp, kind="outdoors", openings=[], outside="", _open_top=True, _edge_m=STAGE_NO_EDGE_M,
               _picture_stage=True, _solid_world=plan,
               _room_m=[float(plan["stage_m"][0]), float(plan["stage_m"][1]),
@@ -1715,7 +1780,7 @@ def with_world(sp: dict, plan: dict) -> dict:
     sp["pieces"] = [dict(p, at_xy=[float(v) for v in spots[p["id"]]["at"][:2]],
                          **({"facing_xy": spots[p["id"]]["facing"]} if spots[p["id"]].get("facing") else {}))
                     if p.get("id") in spots and p.get("kind") != "terrain" else p
-                    for p in sp.get("pieces") or [] if p.get("kind") != "terrain"]
+                    for p in sp.get("pieces") or [] if p.get("kind") != "terrain"] + props
     return sp
 
 

@@ -113,7 +113,7 @@ def kinds() -> dict:
 def solid_kind(piece: dict, K: dict) -> bool:
     """Whether a piece is one that is built from solids: a thing that stands in a place."""
     d = K.get(piece.get("kind")) or {}
-    return bool(d) and not d.get("made_as") and piece.get("kind") not in NOT_SOLID \
+    return bool(d) and not d.get("made_as") and piece.get("kind") not in NOT_SOLID and not piece.get("_real") \
         and not (piece.get("relief") and not (piece.get("relief") or {}).get("solid"))
 
 

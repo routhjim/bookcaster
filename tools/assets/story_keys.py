@@ -158,6 +158,7 @@ def key_style(style: str, open_air: bool = False) -> str:
 
 
 SHEET_LAND_READ = 3         # how a sheet's land is read (concept.read_land): a sheet read another way is read again
+REAL_PROPS = os.environ.get("STORY_SOLID_PIECES", "0") != "1"    # a place's things: real props, else plain solids
 SHEET_BG_INSIDE = 0.65           # ... and of such a world indoors
 SHEET_BG = 0.5                   # ... of a world written from its own drawn sheet: the sheet is the keys' reference
                                  # and the engine's plain solids are painted over as it shows them (user, 11-29)
@@ -1441,6 +1442,15 @@ class Story:
 
     def step_pieces(self, place):
         d = self.d(place)
+        # the things of a place are real props, drawn and shaped (user, 11-30); what cannot be made so is built
+        # from plain solids, as every piece was for a while (STORY_SOLID_PIECES=1: solids first again)
+        if REAL_PROPS:
+            (d / "solid_pieces.json").unlink(missing_ok=True)
+            self._build(place, "--emit", d / "place_spec_c.json")
+            rc = sh([PY, HERE / "places" / "generate.py", d / "place_spec_c.json"], d / "generate.log")
+            if not rc:
+                return True
+            log(f"{place}: some pieces were not made from their pictures (generate.log); those are built from plain solids")
         n = self.solid_pieces(place)
         self._build(place, "--emit", d / "place_spec_c.json")
         rc = sh([PY, HERE / "places" / "generate.py", d / "place_spec_c.json"], d / "generate.log")
