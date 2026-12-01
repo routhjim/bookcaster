@@ -1719,6 +1719,38 @@ def _prop_size(p: dict) -> list:
     return [d, d if k != "beast" else h * 0.5, h]
 
 
+WALL_THIN_M = 0.7                 # a block this thin across ...
+WALL_LONG_M = 2.0                 # ... and this long is a wall (or a fence run, a ledge): never a prop
+WALL_WORDS = re.compile(r"\b(wall|walls|fence|fencing|railing|parapet|ledge|enclosure side)\b")
+
+
+def wall_shaped(p: dict, sz: list) -> bool:
+    """A world part that is a wall: named one, or a block long and thin across."""
+    if WALL_WORDS.search(str(p.get("name") or "").replace("_", " ").lower()):
+        return True
+    a, b = sorted(sz[:2])
+    return p.get("kind") == "block" and a <= WALL_THIN_M and b >= WALL_LONG_M
+
+
+def own_parts(sp: dict, plan: dict) -> dict:
+    """The plan less the parts that are a place piece's own (the pen's "animal_pen_west_wall" when the place's
+    landmark is the animal pen): the piece's model has them; drawn again beside it, the pen stood inside four more
+    walls, 12-01. A part is the piece's when its name begins with the piece's own name (its look before the first
+    comma)."""
+    heads = set()
+    for pc in sp.get("pieces") or []:
+        h = re.sub(r"[^a-z0-9 ]", " ", str(pc.get("look") or "").split(",")[0].lower()).split()
+        if 1 <= len(h) <= 4 and pc.get("kind") not in ("work_piece", "terrain"):
+            heads.add(" ".join(h))
+    keep = []
+    for p in plan.get("parts") or []:
+        n = " ".join(re.sub(r"[^a-z0-9 ]", " ", str(p.get("name") or "").replace("_", " ").lower()).split())
+        if any(n == h or n.startswith(h + " ") for h in heads):
+            continue
+        keep.append(p)
+    return dict(plan, parts=keep)
+
+
 def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
     """(the pieces to make for the plan's things, the plan less the solids whose model is in the library).
     `sources`: {piece id: picture}, each thing's own picture cut from the place's sheet (scenes/concept.py
@@ -1739,6 +1771,10 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
         if len(at) > 2 and abs(float(at[2] or 0)) > 0.05:          # (what stands on something else stays its solid)
             continue
         sz = _prop_size(p)
+        if wall_shaped(p, sz):
+            # (a wall, a fence run, a ledge: part of what stands there, not a thing to draw and shape. Asked for by its
+            # longest side alone, a pen's 6 m wall was drawn as a stone texture and stood as a 6 m white slab, 12-01)
+            continue
         off = max(abs(at[0]) - float(st[0]) / 2, abs(at[1]) - float(st[1]) / 2)
         if max(sz) < PROP_LEAST_M[0] or sz[2] < PROP_LEAST_M[1] or off > PROP_NEAR_M:
             continue
@@ -1770,6 +1806,7 @@ def with_world(sp: dict, plan: dict, sources=None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
     piece the plan gives a spot stands there."""
+    plan = own_parts(sp, plan)
     props, plan = world_props(sp, plan, sources=sources)
     sp = dict(sp, kind="outdoors", openings=[], outside="", _open_top=True, _edge_m=STAGE_NO_EDGE_M,
               _picture_stage=True, _solid_world=plan,
