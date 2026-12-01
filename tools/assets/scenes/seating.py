@@ -39,6 +39,22 @@ def _ang(v):
     return math.degrees(math.atan2(v[1], v[0]))
 
 
+CRADLE_LONG_M = 1.2         # a lying top shorter than this is a baby's (a cradle, a manger): nobody sits on it
+
+
+def not_a_seat(aj: dict) -> bool:
+    """A thing nobody sits on, though its shape has a top a person could sit on: what a baby is laid in. (Given a
+    seat on it, a boy was staged sitting in the manger on top of the baby, 12-01.)"""
+    if aj.get("piece_kind") == "cradle" or "cradle" in (aj.get("tags") or []):
+        return True
+    for s in aj.get("supports") or []:
+        b = (s or {}).get("box") or {}
+        if s.get("posture") == "lying" and b.get("y_m") and b.get("x_m"):
+            if max(abs(b["y_m"][1] - b["y_m"][0]), abs(b["x_m"][1] - b["x_m"][0])) < CRADLE_LONG_M:
+                return True
+    return False
+
+
 def seats(library: Path, set_dir: Path) -> dict:
     """{item name: {"pos": [x, y], "front": [dx, dy] (world), "box": seat block, "to_world": (deg, [x, y])}} for the
     set's items whose library record has a "seat" block."""
@@ -56,7 +72,7 @@ def seats(library: Path, set_dir: Path) -> dict:
                 if p.exists():
                     aj = json.loads(p.read_text())
                     sb = aj.get("seat")
-                    if not sb:
+                    if not sb or not_a_seat(aj):
                         break
                     fc = f.get("facing", [0, -1])
                     # set frame rotation of the placed asset: the engine yaw it was built with (mirrored), else
