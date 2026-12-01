@@ -771,11 +771,18 @@ OPEN_ROUND_WORDS = {
 }
 
 
+BABY_UNDER = 2             # years: younger, a person is said to the keys as a baby
+
+
 def person_noun(look: str) -> str:
     """What a person is called in a picture's words: the look's own "man", "woman", "boy" or "girl" (its first), else
     the word after its article. (A look that began "a tall, slim young man" made its person "the tall": every key
     said "One tall is in the picture" and nothing said he was a man, 11-26.)"""
-    m = re.search(r"\b(man|woman|boy|girl)\b", look.split(" wearing ")[0].lower())
+    head = look.split(" wearing ")[0].lower()
+    age = re.search(r"\bof about (\d+)\b", head)
+    if (age and int(age.group(1)) < BABY_UNDER) or re.search(r"\b(newborn|infant|baby)\b", head):
+        return "baby"                      # (a "boy of about 0" was told to the keys as a boy: drawn a child of six)
+    m = re.search(r"\b(man|woman|boy|girl)\b", head)
     return m.group(1) if m else re.match(r"an? (\w+)", look).group(1)
 
 
@@ -2019,7 +2026,8 @@ class Story:
                    # (a cabin with views outside: its concept picture shows one view of its own, which the redraw
                    # then painted in every window; the cabin's look reaches the redraw through its pieces)
                    extra_refs=[ss["concept"]] if ss.get("concept") and not (ss.get("views") or {}).get("words") else [],
-                   look=key_style(style.read_text(), open_air=bool(ss.get("world")))
+                   look=key_style(style.read_text(), open_air=bool(ss.get("world"))
+                                  and not (ss.get("world") or {}).get("inside"))
                    if style.exists() else "")
         # a room's own walls and pieces are drawn ones: its background is held nearer the engine's frame than a
         # place in the open, whose ground and far land are rough. At the open's share a forge's keys moved its

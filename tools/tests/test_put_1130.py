@@ -94,3 +94,27 @@ def test_someone_put_elsewhere_is_no_longer_in_anothers_arms_in_any_of_the_shots
     PUT.apply(plan, [{"who": "Tam", "at": "in the cot", "pose": "lying", "place": "byre"}])
     assert sh["picture"].startswith("Tam is lying in the cot on the left") and "holding Tam" not in sh["keyshot"]
     assert "state" not in next(q for q in sh["people"] if q["name"] == "Tam")
+
+
+def test_the_keys_are_told_a_baby_is_a_baby_a_room_is_a_room_and_a_directed_shot_first(tmp_path):
+    sys.path.insert(0, str(A / "redraw"))
+    sys.path.insert(0, str(A))
+    import redraw as RD
+    import story_keys as SK
+    assert SK.person_noun("a boy of about 0, wispy hair, wearing a wrap") == "baby"
+    assert SK.person_noun("a boy of about 12, messy hair") == "boy" and SK.person_noun("a tall, slim young man") == "man"
+    cast = {"a": {"noun": "baby", "trigger": "chr_tam", "wear": "; a baby of about 0, wrapped in a white wrap"}}
+    ppl = [("a", [0.3, 0.5, 0.8, 1.0], 70.0, "lying on the back on top of the made bed, no bedclothes over the body", 70.0, "left")]
+    p = RD.image_prompt("medium", ppl, "", "Indoors at night, a byre", "", cast=cast, with_body=True, facts=True,
+                        shot={"people": {"a": {"joints2d": {"hand_l": [1, 1, 1], "lowerarm_l": [1, 1, 1]}}}})
+    assert "a tiny newborn lying on its back" in p and "made bed" not in p and "wears ;" not in p
+    assert "in their sleeves" not in p and "wrapped in a white wrap" in p
+    assert "out of doors" not in p and "the room behind them" in p
+    sd = tmp_path / "pl_g01"
+    sd.mkdir()
+    (sd / "spec_round0.json").write_text(json.dumps({"cameras": [
+        {"name": "s01", "moment": "Ann, close, smiling down into the cot", "directed": True}, {"name": "s02", "moment": "x"}]}))
+    assert RD.directed_words(sd, "s01") == "What this picture shows, before everything else: Ann, close, smiling down into the cot."
+    assert RD.directed_words(sd, "s02") == ""
+    src = (A / "redraw" / "redraw.py").read_text()
+    assert 'not (ssp.get("world") or {}).get("inside")' in src
