@@ -33,6 +33,8 @@ Part kinds (each: "kind", "name", "at": [x, y] or [x, y, z] = the middle of its 
   room      the shell of a place indoors, round the stage: size_m [width, depth, height to the roof's timbers],
             wall, floor, roof "beams" | "flat" | "none", open (the side left out for the camera, "south"),
             doors [{"side", "at_m", "width_m", "height_m"}], windows [{"side", "at_m", "width_m", "z_m", "height_m"}]
+  stalls    a row of stalls for beasts along a wall: from, to (the wall's line), front [x, y] (the side they open
+            to), count, depth_m, height_m: partitions, posts and a top rail, half-doors, a trough, straw bedding
   beast     one animal (an ox, a donkey, a horse, a goat) at "at": height_m (at the shoulder), material, lying
   town      a far village or town seen whole, its houses stepped up its own rising ground: size_m [across, deep],
             count, height_m [lo, hi], rise_m, roof "flat" | "gable", wall, lit
@@ -931,6 +933,44 @@ def beast(o, p):
            p.get("material", "hide_brown"), lying=bool(p.get("lying")))
 
 
+STALL_POST_M = 2.1         # how high a stall's front posts stand; its partitions and half-doors are lower
+STALL_TROUGH_M = (0.45, 0.5)   # a stall's feeding trough against its wall: how deep, how high
+
+
+def stalls(o, p):
+    """A row of stalls along a wall: a partition between each two, a post at the front of every partition with a
+    rail across their tops, a half-door over half of each stall's front, a feeding trough along the wall and straw
+    on each stall's floor. "from" "to": the wall's line; they open toward "front" (the stage, unless said)."""
+    a, b, ln, yaw = _line(p)
+    n = max(1, int(p.get("count") or round(ln / 2.2)))
+    if ln < 1.2:
+        return
+    depth, h = float(p.get("depth_m") or 2.2), float(p.get("height_m") or 1.35)
+    ux, uy = (b[0] - a[0]) / ln, (b[1] - a[1]) / ln
+    fr = p.get("front") or [0.0, 0.0]
+    side = 1.0 if (-uy) * (fr[0] - a[0]) + ux * (fr[1] - a[1]) >= 0 else -1.0
+    nx, ny = -uy * side, ux * side                          # from the wall out to the stalls' fronts
+    z, name, m = min(a[2], b[2]), p["name"], p.get("material", "timber")
+    at = lambda t, d: [a[0] + ux * t + nx * d, a[1] + uy * t + ny * d]       # noqa: E731
+    w = ln / n
+    for i in range(n + 1):                                  # partitions, and a post at each one's front
+        c = at(i * w, depth / 2)
+        o.box(f"{name}_partition", [c[0], c[1], z], [0.08, depth, h], m, yaw)
+        q = at(i * w, depth)
+        o.pole(f"{name}_post", [q[0], q[1], z], [q[0], q[1], z + STALL_POST_M], 0.12, m)
+    q0, q1 = at(0, depth), at(ln, depth)
+    o.pole(f"{name}_rail", [q0[0], q0[1], z + STALL_POST_M - 0.06], [q1[0], q1[1], z + STALL_POST_M - 0.06], 0.1, m)
+    for i in range(n):
+        c = at((i + 0.3) * w, depth)                        # its half-door, standing closed over half its front
+        o.box(f"{name}_door", [c[0], c[1], z], [w * 0.5, 0.06, h * 0.85], m, yaw)
+        t = at((i + 0.5) * w, STALL_TROUGH_M[0] / 2 + 0.05)
+        o.box(f"{name}_trough", [t[0], t[1], z + 0.25], [w * 0.7, STALL_TROUGH_M[0], STALL_TROUGH_M[1] - 0.25], m, yaw)
+        s = at((i + 0.5) * w, depth / 2)                    # bedding: a low bed of straw over its floor
+        o.box(f"{name}_straw", [s[0], s[1], z], [w - 0.12, depth - 0.1, 0.07], p.get("bedding", "crop"), yaw, solid=False)
+    mid = at(ln / 2, depth / 2)
+    o.solids.append([round(mid[0], 3), round(mid[1], 3), ln / 2, depth / 2, round(z, 3), round(z + h, 3), round(yaw % 360, 2)])
+
+
 ROOM_WALL_M = 0.35         # how thick a room's walls are
 ROOM_BEAM_M = 1.6          # its roof's timbers lie this far apart
 ROOM_SIDES = {"north": (0, 1), "south": (0, -1), "east": (1, 0), "west": (-1, 0)}
@@ -1157,7 +1197,7 @@ KINDS = {"ship": ship, "row": row, "bench": bench, "table": table, "barrel": bar
          "star": star, "lantern": lantern, "block": block, "deck": deck, "building": building, "hull": hull, "mast": mast, "pole": pole, "lamp": lamp,
          "lights": lights, "hill": hill, "tree": tree, "trees": trees, "rock": rock, "rocks": rocks, "wall": wall,
          "fence": fence, "fire": fire, "tent": tent, "stack": stack, "flock": flock, "stars": stars,
-         "room": room, "beast": beast, "town": town, "sheaf": sheaf, "cart": cart, "jars": jars, "rise": rise, "cover": cover}
+         "room": room, "stalls": stalls, "beast": beast, "town": town, "sheaf": sheaf, "cart": cart, "jars": jars, "rise": rise, "cover": cover}
 
 
 LAND_KINDS = ("rise", "cover")       # laid by rule from the place's sheet (world_land.py), never asked of the plan's writer
