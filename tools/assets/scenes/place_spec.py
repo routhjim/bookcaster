@@ -803,6 +803,10 @@ def crowd_size(place: str, spec: dict, psg: str, url: str, cache: Path) -> tuple
     m = re.search(r"\b(none|few|many)\b\s*[:\-]?\s*(.*)", ans, re.S)
     size = m.group(1) if m else ("few" if crowd else "none")
     who = re.sub(r"\s+", " ", m.group(2)).strip(" .") if m and size != "none" else ""
+    if size == "few" and not crowd:
+        # (a handful of others is the answer's guess when neither the passage nor the set sheet has anyone else
+        # there: guessed, a stable was given "a few other shepherds" who walked into its shots, 12-01)
+        return "none", ""
     return size, who
 
 
