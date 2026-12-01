@@ -253,7 +253,8 @@ class DrawSession:
                                 d = json.loads(ln)
                             except ValueError:
                                 continue
-                            if d.get("id") in want:
+                            # (a pipelined shaper says {"id", "event": "gpu done"} before the shape's answer: not it)
+                            if d.get("id") in want and "event" not in d:
                                 got[d["id"]] = d
             if want - set(got):
                 if self.th is not None and not self.th.is_alive():

@@ -66,40 +66,54 @@ def main(argv=None):
             if not waiting:
                 return None
             time.sleep(POLL_S)
+    # a job is taken and fed when the card's GPU is free: at the start, and at each {"event": "gpu done"} (a
+    # pipelined generator writes one shape while the next one's GPU passes run); an older one says it only with
+    # the shape's answer. Answers are collected until every job fed has one.
+    fed = {}
+
+    def feed_next():
+        nonlocal child, feed, fifo
+        j = next_job()
+        if j is None:
+            return False
+        if child is None:                    # (the generator, its weights loaded once for every job taken here)
+            fifo = Path(tempfile.mkdtemp(prefix="shape_batch_")) / "feed"
+            os.mkfifo(fifo)
+            child = subprocess.Popen([sys.executable, str(HERE / "img3d.py"), "--serve", str(fifo)],
+                                     stdout=subprocess.PIPE, text=True, bufsize=1)
+            feed = open(fifo, "w")
+        feed.write(json.dumps(j) + "\n")
+        feed.flush()
+        fed[j["id"]] = time.time()
+        return True
     try:
-        while True:
-            j = next_job()
-            if j is None:
+        more = feed_next()
+        last = next(reversed(fed), None)
+        while fed and child is not None:
+            ln = child.stdout.readline()
+            if not ln:
+                log(f"the generator ended under {len(fed)} job(s)")
                 break
-            if child is None:                # (the generator, its weights loaded once for every job taken here)
-                fifo = Path(tempfile.mkdtemp(prefix="shape_batch_")) / "feed"
-                os.mkfifo(fifo)
-                child = subprocess.Popen([sys.executable, str(HERE / "img3d.py"), "--serve", str(fifo)],
-                                         stdout=subprocess.PIPE, text=True, bufsize=1)
-                feed = open(fifo, "w")
-            feed.write(json.dumps(j) + "\n")
-            feed.flush()
-            t0, ans = time.time(), None
-            for ln in child.stdout:
-                print(ln, end="", flush=True)
-                if ln.startswith("{"):
-                    try:
-                        ans = json.loads(ln)
-                    except ValueError:
-                        continue
-                    if ans.get("id") == j["id"]:
-                        break
-            if ans is None:
-                log(f"{j['id']}: the generator ended under it")
-                break
-            done += 1
-            log(f"{j['id']}: rc {ans.get('rc')} in {time.time() - t0:.0f}s")
+            print(ln, end="", flush=True)
+            if not ln.startswith("{"):
+                continue
+            try:
+                ans = json.loads(ln)
+            except ValueError:
+                continue
+            jid = ans.get("id")
+            if more and jid == last and (ans.get("event") == "gpu done" or "rc" in ans):
+                more = feed_next()               # (the card is free: the next job goes in now)
+                last = next(reversed(fed))
+            if jid in fed and "rc" in ans:
+                done += 1
+                log(f"{jid}: rc {ans.get('rc')} in {time.time() - fed.pop(jid):.0f}s")
     finally:
         if feed:
             feed.close()
         if child:
             try:
-                child.wait(timeout=180)
+                child.wait(timeout=600)
             except subprocess.TimeoutExpired:
                 child.kill()
         if fifo:

@@ -73,7 +73,7 @@ def take_lock(dev, poll=2.0):
     return fd
 
 
-SERVE_BUILD = os.environ.get("ASSETS_TRELLIS_SERVE_BUILD", "rocm2")   # a build whose trellis-cli has --serve
+SERVE_BUILD = os.environ.get("ASSETS_TRELLIS_SERVE_BUILD", "rocm3")   # a build whose trellis-cli has --serve (rocm3: --pipeline, 12-01)
 
 
 def serve_build():
@@ -107,26 +107,102 @@ def device_env(dev, build):
     return env, bindir
 
 
-def inner_wall(out, dev, logp, stage_t):
-    """The generator's surface is a hollow double wall: delete the inner wall, once, for every model."""
+def inner_wall(out, dev, logp, stage_t, worker=None):
+    """The generator's surface is a hollow double wall: delete the inner wall, once, for every model (through a
+    resident worker when one is given: torch set up once for many models)."""
     raw = out.with_name(out.stem + "_raw.glb")
     out.replace(raw)
-    env2 = dict(os.environ)
-    env2["HIP_VISIBLE_DEVICES"] = subprocess.run([str(HIP_INDEX), dev], capture_output=True, text=True,
-                                                 check=True).stdout.strip()
     t1 = time.time()
-    r2 = subprocess.run([TORCH_PY, "-I", str(Path(__file__).with_name("inner_wall.py")), str(raw), str(out)],
-                        env=env2, capture_output=True, text=True)
+    if worker is not None:
+        rc, text = worker.run(raw, out)
+    else:
+        env2 = dict(os.environ)
+        env2["HIP_VISIBLE_DEVICES"] = subprocess.run([str(HIP_INDEX), dev], capture_output=True, text=True,
+                                                     check=True).stdout.strip()
+        r2 = subprocess.run([TORCH_PY, "-I", str(Path(__file__).with_name("inner_wall.py")), str(raw), str(out)],
+                            env=env2, capture_output=True, text=True)
+        rc, text = r2.returncode, r2.stdout + r2.stderr
     with open(logp, "a") as f:
-        f.write(r2.stdout + r2.stderr)
-    if r2.returncode != 0 or not out.exists():
+        f.write(text)
+    if rc != 0 or not out.exists():
         raw.replace(out)
-        log(f"inner-wall step failed (rc {r2.returncode}); kept the raw mesh")
+        log(f"inner-wall step failed (rc {rc}); kept the raw mesh")
     else:
         raw.unlink()
-        ln = [x for x in r2.stdout.splitlines() if x.startswith("INNER_WALL")]
+        ln = [x for x in text.splitlines() if x.startswith("INNER_WALL ")]
         stage_t["inner_wall"] = round(time.time() - t1, 1)
         log(ln[-1] if ln else "inner wall removed")
+
+
+class InnerWall:
+    """inner_wall.py --serve on one device, started at its first model and kept: Python, torch and the GPU context
+    set up once for a whole serving session (they were set up again for every model, 12-01)."""
+
+    def __init__(self, dev):
+        self.dev, self.p = dev, None
+
+    def run(self, raw, out):
+        if self.p is None or self.p.poll() is not None:
+            env2 = dict(os.environ)
+            env2["HIP_VISIBLE_DEVICES"] = subprocess.run([str(HIP_INDEX), self.dev], capture_output=True, text=True,
+                                                         check=True).stdout.strip()
+            self.p = subprocess.Popen([TORCH_PY, "-I", str(Path(__file__).with_name("inner_wall.py")), "--serve"],
+                                      env=env2, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                      stderr=subprocess.STDOUT, text=True, bufsize=1)
+        try:
+            self.p.stdin.write(json.dumps({"inp": str(raw), "out": str(out)}) + "\n")
+            self.p.stdin.flush()
+        except OSError:
+            return 1, "the inner-wall worker is gone\n"
+        lines, rc = [], 1
+        for ln in self.p.stdout:
+            if ln.startswith("INNER_DONE "):
+                rc = int(json.loads(ln[11:]).get("rc", 1))
+                break
+            lines.append(ln)
+        return rc, "".join(lines)
+
+    def close(self):
+        if self.p is not None:
+            try:
+                self.p.stdin.close()
+                self.p.wait(timeout=60)
+            except (OSError, subprocess.TimeoutExpired):
+                self.p.kill()
+
+
+DONE_RE = re.compile(r"\[trellis\] job (gpu done|done)(?: rc=(-?\d+))?(?: seconds=[\d.]+)?(?: out=(.+))?$")
+
+
+class Job:
+    def __init__(self, j):
+        self.j = j
+        self.image, self.out = Path(j["image"]).resolve(), Path(j["out"]).resolve()
+        self.out.parent.mkdir(parents=True, exist_ok=True)
+        self.res, self.seed, self.atlas = int(j.get("res", 1024)), int(j.get("seed", 42)), int(j.get("atlas", 4096))
+        self.logp = self.out.with_suffix(".log")
+        self.f = open(self.logp, "w")
+        self.t0, self.marks, self.stage_t, self.cur, self.rc, self.t_gpu, self.t_done = time.time(), [], {}, None, None, None, None
+
+    def args(self):
+        return [str(self.image), str(self.out), "--res", str(self.res), "--atlas", str(self.atlas), "--seed",
+                str(self.seed), "--webp", "off", "--dump-bg"] + [str(x) for x in self.j.get("extra") or []]
+
+    def line(self, ln):
+        t = time.time() - self.t0
+        self.f.write(f"{t:8.1f} {ln}")
+        self.f.flush()
+        m = re.match(r"\[(\d)/\d\]", ln)
+        if m:
+            self.close_stage(t)
+            self.cur = STAGES.get(m.group(1), m.group(1))
+            self.marks.append(t)
+            log(f"{t:6.0f}s {ln.strip()[:120]}")
+
+    def close_stage(self, t):
+        if self.cur and self.marks:
+            self.stage_t[self.cur] = round(t - self.marks[-1], 1)
+        self.cur = None
 
 
 def serve(feed, build, dev):
@@ -134,75 +210,129 @@ def serve(feed, build, dev):
     {"id", "image", "out", "res", "seed", "atlas"} are read from FEED (a pipe) until it ends; each shape writes
     the same files as a run of its own (OUT.glb, OUT.log, OUT.json, the cutout and base pictures) and is
     answered with one JSON row {"id", "rc", "seconds"} on stdout. The device's lock is held throughout.
-    (Every shape used to start the generator anew: 22 s of loading weights each time, and one checkpoint
-    loaded three times within a run, 11-28.)"""
+    With a build that pipelines (a PIPELINE file in its folder; ASSETS_TRELLIS_PIPELINE=0 turns it off), a shape's
+    write stage (about a third of a res-512 shape, nearly all CPU) and its inner-wall step run while the next
+    shape's GPU passes do: {"id", "event": "gpu done"} is printed when the card is free for the next job, which may
+    be fed then. (Every shape used to start the generator anew: 22 s of loading weights each time, 11-28; and the
+    card sat idle through each shape's CPU work, 12-01.)"""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
     if dev is None:
         st = os.environ.get("ASSETS_LINE_STATION", "")
         dev = st[4:] if st.startswith("card") else (st or None)
     if dev not in ("igpu",) and not (dev and re.fullmatch(r"[0-9a-f]{2}", dev)):
         raise SystemExit("no device: pass --device 65|05|igpu or run through the line (never the CPU)")
     env, bindir = device_env(dev, build)
+    pipe = (bindir / "PIPELINE").exists() and os.environ.get("ASSETS_TRELLIS_PIPELINE", "1") != "0"
     fd = take_lock(dev)
-    child = subprocess.Popen([str(bindir / "trellis-cli"), "--serve", "--models", str(MODELS), "-v", "--gpu", "0"],
+    child = subprocess.Popen([str(bindir / "trellis-cli"), "--serve"] + (["--pipeline"] if pipe else [])
+                             + ["--models", str(MODELS), "-v", "--gpu", "0"],
                              env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              text=True, bufsize=1)
-    log(f"device {dev} build {build}: serving shapes from {feed}")
+    log(f"device {dev} build {build}{' pipelined' if pipe else ''}: serving shapes from {feed}")
+    lock, say = threading.Lock(), threading.Lock()
+    gpu_free, ended = threading.Event(), threading.Event()
+    gpu_free.set()
+    cur, by_out = {"job": None}, {}
+    walls = InnerWall(dev)
+    fin = ThreadPoolExecutor(max_workers=1)
+
+    def answer(obj):
+        with say:
+            print(json.dumps(obj), flush=True)
+
+    def finish(jb):
+        rc = jb.rc if jb.rc is not None else 1
+        t_end = jb.t_done or time.time()
+        if jb.t_gpu is not None:                     # (the write stage ran on the generator's writer thread)
+            jb.stage_t["write_mesh"] = round(t_end - jb.t_gpu, 1)
+        else:
+            jb.close_stage(t_end - jb.t0)
+        tl = jb.out.with_name(jb.out.stem + ".tail.log")
+        if tl.exists():
+            jb.f.write(tl.read_text(errors="replace"))
+            tl.unlink()
+        jb.f.close()
+        if rc == 0 and jb.out.exists() and not jb.j.get("keep_inner"):
+            inner_wall(jb.out, dev, jb.logp, jb.stage_t, walls)
+        t_all = time.time() - jb.t0
+        rep = {"image": str(jb.image), "glb": str(jb.out), "device": dev, "build": build, "res": jb.res,
+               "seed": jb.seed, "atlas": jb.atlas, "extra": jb.j.get("extra") or [], "rc": rc,
+               "seconds": round(t_all, 1), "stage_s": jb.stage_t, "served": True, "pipelined": pipe,
+               "log": str(jb.logp), "time": time.ctime()}
+        txt = jb.logp.read_text(errors="replace")
+        m = re.search(r"decimated postproc:.*F=(\d+)", txt) or re.search(r"decimate_qem_vk.*F \d+->(\d+)", txt)
+        rep["faces"] = int(m.group(1)) if m else None
+        jb.out.with_suffix(".json").write_text(json.dumps(rep, indent=1))
+        log(f"rc {rc} in {t_all:.0f}s; stages {jb.stage_t}")
+        answer({"id": jb.j.get("id"), "rc": rc if jb.out.exists() else (rc or 1), "seconds": round(t_all, 1)})
+
+    def reader():
+        for ln in child.stdout:
+            m = DONE_RE.match(ln.strip())
+            if m:
+                with lock:
+                    jb = by_out.get(m.group(3)) if m.group(3) else cur["job"]
+                    if jb is None:
+                        continue
+                    t = time.time()
+                    jb.f.write(f"{t - jb.t0:8.1f} {ln}")
+                    if m.group(1) == "gpu done":
+                        jb.t_gpu = t
+                        jb.close_stage(t - jb.t0)
+                    else:
+                        jb.rc, jb.t_done = int(m.group(2) or 1), t
+                        by_out.pop(str(jb.out), None)
+                    if cur["job"] is jb:
+                        cur["job"] = None
+                        gpu_free.set()
+                        answer({"id": jb.j.get("id"), "event": "gpu done"})
+                    if m.group(1) == "done":
+                        fin.submit(finish, jb)
+                continue
+            with lock:
+                jb = cur["job"]
+            if jb is not None:
+                jb.line(ln)
+        with lock:                                   # (the generator ended: what it had in hand failed)
+            left = list(by_out.values())
+            by_out.clear()
+            cur["job"] = None
+        for jb in left:
+            fin.submit(finish, jb)
+        ended.set()
+        gpu_free.set()
+
+    rd = threading.Thread(target=reader, daemon=True)
+    rd.start()
     try:
-        with open(feed) as jobs:
-            for row in jobs:
+        with open(feed) as rows:
+            for row in rows:
                 if not row.strip():
                     continue
                 j = json.loads(row)
-                image, out = Path(j["image"]).resolve(), Path(j["out"]).resolve()
-                out.parent.mkdir(parents=True, exist_ok=True)
-                res, seed, atlas = int(j.get("res", 1024)), int(j.get("seed", 42)), int(j.get("atlas", 4096))
-                args = [str(image), str(out), "--res", str(res), "--atlas", str(atlas), "--seed", str(seed),
-                        "--webp", "off", "--dump-bg"] + [str(x) for x in j.get("extra") or []]
-                t0 = time.time()
-                marks, stage_t, cur, rc = [], {}, None, None
-                logp = out.with_suffix(".log")
-                child.stdin.write("\t".join(args) + "\n")
-                child.stdin.flush()
-                with open(logp, "w") as f:
-                    for ln in child.stdout:
-                        t = time.time() - t0
-                        f.write(f"{t:8.1f} {ln}")
-                        f.flush()
-                        m = re.match(r"\[(\d)/\d\]", ln)
-                        if m:
-                            if cur:
-                                stage_t[cur] = round(t - marks[-1], 1)
-                            cur = STAGES.get(m.group(1), m.group(1))
-                            marks.append(t)
-                            log(f"{t:6.0f}s {ln.strip()[:120]}")
-                        m = re.match(r"\[trellis\] job done rc=(-?\d+)", ln)
-                        if m:
-                            rc = int(m.group(1))
-                            break
-                if rc is None:                                  # (the generator ended under the job)
-                    rc = child.wait() or 1
-                if cur and marks:
-                    stage_t[cur] = round(time.time() - t0 - marks[-1], 1)
-                if rc == 0 and out.exists() and not j.get("keep_inner"):
-                    inner_wall(out, dev, logp, stage_t)
-                t_all = time.time() - t0
-                rep = {"image": str(image), "glb": str(out), "device": dev, "build": build, "res": res, "seed": seed,
-                       "atlas": atlas, "extra": j.get("extra") or [], "rc": rc, "seconds": round(t_all, 1),
-                       "stage_s": stage_t, "served": True, "log": str(logp), "time": time.ctime()}
-                txt = logp.read_text()
-                m = re.search(r"decimated postproc:.*F=(\d+)", txt) or re.search(r"decimate_qem_vk.*F \d+->(\d+)", txt)
-                rep["faces"] = int(m.group(1)) if m else None
-                out.with_suffix(".json").write_text(json.dumps(rep, indent=1))
-                log(f"rc {rc} in {t_all:.0f}s; stages {stage_t}")
-                print(json.dumps({"id": j.get("id"), "rc": rc if out.exists() else (rc or 1),
-                                  "seconds": round(t_all, 1)}), flush=True)
-                if child.poll() is not None:
+                gpu_free.wait()                      # (the last job's GPU passes are over)
+                if ended.is_set():
+                    answer({"id": j.get("id"), "rc": 1, "seconds": 0.0})
+                    continue
+                jb = Job(j)
+                with lock:
+                    by_out[str(jb.out)] = jb
+                    cur["job"] = jb
+                    gpu_free.clear()
+                try:
+                    child.stdin.write("\t".join(jb.args()) + "\n")
+                    child.stdin.flush()
+                except OSError:
                     break
     finally:
         try:
             child.stdin.close()
         except OSError:
             pass
+        rd.join(timeout=3600)
+        fin.shutdown(wait=True)
+        walls.close()
         try:
             child.wait(timeout=120)
         except subprocess.TimeoutExpired:

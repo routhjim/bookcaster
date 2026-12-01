@@ -9,7 +9,7 @@ import img3d as I  # noqa: E402
 
 
 def setup(tmp_path, monkeypatch, local):
-    for b in ("rocm", "vulkan") + (("rocm2",) if local else ()):
+    for b in ("rocm", "vulkan") + ((I.SERVE_BUILD,) if local else ()):
         (tmp_path / f"bin-{b}").mkdir()
         (tmp_path / f"bin-{b}" / "trellis-cli").write_text("")
     idx = tmp_path / "hip-index"
@@ -23,7 +23,7 @@ def setup(tmp_path, monkeypatch, local):
 
 def test_a_rocm_shape_takes_the_local_build_when_it_is_there(tmp_path, monkeypatch):
     setup(tmp_path, monkeypatch, local=True)
-    assert I.device_env("65", "rocm")[1].name == "bin-rocm2"
+    assert I.device_env("65", "rocm")[1].name == f"bin-{I.SERVE_BUILD}"
     assert I.device_env("65", "vulkan")[1].name == "bin-vulkan"
     monkeypatch.setenv("ASSETS_TRELLIS_PLAIN", "1")
     assert I.device_env("65", "rocm")[1].name == "bin-rocm"
