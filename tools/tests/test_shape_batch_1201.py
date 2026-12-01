@@ -87,13 +87,16 @@ def test_a_card_shapes_each_prop_as_soon_as_its_picture_is_drawn(tmp_path, monke
             self.rd = {}
             threading.Thread(target=lambda: self.rd.setdefault("f", open(self.fifo)), daemon=True).start()
 
-        def __iter__(self):
+        def readline(self):
             while "f" not in self.rd:
                 time.sleep(0.01)
-            j = json.loads(self.rd["f"].readline())
+            row = self.rd["f"].readline()
+            if not row:
+                return ""
+            j = json.loads(row)
             fed.append(j["id"])
             Path(j["out"]).write_bytes(b"x")
-            yield json.dumps({"id": j["id"], "rc": 0}) + "\n"
+            return json.dumps({"id": j["id"], "rc": 0}) + "\n"
 
         def wait(self, timeout=None):
             return 0
@@ -110,3 +113,102 @@ def test_every_prop_is_shaped_at_512_unless_it_says_otherwise():
     assert PO.shape_res({"size_m": [3, 3, 3]}) == 512
     assert PO.shape_res({"shape_res": 1024}) == 1024
     assert PO.shape_res({"shape_res": 1024}, {"res": 1536}) == 1536
+
+
+FAKE_TRELLIS = """#!/usr/bin/env python3
+# stand-in for trellis-cli --serve --pipeline: a job's GPU part ends ("gpu done") before its file is written,
+# and the file of job k is written while job k+1 is read
+import sys, time, threading
+args = sys.argv[1:]
+pipe = "--pipeline" in args
+prev = None
+def write(out):
+    time.sleep(0.2)
+    open(out, "w").write("glb")
+    print(f"[trellis] job done rc=0 seconds=0.2 out={out}", file=sys.stderr, flush=True)
+for line in sys.stdin:
+    image, out = line.rstrip("\\n").split("\\t")[:2]
+    print("[3/7] sparse-structure flow", flush=True)
+    time.sleep(0.05)
+    if not pipe:
+        open(out, "w").write("glb")
+        print(f"[trellis] job done rc=0 seconds=0.1", file=sys.stderr, flush=True)
+        continue
+    print(f"[trellis] job gpu done seconds=0.05 out={out}", file=sys.stderr, flush=True)
+    if prev:
+        prev.join()
+    prev = threading.Thread(target=write, args=(out,))
+    prev.start()
+if prev:
+    prev.join()
+"""
+
+
+def _serve(tmp_path, monkeypatch, pipelined, n=3):
+    import os
+    import img3d as I
+    b = tmp_path / "bin"
+    b.mkdir()
+    (b / "trellis-cli").write_text(FAKE_TRELLIS)
+    (b / "trellis-cli").chmod(0o755)
+    if pipelined:
+        (b / "PIPELINE").write_text("")
+    monkeypatch.setattr(I, "device_env", lambda dev, build: (dict(os.environ), b))
+    monkeypatch.setattr(I, "take_lock", lambda dev: os.open(os.devnull, os.O_RDONLY))
+    feed = tmp_path / "feed.jsonl"
+    feed.write_text("".join(json.dumps({"id": f"p{i}", "image": str(tmp_path / f"p{i}.png"),
+                                        "out": str(tmp_path / f"p{i}.glb"), "keep_inner": True}) + "\n"
+                            for i in range(n)))
+    import contextlib
+    import io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        I.serve(str(feed), "fake", "65")
+    rows = [json.loads(x) for x in buf.getvalue().splitlines() if x.startswith("{")]
+    return I, rows
+
+
+def test_a_pipelined_generator_frees_the_card_before_each_shape_is_written(tmp_path, monkeypatch):
+    I, rows = _serve(tmp_path, monkeypatch, True)
+    answers = [r for r in rows if "rc" in r]
+    assert sorted(r["id"] for r in answers) == ["p0", "p1", "p2"] and all(r["rc"] == 0 for r in answers)
+    assert [r["id"] for r in rows if r.get("event") == "gpu done"] == ["p0", "p1", "p2"]
+    # p1 went in before p0's file was written: its "gpu done" comes before p0's answer
+    order = [(r["id"], "gpu" if r.get("event") else "rc") for r in rows]
+    assert order.index(("p1", "gpu")) < order.index(("p0", "rc"))
+    rep = json.loads((tmp_path / "p0.json").read_text())
+    assert rep["pipelined"] and "write_mesh" in rep["stage_s"] and rep["stage_s"].get("structure") is not None
+
+
+def test_an_older_generator_is_served_one_job_at_a_time(tmp_path, monkeypatch):
+    I, rows = _serve(tmp_path, monkeypatch, False)
+    assert sorted(r["id"] for r in rows if "rc" in r) == ["p0", "p1", "p2"]
+    assert all(r["rc"] == 0 for r in rows if "rc" in r)
+    assert not json.loads((tmp_path / "p2.json").read_text())["pipelined"]
+
+
+def test_the_inner_wall_worker_is_started_once_for_many_models(tmp_path, monkeypatch):
+    import img3d as I
+    starts = tmp_path / "starts"
+    worker = tmp_path / "fake_wall.py"
+    worker.write_text(f"""import sys, json, shutil
+open({str(starts)!r}, "a").write("x")
+for row in sys.stdin:
+    j = json.loads(row)
+    shutil.copy(j["inp"], j["out"])
+    print("INNER_WALL", json.dumps({{"kept_frac": 0.5}}), flush=True)
+    print("INNER_DONE", json.dumps({{"out": j["out"], "rc": 0}}), flush=True)
+""")
+    monkeypatch.setattr(I, "TORCH_PY", sys.executable)
+    monkeypatch.setattr(I, "HIP_INDEX", Path("/usr/bin/echo"))
+    real_popen = subprocess.Popen
+    monkeypatch.setattr(I.subprocess, "Popen", lambda argv, **k: real_popen([argv[0], str(worker)], **k))
+    w = I.InnerWall("65")
+    for i in range(3):
+        g = tmp_path / f"m{i}.glb"
+        g.write_text("mesh")
+        st = {}
+        I.inner_wall(g, "65", tmp_path / f"m{i}.log", st, w)
+        assert g.read_text() == "mesh" and "inner_wall" in st and not (tmp_path / f"m{i}_raw.glb").exists()
+    w.close()
+    assert starts.read_text() == "x"
