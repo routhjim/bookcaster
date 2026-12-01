@@ -303,3 +303,34 @@ def test_the_things_of_a_world_are_real_props_made_a_few_at_a_time_their_solids_
     assert "rack" not in [q["name"] for q in less2["parts"]] and len(less2["parts"]) == len(plan["parts"]) - 1
     assert rack["at_xy"] == [-3.0, 2.0] and any(p["look"] == rack["look"] for p in pieces2)
     assert "nothing built over it" in json.dumps(P.generation_request({"id": "p1", "kind": "cradle", "look": "a cot of withies"}, K))
+
+
+def test_a_prop_is_shaped_from_its_own_picture_in_the_places_sheet(tmp_path):
+    import concept as CC
+    import pieces as P
+    from PIL import Image
+    pic = tmp_path / "sheet.png"
+    Image.new("RGB", (400, 300), (120, 90, 60)).save(pic)
+    spec = {"pieces": [{"id": "p1", "kind": "cradle", "look": "a cot of withies"},
+                       {"id": "w3", "kind": "work_piece", "look": "rack, of timber"},
+                       {"id": "w4", "kind": "work_piece", "look": "pail, of timber"},
+                       {"id": "w5", "kind": "work_piece", "look": "loft, of timber"}]}
+
+    def ask(jobs):
+        ans = {"p1": {"seen": "Yes.", "box": "[100, 400, 400, 800]"}, "w3": {"seen": "yes", "box": "[600, 200, 800, 700]"},
+               "w4": {"seen": "No", "box": "[10, 10, 200, 200]"}, "w5": {"seen": "yes", "box": "[0, 0, 1000, 1000]"}}
+        assert all("in this picture" in j["ask"]["seen"] for j in jobs)
+        return {j["id"]: ans[j["id"]] for j in jobs}
+    got = CC.sheet_props(pic, spec, ask, tmp_path / "cut")
+    assert set(got) == {"p1", "w3"} and all(Path(v).exists() for v in got.values())      # (unseen, or the whole picture: none)
+    plan = json.loads(json.dumps(PLAN))
+    plan["parts"].append({"kind": "block", "name": "rack", "at": [-3, 2, 0], "size_m": [1.5, 0.5, 1.8], "material": "timber"})
+    i = len(plan["parts"]) - 1
+    sp = PB.with_world(dict(SPEC, period="not stated", size="medium", openings=[]), plan,
+                       sources={"p1": got["p1"], f"w{i}": got["w3"]})
+    by = {p["id"]: p for p in sp["pieces"]}
+    assert by["p1"]["source"] == got["p1"] and by[f"w{i}"]["source"] == got["w3"]
+    K = P.kinds()
+    plain = dict(by[f"w{i}"])
+    plain.pop("source")
+    assert P.generation_request(by[f"w{i}"], K)["asset_id"] != P.generation_request(plain, K)["asset_id"]

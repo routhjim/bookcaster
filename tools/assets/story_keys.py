@@ -1424,8 +1424,11 @@ class Story:
         drs = ["--dress", d / "dress.json"] if con and con[0] == "--concept" and (d / "dress.json").exists() else []
         # the place's pieces built from plain solids (solid_pieces): each carries its shape into every build
         sol = ["--solid-pieces", d / "solid_pieces.json"] if (d / "solid_pieces.json").exists() else []
+        # each piece's own picture cut from the place's sheet (sheet_props): what its shape is made from
+        srp = ["--sheet-props", d / "world_sheet_props.json"] if (d / "world_sheet_props.json").exists() \
+            and "--world-plan" in [str(x) for x in con] else []
         return sh([PY, HERE / "sets" / "place_build.py", d / "place_spec.json", self.places[place]["set"]] + con
-                  + drs + sty + sol + list(extra), d / "place_build.log")
+                  + drs + sty + sol + srp + list(extra), d / "place_build.log")
 
     def solid_pieces(self, place) -> int:
         """The things that stand in a place are built from plain solids by default, indoors and out: each one's
@@ -1447,12 +1450,35 @@ class Story:
         tmp.replace(sp)
         return len(json.loads(sp.read_text()))
 
+    def sheet_props(self, place) -> None:
+        """Each piece of a place whose world was written from its drawn sheet is cut out of that sheet where the
+        sheet shows it (scenes/concept.py sheet_props), to be shaped from its own picture: world_sheet_props.json,
+        which the set builder reads. Looked for once for a sheet and its list of pieces."""
+        d = self.d(place)
+        sheet, out = d / "world_sheet.png", d / "world_sheet_props.json"
+        if not (sheet.exists() and (d / "world_plan.json").exists()):
+            out.unlink(missing_ok=True)
+            return
+        out.unlink(missing_ok=True)                      # (the list is made of the pieces as built without it)
+        if self._build(place, "--emit", d / "place_spec_c.json"):
+            return
+        ids = sorted(str(p.get("id")) + "|" + str(p.get("look")) for p in json.loads((d / "place_spec_c.json").read_text()).get("pieces") or [])
+        tag = hashlib.sha1((sheet.read_bytes()[:65536] + "\n".join(ids).encode())).hexdigest()[:10]
+        kept = d / f"world_sheet_props.{tag}.json"
+        if not kept.exists():
+            line("igpu", "choose", f"props_{self.places[place]['slug']}", d / "world_sheet_props.log",
+                 [VENV_PY, HERE / "scenes" / "concept.py", "--props", sheet, d / "place_spec_c.json", kept])
+        if kept.exists():
+            shutil.copy2(kept, out)
+            log(f"{place}: {len(json.loads(out.read_text()))} piece(s) are shaped from their own picture in its sheet")
+
     def step_pieces(self, place):
         d = self.d(place)
         # the things of a place are real props, drawn and shaped (user, 11-30); what cannot be made so is built
         # from plain solids, as every piece was for a while (STORY_SOLID_PIECES=1: solids first again)
         if REAL_PROPS:
             (d / "solid_pieces.json").unlink(missing_ok=True)
+            self.sheet_props(place)
             self._build(place, "--emit", d / "place_spec_c.json")
             rc = sh([PY, HERE / "places" / "generate.py", d / "place_spec_c.json"], d / "generate.log")
             if not rc:
@@ -1590,7 +1616,9 @@ class Story:
                 if not ok:
                     log(f"{place}: no figure for {name} in {r['id']} ({vid}); see {w / 'run.log'}")
                     fail_mark(w, self.look["characters"][name])
-            if ok and self.outfit_words(name, r).get("head_on") and not (w / "headwear_drawn").exists():
+            hw_key = figure_rules(self.look["characters"][name]) + "|" + str(self.outfit_words(name, r).get("head_on"))
+            hw_failed = (w / "headwear_failed").exists() and (w / "headwear_failed").read_text() == hw_key
+            if ok and self.outfit_words(name, r).get("head_on") and not (w / "headwear_drawn").exists() and not hw_failed:
                 # a figure built before an outfit's headwear was part of it: drawn and shaped again, once
                 log(f"{place}: {name} in {r['id']}: made again wearing its headwear")
                 if sh(cmd + ["--from", "draw", "--until", "seats"], w / "run.log") == 0:
@@ -1599,6 +1627,9 @@ class Story:
                 else:
                     # (the figure made before stays, bare-headed, and so does the thing set on its head)
                     log(f"{place}: {name} in {r['id']}: NOT made with its headwear; see {w / 'run.log'}")
+                    # (not tried again with the same look and headwear: it took twelve minutes of every run to
+                    # fail the same way, 11-30)
+                    (w / "headwear_failed").write_text(hw_key)
             if ok:
                 self._hands_again(f"{name} in {r['id']}", w, cmd)
             out[r["variant"]] = (vid if ok else None, r)

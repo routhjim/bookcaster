@@ -414,6 +414,8 @@ def free_start(run: dict, still: str) -> str:
     return still
 
 
+DIRECTED_BG = 0.85           # how far a hand-directed shot's background may be drawn from the engine's frame ...
+DIRECTED_HOLD = 0.5          # ... and for what share of the drawing the frame's shapes hold it
 FREE_STRENGTH = 0.95         # a free shot with a moment of its own is drawn this far from the place's picture
 
 
@@ -1260,6 +1262,14 @@ def main():
                         mk = run.get("mask_people") if isinstance(run.get("mask_people"), str) else "people"
                         j["init"]["mask"] = str(g / f"{cam}_mask_{mk}.png")
                         j["init"]["strength_bg"] = run.get("strength_bg", 0.6)
+                    if dw and not free_:
+                        # a shot directed by hand may show what the set has no piece for (a figure in the sky, a
+                        # look on a face): its background follows the maker's words further than the engine's
+                        # frame, and the frame's shapes hold it only for the first part of the drawing
+                        if "strength_bg" in j["init"]:
+                            j["init"]["strength_bg"] = max(j["init"]["strength_bg"], DIRECTED_BG)
+                        for c in ([j["control"]] if isinstance(j.get("control"), dict) else j.get("control") or []):
+                            c["end"] = min(c.get("end", 1.0), DIRECTED_HOLD)
                     jobs.append(j)
     if run["method"] == "edit":
         p = out / "edit_jobs.json"

@@ -1719,8 +1719,10 @@ def _prop_size(p: dict) -> list:
     return [d, d if k != "beast" else h * 0.5, h]
 
 
-def world_props(sp: dict, plan: dict, records=None) -> tuple:
-    """(the pieces to make for the plan's things, the plan less the solids whose model is in the library)."""
+def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
+    """(the pieces to make for the plan's things, the plan less the solids whose model is in the library).
+    `sources`: {piece id: picture}, each thing's own picture cut from the place's sheet (scenes/concept.py
+    sheet_props): a thing with one is shaped from it."""
     try:
         recs = P.load_records() if records is None else records
     except Exception:                    # noqa: BLE001  (no library to read: nothing is ready, every solid stands)
@@ -1749,6 +1751,8 @@ def world_props(sp: dict, plan: dict, records=None) -> tuple:
                  "longest_m": round(max(sz), 2), "at_xy": [float(at[0]), float(at[1])],
                  "facing_xy": [round(-math.sin(yaw), 3), round(-math.cos(yaw), 3)] if p.get("yaw_deg") else [0.0, -1.0],
                  "_real": True, "_world_part": i}
+        if (sources or {}).get(piece["id"]) and Path(str(sources[piece["id"]])).exists():
+            piece["source"] = str(sources[piece["id"]])
         ready = P.generation_request(piece, K)["asset_id"] in have
         found.append((math.hypot(at[0], at[1]), ready, i, piece))
     new, pieces, gone = 0, [], set()
@@ -1762,11 +1766,11 @@ def world_props(sp: dict, plan: dict, records=None) -> tuple:
     return pieces, dict(plan, parts=[p for i, p in enumerate(plan.get("parts") or []) if i not in gone])
 
 
-def with_world(sp: dict, plan: dict) -> dict:
+def with_world(sp: dict, plan: dict, sources=None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
     piece the plan gives a spot stands there."""
-    props, plan = world_props(sp, plan)
+    props, plan = world_props(sp, plan, sources=sources)
     sp = dict(sp, kind="outdoors", openings=[], outside="", _open_top=True, _edge_m=STAGE_NO_EDGE_M,
               _picture_stage=True, _solid_world=plan,
               _room_m=[float(plan["stage_m"][0]), float(plan["stage_m"][1]),
@@ -1781,6 +1785,9 @@ def with_world(sp: dict, plan: dict) -> dict:
                          **({"facing_xy": spots[p["id"]]["facing"]} if spots[p["id"]].get("facing") else {}))
                     if p.get("id") in spots and p.get("kind") != "terrain" else p
                     for p in sp.get("pieces") or [] if p.get("kind") != "terrain"] + props
+    # (the place's own pieces too: each shaped from its picture in the sheet, where the sheet shows it)
+    sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
+                    and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
     return sp
 
 
@@ -2367,7 +2374,8 @@ def main():
         if plan:
             spec = with_world(spec, plan)
     if "--world-plan" in a:                            # the place's own solid world (scenes/world_plan.py)
-        spec = with_world(spec, json.loads(Path(a[a.index("--world-plan") + 1]).read_text()))
+        srcs = json.loads(Path(a[a.index("--sheet-props") + 1]).read_text()) if "--sheet-props" in a else None
+        spec = with_world(spec, json.loads(Path(a[a.index("--world-plan") + 1]).read_text()), sources=srcs)
     if "--time" in a:                                  # the place's time of day (scenes/place_spec.py time_of_day)
         spec["_time"] = a[a.index("--time") + 1]
     spec = with_crowd(spec)
