@@ -29,6 +29,7 @@ CLEAR_R_M = 1.5            # the middle of the stage is kept clear of solids: th
 HILL_OFF_M = 60.0          # a hill's nearest edge is at least this far beyond the stage
 HORIZON_M = 2000           # a ground or water at least this wide: the world reaches the horizon
 MAX_PARTS = 120
+KIND_MOST = 14             # ... and of one such kind whatever their names
 SAME_MOST = 5              # how many parts of one kind and one name a plan may hold, of the kinds written one by one
 ONE_BY_ONE = ("beast", "sheaf", "stack", "rock", "tree", "barrel", "bench", "table", "jars", "cart", "tent", "lantern", "lamp")
 MAX_DRESSING = 30          # how many dressing parts a plan may hold
@@ -545,6 +546,18 @@ def mend(plan):
             did.append(f"{n}: {len(ix)} of them, {SAME_MOST} kept")
     if drop:
         plan["parts"] = [p for i, p in enumerate(plan["parts"]) if i not in drop]
+    # ... and under names that change each time (a post "back far left 7"): no more than KIND_MOST of a kind
+    by_kind = {}
+    for i, p in enumerate(plan.get("parts") or []):
+        if isinstance(p, dict) and p.get("kind") in ONE_BY_ONE + ("pole", "block"):
+            by_kind.setdefault(p["kind"], []).append(i)
+    over = set()
+    for k, ix in by_kind.items():
+        if len(ix) > KIND_MOST:
+            over |= set(ix[KIND_MOST:])
+            did.append(f"{k}: {len(ix)} of them, the first {KIND_MOST} kept")
+    if over:
+        plan["parts"] = [p for i, p in enumerate(plan["parts"]) if i not in over]
     for p, keys, drop in ([(q, ("material", "wall", "roof_material"), True) for q in plan.get("parts") or []]
                           + [(q, ("material",), False) for q in plan.get("ground") or []]):
         if not isinstance(p, dict):
@@ -798,8 +811,8 @@ VARY = {"temperature": 0.5, "frequency_penalty": 0.4, "repeat_penalty": 1.15}   
 def ask(url: str, text: str, cache: Path | None, vary: bool = False) -> str:
     key = hashlib.sha256(f"world/1\n{SEED}\n{text}{'|vary' if vary else ''}".encode()).hexdigest()[:24]
     fp = cache / f"{key}.txt" if cache else None
-    if fp and fp.exists():
-        return fp.read_text()
+    if fp and fp.exists() and parse(fp.read_text()) is not None:
+        return fp.read_text()                # (an answer that was cut off is not kept: another model may be asked)
     body = {"model": "default", "messages": [{"role": "user", "content": text}], "temperature": 0.0, "seed": SEED,
             "max_tokens": 9000, "chat_template_kwargs": {"enable_thinking": False}}
     if vary:                                 # (word for word the same way, it ran into the same list again)
@@ -807,7 +820,7 @@ def ask(url: str, text: str, cache: Path | None, vary: bool = False) -> str:
     req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=1800) as r:
         txt = json.loads(r.read())["choices"][0]["message"]["content"].strip()
-    if fp:
+    if fp and parse(txt) is not None:
         cache.mkdir(parents=True, exist_ok=True)
         fp.write_text(txt)
     return txt
@@ -905,6 +918,11 @@ def main():
     if plan is None:
         print("world plan: no answer that is JSON")
         return 1
+    if plan.get("_cut") and "--url" in a:
+        # every answer of the director's own server ran on and was cut off: its failure, not the plan's. Said so,
+        # and the box's own model is asked (story_keys.llm); only its cut answer is built as far as it goes
+        print("world plan: no whole answer from this server (each ran on and was cut off)")
+        return SERVER_FAILED
     if isinstance(plan, dict) and is_inside(spec):
         plan["inside"] = True
         if not fl and concept and concept.get("sheet"):
