@@ -111,7 +111,66 @@ def room_colours(picture) -> dict:
     return out
 
 
-def finish_room(plan: dict, read: dict, cols: dict = None) -> dict:
+SWATCH_SHARE = 0.2         # a swatch is a square this share of the picture's height on a side
+SWATCH_STEP = 0.25         # ... looked for at steps of this share of its own side
+SWATCH_PX = 512            # the size a swatch's tile is saved at
+# how much of the sheet's height a room's back wall stands in, and how much nearer than it the floor in front lies:
+# what one swatch's side is in metres follows from them and the room's height
+ROOM_WALL_SHARE = 0.55
+ROOM_FLOOR_NEARER = 1.6
+
+
+def swatch(picture, part, out):
+    """The evenest square patch of one part of a picture (x from, x to, y from, y to, as shares): the piece of a
+    wall or a floor with the least standing against it, cut out and mirrored into a tile that repeats without a
+    seam. -> (file, the patch's side as a share of the picture's height), or None."""
+    from pathlib import Path
+    from PIL import Image, ImageOps, ImageStat
+    im = Image.open(picture).convert("RGB")
+    W, H = im.size
+    x0, x1, y0, y1 = int(W * part[0]), int(W * part[1]), int(H * part[2]), int(H * part[3])
+    side = int(min(H * SWATCH_SHARE, x1 - x0, y1 - y0))
+    if side < 24:
+        return None
+    step = max(4, int(side * SWATCH_STEP))
+    found = []
+    for y in range(y0, y1 - side + 1, step):
+        for x in range(x0, x1 - side + 1, step):
+            c = im.crop((x, y, x + side, y + side))
+            # (even: its coarse blocks all of one colour; a door, a lamp or a thing against it makes them differ)
+            small = c.resize((6, 6), Image.BOX)
+            found.append((sum(ImageStat.Stat(small).stddev), -sum(ImageStat.Stat(small).mean), len(found), c))
+    if not found:
+        return None
+    # of the evenest fifth, the best lit: the evenest of all is the corner in deepest shadow
+    even = sorted(found)[:max(1, len(found) // 5)]
+    c = min(even, key=lambda t: t[1])[3]
+    tile = Image.new("RGB", (side * 2, side * 2))
+    tile.paste(c, (0, 0))
+    tile.paste(ImageOps.mirror(c), (side, 0))
+    tile.paste(ImageOps.flip(c), (0, side))
+    tile.paste(ImageOps.flip(ImageOps.mirror(c)), (side, side))
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tile.resize((SWATCH_PX, SWATCH_PX), Image.LANCZOS).save(out)
+    return out, side / H
+
+
+def room_swatches(picture, room_h: float, out_dir) -> dict:
+    """{"wall" | "floor" | "roof": {"texture": file, "tile_m": metres to one repeat}}: a room's own surfaces cut
+    from its drawn sheet, each a tile the engine lays over the solids."""
+    from pathlib import Path
+    out = {}
+    for k, part in ROOM_PARTS.items():
+        got = swatch(picture, part, Path(out_dir) / f"{k}.png")
+        if not got:
+            continue
+        m = got[1] / ROOM_WALL_SHARE * float(room_h) / (ROOM_FLOOR_NEARER if k == "floor" else 1.0)
+        out[k] = {"texture": str(got[0]), "tile_m": round(max(0.6, 2 * m), 2)}      # (mirrored: two patches to a repeat)
+    return out
+
+
+def finish_room(plan: dict, read: dict, cols: dict = None, swatches: dict = None) -> dict:
     """A place indoors, finished as its sheet shows it: the room's walls, floor and roof take their colour from
     the drawing and stand rough and unjointed (built of the plain stone of the list, a stable was a room of clean
     pale blocks, 11-30). -> the plan with the room's own materials."""
@@ -123,12 +182,20 @@ def finish_room(plan: dict, read: dict, cols: dict = None) -> dict:
             cols = room_colours(read["sheet"])
         except Exception:                 # noqa: BLE001  (no picture to take colours from: the rough materials' own)
             cols = {}
+    if swatches is None:
+        try:                              # (the surfaces themselves, cut from the drawing: the room wears them)
+            from pathlib import Path
+            sheet = Path(read["sheet"])
+            swatches = room_swatches(sheet, rooms[0]["size_m"][2], sheet.with_name(sheet.stem + "_swatches"))
+        except Exception:                 # noqa: BLE001  (no picture to cut: the colours alone)
+            swatches = {}
     mats = dict(plan.get("materials") or {})
     room = dict(rooms[0])
     for k, key in (("wall", "wall"), ("floor", "floor"), ("roof", "roof_material")):
         m = f"room_{k}"
         mats[m] = {"like": ROOM_LIKE[k], "panel_m": [0, 0, 0],
-                   **({"color": _lit(cols[k], 90.0), "color2": _lit(cols[k], 75.0)} if k in cols else {})}
+                   **({"color": _lit(cols[k], 90.0), "color2": _lit(cols[k], 75.0)} if k in cols else {}),
+                   **({"preset": "picture", **swatches[k]} if k in swatches else {})}
         room[key] = m
     return dict(plan, materials=mats, parts=[room if p is rooms[0] else p for p in plan["parts"]])
 
