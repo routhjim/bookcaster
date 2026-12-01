@@ -107,6 +107,8 @@ def item_fails(rec: dict) -> dict:
     for k, ok in (rec.get("hair_ok") or {}).items():
         if ok is False:
             f.setdefault(k, []).append("hair")
+    if rec.get("unclothed"):
+        f.setdefault("picture", []).append("unclothed")      # blocking (facegate.BLOCKING): never the kept key
     return f
 
 
@@ -535,7 +537,9 @@ def pick_one(iid: str, f0: dict, f1: dict | None, out: Path, cast: dict) -> dict
     if bad:
         who = " and ".join((cast.get(k) or {}).get("name") or
                            (f"the {cast[k]['noun']}" if (cast.get(k) or {}).get("noun") else f"person {k}") for k in bad)
-        row.update(path=None, id=None, no_key=FG.NO_KEY_WHY.format(who=who) + f" in {1 + (f1 is not None)} tries",
+        why = (f"every try showed someone unclothed ({1 + (f1 is not None)} tries)" if "picture" in bad else
+               FG.NO_KEY_WHY.format(who=who) + f" in {1 + (f1 is not None)} tries")
+        row.update(path=None, id=None, no_key=why,
                    rejected=[t for t, f in ((iid, f0), (iid + "__x", f1)) if f is not None and FG.blocked(f)])
     return row
 
