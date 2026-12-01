@@ -58,6 +58,7 @@ def test_the_land_rolls_and_grows_as_the_sheet_shows_and_keeps_the_stage():
     # (the far ring: colour, rise, and scrub as few large masses)
     assert all(p["form"] == "bush" and p["tile_m"] > 30 for p in covers if p["name"].startswith("cover_far"))
     assert plan["materials"]["land_near_centre_crop"] == {"like": "crop", "color": "#462311", "color2": "#462311"}
+    assert plan["materials"]["stone"]["panel_m"] == [0, 0, 0] and plan["materials"]["stone"]["color"].startswith("#")
     w = WP.build(plan)
     o = WP._Out()
     for p in rises:

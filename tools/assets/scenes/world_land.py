@@ -29,6 +29,7 @@ COVERS = {"grain": ("crop", "crop"), "tall grass": ("crop", "dry_grass"), "short
           "bare earth": (None, "earth"), "sand": (None, "sand"), "snow": (None, "snow"), "water": (None, "water")}
 # what else stands scattered on it, as a second thin cover of its own material
 ALSO = {"bushes": ("bush", "scrub"), "stones": ("stones", "stone"), "trees": ("bush", "scrub")}
+BUILT_ROUGH = ("stone", "plaster", "brick")
 TILE_M = {"near": 4.0, "middle": 12.0}        # a ground cover's tile in each ring
 FAR_TILE_M = 36.0          # the far ring: its colour, its rises, and scrub as few large masses on tiles this wide ...
 FAR_COVER_M = 260.0        # ... out to this far beyond the stage's edge
@@ -302,6 +303,13 @@ def lay(plan: dict, read: dict, cols: dict = None) -> dict:
     if ground and ("near", "centre") in cols and COVERS.get(g.get("cover"), (0, "earth"))[1] != "water":
         like = ground[0].get("material", "earth")
         ground[0]["material"] = mat("near", "centre", mats.get(like, {}).get("like", like) if like.startswith("land_") else like)
+    # what is built of stone, plaster or brick in a drawn place stands rough and unjointed, in the drawing's own
+    # middle-distance colour (the list's jointed stone made huts of clean pale blocks, 11-30)
+    built = cols.get(("middle", "centre")) or cols.get(("near", "centre"))
+    for m in BUILT_ROUGH:
+        if m not in mats:
+            mats[m] = {"panel_m": [0, 0, 0], "grime": 0.35,
+                       **({"color": _lit(built, 95.0), "color2": _lit(built, 80.0)} if built else {})}
     # (rises first: what grows stands on them)
     return dict(plan, ground=ground, materials=mats,
                 parts=keep + [p for p in parts if p["kind"] == "rise"] + [p for p in parts if p["kind"] == "cover"])
