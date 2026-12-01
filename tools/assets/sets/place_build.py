@@ -1781,6 +1781,9 @@ WORLD_NIGHT_SKY = 4.0            # a solid world's sky light at night (its real 
 WORLD_DAY_SKY = 1.0
 WORLD_CAMERA_R_M = 22.0          # how far from a solid world's stage a camera may stand, where the plan says nothing
 WORLD_MOON_LUX = 0.4             # the moon that lights a solid world's night sky (not its people: their key does)
+INSIDE_SKY = 0.08                # the sky's share of the light in a place indoors (a room's own)
+INSIDE_FILL_M = 2.6              # its soft fill hangs in a grid about this far apart ...
+INSIDE_FILL_LM = 1800            # ... each this strong at night (twice it by day)
 INSIDE_CAMERA_OFF_M = 3.0        # ... of a place indoors: this far beyond its floor, out through its open side
 WORLD_MAT = "world_"             # the world's materials in the set, apart from the period kit's of the same name
 
@@ -1813,6 +1816,20 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
                       "kelvin": NIGHT_KELVIN if dark else 5800, "volumetric": 0.0, **night},
                      {"type": "sky", "intensity": WORLD_NIGHT_SKY if dark else WORLD_DAY_SKY, "atmosphere": True}
                      ] + own + w["lights"]
+    if plan.get("inside"):
+        # a place indoors is lit as a room is, by its own lamps: no sun, almost no sky, and a soft warm fill hung
+        # under the roof so that faces read. (Given the open stage's key and sky it stood lit like a studio, flat
+        # and bright, every plain surface bare; a room in near darkness with pools of lamp light is what the
+        # keys' painter finishes well, 11-30.)
+        st = plan["stage_m"]
+        nx, ny = max(1, round(st[0] / INSIDE_FILL_M)), max(1, round(st[1] / INSIDE_FILL_M))
+        fill = [{"type": "point", "position": [round(-st[0] / 2 + st[0] * (i + 0.5) / nx, 3),
+                                                round(-st[1] / 2 + st[1] * (j + 0.5) / ny, 3),
+                                                round(max(1.8, float(st[2]) - 0.5), 3)],
+                 "lumens": INSIDE_FILL_LM if dark else INSIDE_FILL_LM * 2, "kelvin": 2700 if dark else 4500,
+                 "radius_m": 8.8, "source_radius_m": 0.3, "shadows": True} for i in range(nx) for j in range(ny)]
+        out["lights"] = [{"type": "sky", "intensity": INSIDE_SKY}] + own + w["lights"] + fill
+        out["post"] = dict(out.get("post") or {}, bloom=0.25, vignette=0.45)
     # seen from its -y side toward +y, as a picture stage is (the world is solid from every side, but a place has
     # a side worth looking at: free of it, most stills of a deck looked out at empty water, 11-28); a plan that
     # says "all_round" frees it

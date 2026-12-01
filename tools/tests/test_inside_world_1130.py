@@ -62,6 +62,10 @@ def test_its_stage_is_said_indoors_and_its_cameras_stay_by_it():
     out = {"structure": [], "materials": {}, "exposure_ev100": 5.0, "lights": [], "words": ""}
     PB.solid_world_stage(out, sp)
     assert out["words"].startswith("Indoors at night") and out["world"]["inside"] and out["world"]["camera_r_m"] == 7.0
+    # lit as a room is: no sun, almost no sky, its own lamps and a soft warm fill under the roof
+    kinds = [l["type"] for l in out["lights"]]
+    assert "sun" not in kinds and out["lights"][0] == {"type": "sky", "intensity": PB.INSIDE_SKY}
+    assert sum(l["type"] == "point" and l.get("kelvin") == 2700 for l in out["lights"]) >= 4 and out["post"]["vignette"] > 0
 
 
 def test_the_art_director_dresses_a_room_by_its_walls_and_names_its_beasts():
