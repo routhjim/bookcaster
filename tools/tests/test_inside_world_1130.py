@@ -256,3 +256,20 @@ def test_a_cradle_is_planned_as_solids_with_a_babys_lying_top():
     w, l = PP.lie_min({"kind": "cradle"}, K)
     assert w < 0.5 and l < 0.8
     assert f"at least {w:g} by {l:g} m" in PP.prompt({"id": "p1", "kind": "cradle", "look": "a cot of withies", "phrases": []}, K)
+
+
+def test_a_thing_a_step_too_near_the_middle_is_moved_out_and_a_spot_is_stood_on_the_stage():
+    plan = json.loads(json.dumps(PLAN))
+    plan["stage_m"] = [6, 5, 3]
+    plan["parts"][0]["size_m"] = [6, 5, 3]
+    plan["parts"] = [plan["parts"][0], {"kind": "stack", "name": "heap", "at": [0, 0.9, 0], "diameter_m": 1.0, "height_m": 0.8},
+                     {"kind": "block", "name": "pail", "at": [0.4, -0.8, 0], "size_m": [0.3, 0.3, 0.4]}]
+    plan["spots"] = {"p1": {"at": [3.4, 1.0]}}
+    assert WQ.clear_r(plan) == 1.0 and WQ.clear_r({"stage_m": [14, 12, 6]}) == WQ.CLEAR_R_M
+    spec = dict(SPEC, size="small")
+    assert len(WQ.faults(json.loads(json.dumps(plan)), spec)) == 3
+    did = WQ.settle(plan)
+    assert len(did) == 3 and plan["spots"]["p1"]["at"] == [2.7, 1.0]
+    by = {p["name"]: p["at"] for p in plan["parts"] if p.get("at")}
+    assert by["heap"][0] == 0 and by["heap"][1] > 1.4 and by["pail"][1] < -1.0       # (straight out from the middle)
+    assert WQ.faults(plan, spec) == []
