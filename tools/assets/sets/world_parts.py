@@ -95,6 +95,7 @@ MATERIALS = {
     "hide_brown": {"preset": "fabric", "color": "#6b4a2f", "color2": "#7a5638", "feature_m": 0.3},
     "hide_grey": {"preset": "fabric", "color": "#7d7770", "color2": "#8a847c", "feature_m": 0.3},
     "scrub": {"preset": "fabric", "color": "#4d5a34", "color2": "#5b683c", "feature_m": 0.2},
+    "glow_flame": {"preset": "emissive", "color": "#ffb45a", "nits": 900.0},
     "glow_fire": {"preset": "emissive", "color": "#ff8a3a", "nits": 3000.0},
     "glow_star": {"preset": "emissive", "color": "#e6ecff", "nits": 1500.0},
     "window_dark": {"preset": "painted_wood", "color": "#14161a", "roughness": [0.1, 0.2]},
@@ -421,7 +422,7 @@ def garland(o, p):
         t = (i + 0.5) / n
         c = [a[j] + (b[j] - a[j]) * t for j in range(3)]
         c[2] -= sag * 4 * t * (1 - t)
-        red = i % int(p.get("berry_every", 5)) == 2
+        red = bool(p.get("berries", True)) and i % int(p.get("berry_every", 5)) == 2
         o.ball(p["name"], c, 0.12 if red else float(p.get("thick_m", 0.2)), "berry_red" if red else "greenery")
 
 
@@ -441,10 +442,11 @@ def star(o, p):
 
 
 def lantern(o, p):
-    """A lantern hung at a point or standing on something there: a small lit box and its light."""
+    """A small lamp hung at a point or standing on something there: a dark holder, a small flame, and its light.
+    (A lit box a hand wide stood in a close room as a glaring white cube, 11-30.)"""
     c = _at(p)
-    o.box(p["name"], [c[0], c[1], c[2] - 0.15], [0.2, 0.2, 0.3], "glow_lamp", 0.0, solid=False)
-    o.box(f"{p['name']}_cap", [c[0], c[1], c[2] + 0.15], [0.26, 0.26, 0.05], "iron", 0.0, solid=False)
+    o.ball(p["name"], [c[0], c[1], c[2] - 0.06], 0.2, p.get("material", "iron"), size=[0.2, 0.2, 0.09])
+    o.ball(f"{p['name']}_flame", [c[0], c[1], c[2] + 0.03], 0.06, "glow_flame", size=[0.05, 0.05, 0.1])
     o.lights.append({"type": "point", "position": [round(v, 3) for v in c], "lumens": p.get("lumens", 700),
                      "kelvin": p.get("kelvin", 2300), "radius_m": p.get("radius_m", 9), "source_radius_m": 0.08,
                      "shadows": bool(p.get("shadows", False))})

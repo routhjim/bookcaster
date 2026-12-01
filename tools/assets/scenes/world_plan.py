@@ -140,7 +140,9 @@ the hour give, several of each where a place would have several):
 - "bench": "size_m": [length, depth, seat height], "material". "table": "size_m": [length, width, height], "material".
 - "barrel": "height_m", "diameter_m", "material".
 - "lantern": a small lit lantern hung or standing at "at": [x, y, z] (its own height above the floor), "lumens".
-- "garland": greenery hung from "from": [x, y, z] to "to": [x, y, z], "sag_m" (along a rail, over a door, between posts).
+- "garland": greenery hung from "from": [x, y, z] to "to": [x, y, z], "sag_m" (along a rail, over a door, between
+  posts, never across the middle of the place), "thick_m" (0.08 a string of herbs, 0.2 a swag of boughs),
+  "berries": true only where red berries or fruit hang among it.
 - "star": a lit paper star hung at "at": [x, y, z], "diameter_m" (only where the story's words have one).
 At most {dress} dressing parts in all, none smaller than 0.3 m: things one would notice from across the place.
 Never scatter many copies of one small thing (what lies strewn on the ground is the ground's own look, not a part).
