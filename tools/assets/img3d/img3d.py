@@ -73,7 +73,7 @@ def take_lock(dev, poll=2.0):
     return fd
 
 
-SERVE_BUILD = os.environ.get("ASSETS_TRELLIS_SERVE_BUILD", "rocm3")   # a build whose trellis-cli has --serve (rocm3: --pipeline, 12-01)
+SERVE_BUILD = os.environ.get("ASSETS_TRELLIS_SERVE_BUILD", "rocm5")   # a build whose trellis-cli has --serve (rocm3: --pipeline; rocm5: + grouped-head FA, tiled gutter fill, 12-01)
 
 
 def serve_build():
