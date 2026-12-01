@@ -264,7 +264,9 @@ def test_an_unknown_surface_or_one_wrong_part_does_not_lose_the_world(monkeypatc
     bad["parts"].append({"kind": "block", "name": "stool", "at": [0.5, 0.5, 0], "size_m": [1, 1, 1]})
     monkeypatch.setattr(WQ, "thin", lambda plan: [])
     plan, left, n = WQ.write(SPEC, None, "", "", None, ask_=lambda *a: json.dumps(bad))
-    assert "stool" not in [p["name"] for p in plan["parts"]]      # (in the people's middle: seen once the stub is gone)
+    # (written in the people's middle, a thing that stands alone is moved out of it, not lost)
+    stool = next(p for p in plan["parts"] if p["name"] == "stool")
+    assert max(abs(stool["at"][0]), abs(stool["at"][1])) > 1.5
     assert left == [] and n == WQ.MAX_ASKS and "stub" not in [p["name"] for p in plan["parts"]]
 
 

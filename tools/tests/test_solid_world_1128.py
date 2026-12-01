@@ -117,7 +117,7 @@ def test_a_plan_with_a_wrong_scale_or_a_blocked_stage_is_sent_back():
     assert "not a real size for a building" in fl
     bad["parts"] = [p for p in bad["parts"] if p["name"] != "giant"]
     fl = " | ".join(WQ.faults(bad, spec))
-    assert "within 1.5 m of the origin" in fl and "off the stage" in fl
+    assert "within 1.2 m of the origin" in fl and "off the stage" in fl      # (a 6 m deep stage: a fifth of it)
     no_floor = json.loads(json.dumps(good))
     no_floor["parts"] = [p for p in no_floor["parts"] if p["name"] != "jetty"]
     assert any("no floor under the whole stage" in x for x in WQ.faults(no_floor, spec))

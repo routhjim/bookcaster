@@ -405,9 +405,10 @@ def faults(plan, spec: dict) -> list:
                  f"({st[0]:g} by {st[1]:g} m round the origin), or a ground at z_m 0")
     if not any((g.get("extent_m") or 6000) >= HORIZON_M for g in plan.get("ground") or []):
         f.append('"ground" must give what lies round everything out to the horizon (water or land)')
+    cr = clear_r(plan)
     for sol in built["solids"]:
-        if _in_solid([0.0, 0.0], sol, CLEAR_R_M):
-            f.append(f"a solid at [{sol[0]:g}, {sol[1]:g}] stands within {CLEAR_R_M} m of the origin, where the "
+        if _in_solid([0.0, 0.0], sol, cr):
+            f.append(f"a solid at [{sol[0]:g}, {sol[1]:g}] stands within {cr:g} m of the origin, where the "
                      "people stand")
     spots = plan.get("spots") or {}
     for i in spot_ids(spec):
@@ -658,6 +659,67 @@ def mend_inside(plan) -> list:
     return did
 
 
+CLEAR_SHARE = 0.2          # of a small stage's narrower side: the middle kept clear on a stage too small for CLEAR_R_M
+SETTLE_STEP_M = 0.2        # a thing in the people's middle is moved out by steps of this ...
+SETTLE_MOST_M = 3.0        # ... no farther than this
+SPOT_IN_M = 0.3            # a spot written off the stage stands this far inside its edge
+STANDS_ALONE = ("block", "stack", "sheaf", "beast", "barrel", "bench", "table", "jars", "cart", "rock", "tree", "fire",
+                "tent", "lamp", "building")     # the kinds that stand at one "at" and can be moved as they are
+
+
+def clear_r(plan) -> float:
+    """How far round the origin nothing solid stands: CLEAR_R_M, less on a stage too small for it."""
+    st = plan.get("stage_m") if isinstance(plan, dict) else None
+    if isinstance(st, list) and len(st) >= 2 and all(_num(v) for v in st[:2]):
+        return round(min(CLEAR_R_M, CLEAR_SHARE * min(st[0], st[1])), 2)
+    return CLEAR_R_M
+
+
+def settle(plan) -> list:
+    """Where a plan's numbers are a little off, code places the thing instead of asking again: a thing standing in
+    the people's middle is moved straight out from the origin until it is clear of it (never off the stage), and a
+    spot written off the stage is stood just inside its edge. (Asked again, a small room's plan came back the same
+    three times and the whole world was lost to things a step too near the middle, 11-30.) -> what was moved."""
+    did = []
+    st = plan.get("stage_m") if isinstance(plan, dict) else None
+    if not (isinstance(st, list) and len(st) >= 2 and all(_num(v) for v in st[:2])):
+        return did
+    hw, hd, cr = st[0] / 2, st[1] / 2, clear_r(plan)
+    for i, sp in (plan.get("spots") or {}).items():
+        if isinstance(sp, dict) and isinstance(sp.get("at"), list) and len(sp["at"]) >= 2 and all(_num(v) for v in sp["at"][:2]):
+            x, y = sp["at"][:2]
+            nx, ny = max(-hw + SPOT_IN_M, min(hw - SPOT_IN_M, x)), max(-hd + SPOT_IN_M, min(hd - SPOT_IN_M, y))
+            if (nx, ny) != (x, y):
+                sp["at"] = [round(nx, 2), round(ny, 2)] + list(sp["at"][2:])
+                did.append(f"spot {i}: stood on the stage")
+    for p in plan.get("parts") or []:
+        if not (isinstance(p, dict) and p.get("kind") in STANDS_ALONE and isinstance(p.get("at"), list)
+                and len(p["at"]) >= 2 and all(_num(v) for v in p["at"][:2])):
+            continue
+
+        def in_middle(q):
+            try:
+                sol = WP.build({"schema": WP.SCHEMA, "parts": [q]})["solids"]
+            except Exception:              # noqa: BLE001  (a part that cannot be built is its own fault, said elsewhere)
+                return False
+            return any(_in_solid([0.0, 0.0], s, cr) for s in sol)
+        if not in_middle(p):
+            continue
+        x, y = p["at"][:2]
+        r = math.hypot(x, y)
+        ux, uy = (x / r, y / r) if r > 0.05 else (0.0, 1.0)         # (at the very middle: to the back)
+        k, q = 0.0, p
+        while k < SETTLE_MOST_M:
+            k += SETTLE_STEP_M
+            q = dict(p, at=[round(x + ux * k, 2), round(y + uy * k, 2)] + list(p["at"][2:]))
+            if not in_middle(q):
+                break
+        if not in_middle(q) and abs(q["at"][0]) <= hw + 0.01 and abs(q["at"][1]) <= hd + 0.01:
+            p["at"] = q["at"]
+            did.append(f'{p.get("name")}: moved out of the people\'s middle')
+    return did
+
+
 def parse(txt: str):
     m = re.search(r"\{.*\}", txt, re.S)
     try:
@@ -695,6 +757,8 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             plan["posts"] = True               # (what it hangs in the air is stood on posts: world_parts._posts)
             for d in mend(plan):
                 log(f"world plan: material {d}")
+            for d in settle(plan):
+                log(f"world plan: {d}")
             if is_inside(spec) and isinstance(plan.get("parts"), list):
                 gone = mend_inside(plan)
                 if gone:
