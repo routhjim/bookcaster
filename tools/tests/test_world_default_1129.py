@@ -318,3 +318,36 @@ def test_one_small_thing_written_many_times_is_kept_a_few_times():
     assert len(plan["parts"]) == n0 + WQ.SAME_MOST + 2 and any("16 of them" in d for d in did)
     kept = [p["at"][:2] for p in plan["parts"] if p["kind"] == "sheaf"]
     assert len({x for x, _ in kept}) > 2                    # (spread through them, not the first row)
+
+
+def test_a_plan_that_ran_on_and_was_cut_off_is_asked_again_another_way_and_its_whole_parts_kept():
+    import world_plan as WQ
+    good = json.loads(json.dumps(PLAN))
+    good["spots"] = {"p1": {"at": [6.5, 2.0]}}
+    head = json.dumps({k: v for k, v in good.items() if k not in ("parts", "spots")})[:-1]
+    run_on = head + ', "parts": [' + ", ".join(json.dumps(p) for p in good["parts"]) + ", " + ", ".join(
+        json.dumps({"kind": "stack", "name": f"heap {i}", "at": [6 + i % 3, -6, 0], "diameter_m": 1.0, "height_m": 0.8})
+        for i in range(60)) + ', {"kind": "stack", "name": "heap 6' + "x" * 2000
+    cut = WQ.parse_cut(run_on)
+    assert cut["_cut"] and len(cut["parts"]) == len(good["parts"]) + 60 and cut["stage_m"] == good["stage_m"]
+    WQ.mend(cut)
+    assert sum(p["kind"] == "stack" and p["name"].startswith("heap") for p in cut["parts"]) == WQ.SAME_MOST
+    asked = []
+
+    def ask(url, text, cache):
+        asked.append(text)
+        return run_on if len(asked) == 1 else json.dumps(good)
+    monkey = WQ.thin
+    WQ.thin = lambda plan, drawn=False: []
+    try:
+        plan, fl, n = WQ.write(SPEC, None, "", "", None, log=lambda m: None, ask_=ask)
+    finally:
+        WQ.thin = monkey
+    assert n == 2 and fl == [] and "ran on in one long list" in asked[1] and not plan.get("_cut")
+    # ... and when no whole answer ever comes, what was written whole is built
+    WQ.thin = lambda plan, drawn=False: []
+    try:
+        plan, fl, n = WQ.write(SPEC, None, "", "", None, log=lambda m: None, ask_=lambda *a: run_on)
+    finally:
+        WQ.thin = monkey
+    assert fl == [] and plan["_cut"] and len(plan["parts"]) == len(good["parts"]) + WQ.SAME_MOST

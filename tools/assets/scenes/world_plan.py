@@ -536,7 +536,7 @@ def mend(plan):
     seen = {}
     for i, p in enumerate(plan.get("parts") or []):
         if isinstance(p, dict) and p.get("kind") in ONE_BY_ONE:
-            seen.setdefault((p.get("kind"), str(p.get("name"))), []).append(i)
+            seen.setdefault((p.get("kind"), re.sub(r"[\s_#-]*\d+$", "", str(p.get("name")))), []).append(i)
     drop = set()
     for (k, n), ix in seen.items():
         if len(ix) > SAME_MOST:
@@ -677,7 +677,7 @@ def clear_r(plan) -> float:
     return CLEAR_R_M
 
 
-def settle(plan) -> list:
+def settle(plan, spec: dict | None = None) -> list:
     """Where a plan's numbers are a little off, code places the thing instead of asking again: a thing standing in
     the people's middle is moved straight out from the origin until it is clear of it (never off the stage), and a
     spot written off the stage is stood just inside its edge. (Asked again, a small room's plan came back the same
@@ -687,6 +687,29 @@ def settle(plan) -> list:
     if not (isinstance(st, list) and len(st) >= 2 and all(_num(v) for v in st[:2])):
         return did
     hw, hd, cr = st[0] / 2, st[1] / 2, clear_r(plan)
+    if spec is not None and isinstance(plan.get("spots", {}), dict):
+        # a named thing the plan gave no spot stands where code puts it: along the back of the stage, clear of
+        # what is built (asked again for want of one spot, a whole plan was written anew)
+        missing = [i for i in spot_ids(spec) if not (isinstance((plan.get("spots") or {}).get(i), dict)
+                                                    and isinstance(plan["spots"][i].get("at"), list))]
+        if missing:
+            try:
+                sol = WP.build(plan)["solids"]
+            except Exception:              # noqa: BLE001  (a plan that cannot be built says so itself)
+                sol = None
+            for n, i in enumerate(missing):
+                if sol is None:
+                    break
+                x = (n + 1) / (len(missing) + 1) * 2 * (hw - SPOT_IN_M) - (hw - SPOT_IN_M)
+                at = [round(x, 2), round(hd * 0.55, 2)]
+                for _ in range(6):         # (out of whatever solid it falls in, a few times)
+                    hit = next((q for q in sol if _in_solid(at, q, 0.3)), None)
+                    if hit is None:
+                        break
+                    at = clear_of(at, hit)
+                at = [max(-hw + SPOT_IN_M, min(hw - SPOT_IN_M, at[0])), max(-hd + SPOT_IN_M, min(hd - SPOT_IN_M, at[1]))]
+                plan.setdefault("spots", {})[i] = {"at": [round(at[0], 2), round(at[1], 2)], "facing": [0, -1]}
+                did.append(f"spot {i}: the plan gave none; stood at {plan['spots'][i]['at']}")
     for i, sp in (plan.get("spots") or {}).items():
         if isinstance(sp, dict) and isinstance(sp.get("at"), list) and len(sp["at"]) >= 2 and all(_num(v) for v in sp["at"][:2]):
             x, y = sp["at"][:2]
@@ -730,13 +753,57 @@ def parse(txt: str):
         return None
 
 
-def ask(url: str, text: str, cache: Path | None) -> str:
-    key = hashlib.sha256(f"world/1\n{SEED}\n{text}".encode()).hexdigest()[:24]
+def parse_cut(txt: str):
+    """A plan whose answer ran on until it was cut off, as far as it was written whole: its head (stage, ground)
+    and every part that was closed before the cut. None when not even that is there. (A writer that fell to
+    listing one small thing a hundred times over was cut off three times running and the place lost its world;
+    the plan it had written before the list began was a good one, 11-30.)"""
+    i = txt.find('"parts"')
+    j = txt.find("[", i) if i >= 0 else -1
+    if j < 0:
+        return None
+    head = re.sub(r",\s*$", "", txt[txt.find("{"):i].rstrip())
+    try:
+        plan = json.loads(head + "}")
+    except ValueError:
+        return None
+    parts, depth, start = [], 0, None
+    for k in range(j + 1, len(txt)):
+        c = txt[k]
+        if c == "{":
+            if depth == 0:
+                start = k
+            depth += 1
+        elif c == "}" and depth:
+            depth -= 1
+            if depth == 0 and start is not None:
+                try:
+                    parts.append(json.loads(txt[start:k + 1]))
+                except ValueError:
+                    pass
+                start = None
+        elif c == "]" and depth == 0:
+            break
+    if not parts:
+        return None
+    plan["parts"] = parts
+    plan.setdefault("spots", {})
+    plan["_cut"] = True
+    return plan
+
+
+VARY = {"temperature": 0.5, "frequency_penalty": 0.4, "repeat_penalty": 1.15}   # asked again after a runaway list
+
+
+def ask(url: str, text: str, cache: Path | None, vary: bool = False) -> str:
+    key = hashlib.sha256(f"world/1\n{SEED}\n{text}{'|vary' if vary else ''}".encode()).hexdigest()[:24]
     fp = cache / f"{key}.txt" if cache else None
     if fp and fp.exists():
         return fp.read_text()
     body = {"model": "default", "messages": [{"role": "user", "content": text}], "temperature": 0.0, "seed": SEED,
             "max_tokens": 9000, "chat_template_kwargs": {"enable_thinking": False}}
+    if vary:                                 # (word for word the same way, it ran into the same list again)
+        body.update(VARY)
     req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=1800) as r:
         txt = json.loads(r.read())["choices"][0]["message"]["content"].strip()
@@ -752,14 +819,30 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
     text = prompt(spec, concept, time, mood, period)
     plan, fl, said, good = None, ["no answer"], text, None
     drawn = land_drawn(concept) or is_inside(spec)     # (indoors nothing is asked for to fill the sides)
+    ran_on, cut_best = False, None
     for n in range(MAX_ASKS):
-        txt = (ask_ or ask)(url, said, cache)
+        txt = ask_(url, said, cache) if ask_ else ask(url, said, cache, vary=ran_on)
         plan = parse(txt)
+        if plan is None and len(txt) > 2000:
+            plan = parse_cut(txt)
+            if plan is not None:
+                log(f"world plan: the answer was cut off; the {len(plan['parts'])} part(s) written whole before it are kept")
+                # (kept in case no whole answer comes: but a whole one is asked for, written another way)
+                ran_on = True
+                cut_best = cut_best or json.loads(json.dumps(plan))
+                if n + 1 < MAX_ASKS:
+                    fl = ["the answer ran on in one long list of the same small thing and was cut off before its end: "
+                          "write each sort of thing at most a few times, far fewer parts in all (the large things "
+                          "first), and end the plan"]
+                    log(f"world plan: answer {n + 1} has 1 fault(s): {fl}")
+                    said = text + "\nYour last answer had this fault; write the whole plan again without it:\n- " + fl[0]
+                    plan = None
+                    continue
         if isinstance(plan, dict):
             plan["posts"] = True               # (what it hangs in the air is stood on posts: world_parts._posts)
             for d in mend(plan):
                 log(f"world plan: material {d}")
-            for d in settle(plan):
+            for d in settle(plan, spec):
                 log(f"world plan: {d}")
             if is_inside(spec) and isinstance(plan.get("parts"), list):
                 gone = mend_inside(plan)
@@ -781,6 +864,18 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
         log(f"world plan: answer {n + 1} has {len(fl)} fault(s): {fl[:4]}")
         said = (text + "\nYour last answer had these faults; write the whole plan again without them:\n- "
                 + "\n- ".join(fl[:20]) + ("\nYour last answer:\n" + json.dumps(plan)[:6000] if plan else ""))
+    if not isinstance(plan, dict) and cut_best and not good:
+        # no whole answer came: the plan as far as it was written before it ran on, mended as any other
+        plan = cut_best
+        plan["posts"] = True
+        mend(plan)
+        settle(plan, spec)
+        if drawn and isinstance(plan.get("parts"), list):
+            plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
+        fl = faults(plan, spec)
+        log(f"world plan: built from the answer that was cut off ({len(plan['parts'])} parts)")
+        if not fl:
+            return plan, [], MAX_ASKS
     if good:                                       # a bare world is still a world: built as it is, and said
         log(f"world plan: built bare after {MAX_ASKS} ask(s): {good[1]}")
         return good[0], [], MAX_ASKS
