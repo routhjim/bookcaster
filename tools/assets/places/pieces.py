@@ -685,6 +685,11 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                      and not (K[p["kind"]].get("made_as") == "shell"
                               and shell_too_big(r.get("size_m"), K[p["kind"]].get("size_m")))
                      and not (K[p["kind"]].get("needs") == "seat" and seat_too_narrow(r))][:1]
+            if not (isinstance(p.get("relief"), dict) and p["relief"].get("solid")):
+                # (a thing built from plain solids for one place serves no other piece by a near match of words:
+                # a manger asked for as a real thing was given the block-built one, 12-01)
+                solid_ids = {r["asset_id"] for r in records if "solid_parts" in (r.get("tags") or [])}
+                hits = [h for h in hits if h["asset_id"] not in solid_ids]
             if hits:
                 row.update(status="library", asset_id=hits[0]["asset_id"], score=hits[0]["score"],
                            why=hits[0]["why"], others=[{"asset_id": h["asset_id"], "score": h["score"]}
