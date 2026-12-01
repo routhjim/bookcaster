@@ -725,6 +725,97 @@ def spread_shapes(uniq: list, image: str | None = None) -> int:
     return n
 
 
+SHAPE_CARDS = ("image", "engine")        # the cards the props' shapes are shared out over (the line's names)
+LARGE_M = float(os.environ.get("IMG3D_LARGE_M", "1.2"))     # (as img3d/prop_one.py: larger, shaped at res 512)
+
+
+def shape_jobs(uniq: list, drawing: bool = False) -> list:
+    """The shapes a set's new props need, as img3d.py --serve rows: each prop whose drawing is there (or, with
+    `drawing`, is being drawn now), whose shape step is img3d/prop_one.py's, and whose shape is not yet made, at the
+    res prop_one would give it."""
+    regs_p = HERE.parent / "img3d" / "regions.json"
+    regs = json.loads(regs_p.read_text()) if regs_p.exists() else {}
+    work = C.UE_HOME / "lab" / "img3d_props"
+    out = []
+    for p in uniq:
+        plan = (p.get("request") or {}).get("plan") or {}
+        steps = {s_["step"]: s_ for s_ in plan.get("steps") or []}
+        av = [str(x) for x in (steps.get("shape") or {}).get("argv") or []]
+        sp = (steps.get("spec") or {}).get("spec") or {}
+        if not av or not av[-2].endswith("prop_one.py") or sp.get("made_as"):
+            continue
+        did = av[-1]
+        ex = regs.get(did, {})
+        pic = REFS / did / f"{ex.get('view', 'three_quarter')}.png"
+        glb = work / f"{did}.glb"
+        if (not pic.exists() and not drawing) or glb.exists():
+            continue
+        size = sp.get("size_m") or [1.0]
+        res = ex.get("res") or sp.get("shape_res") or (512 if max(size) >= LARGE_M else 1024)
+        out.append({"id": did, "image": str(pic), "out": str(glb), "res": int(res), "seed": 42, "atlas": 4096})
+    return out
+
+
+def shape_first(uniq: list, start=subprocess.Popen, work: Path | None = None, poll_s: float = 5.0,
+                drawn: Path | None = None) -> int:
+    """Every new prop's shape made before its try, on BOTH cards at once, the generator's weights loaded once a
+    card: one line entry a card (img3d/shape_batch.py), the two taking jobs from one list as each comes free, so a
+    card the engine holds a while longer leaves its share to the other, and its entry is cancelled once nothing is
+    left for it. A try finds its shape made and goes on to the bake (prop_one skips the shape); a shape not made here
+    is made by its own try as before. (One line entry a shape, the generator started anew each time, and the
+    shapes one after another on one card while the other stood idle: seven props of one place took 25 minutes,
+    12-01.) -> how many shapes were asked for."""
+    import shutil
+    rows = shape_jobs(uniq, drawing=drawn is not None)
+    if len(rows) < 2:
+        return 0
+    work = Path(work or (C.UE_HOME / "lab" / "img3d_props"))
+    work.mkdir(parents=True, exist_ok=True)
+    tag = rows[0]["id"]
+    jf, claims = work / f"shape_batch_{tag}.json", work / f"shape_batch_{tag}.claims"
+    jf.write_text(json.dumps(rows, indent=1))
+    shutil.rmtree(claims, ignore_errors=True)
+    ra = [sys.executable, str(HERE.parent / "run_asset.py")]
+    ids = {card: f"gen_shape_batch_{card}_{tag}" for card in SHAPE_CARDS}
+    procs = {card: start(ra + ["--line-cmd", card, "shape", "--id", ids[card], "--log",
+                               str(work / f"shape_batch_{tag}_{card}.log"), "--"] + line_env()
+                         + [sys.executable, str(HERE.parent / "img3d" / "shape_batch.py"), str(jf), str(claims), card]
+                         + (["--drawn", str(drawn)] if drawn is not None else []))
+             for card in SHAPE_CARDS}
+
+    def owner(jid):
+        try:
+            return (claims / jid).read_text().strip()
+        except OSError:
+            return None
+    def settled(r):                          # taken, or never to be drawn (the drawing is over without it)
+        return owner(r["id"]) is not None or (
+            (drawn is None or drawn.exists()) and not Path(r["image"]).exists())
+    while any(p.poll() is None for p in procs.values()):
+        time.sleep(poll_s)
+        if not all(settled(r) for r in rows):
+            continue
+        for card, p in procs.items():
+            # (every job taken: an entry that holds none still in hand has nothing left to do; if it has not
+            # started, it is taken off the line rather than waited for)
+            mine = [r for r in rows if owner(r["id"]) == card and not Path(r["out"]).exists()]
+            if p.poll() is None and not mine and any(q.poll() is not None or owner_any(rows, owner, c)
+                                                      for c, q in procs.items() if c != card):
+                subprocess.run(ra + ["--cancel", ids[card]], capture_output=True, text=True)
+                try:
+                    p.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    p.terminate()
+    made = sum(Path(r["out"]).exists() for r in rows)
+    log(f"{len(rows)} shapes over {len(SHAPE_CARDS)} cards at once: {made} made")
+    return len(rows)
+
+
+def owner_any(rows, owner, card) -> bool:
+    """Whether `card`'s entry has taken any job (it has run)."""
+    return any(owner(r["id"]) == card for r in rows)
+
+
 def make_all(todo: list, library: Path, seed: int = 11, make_=None, jobs: int | None = None) -> dict:
     """{asset id: make()'s result} for the pieces to make, each asset once (many pieces of one look are one asset),
     PIECE_JOBS at a time: a piece is drawn on one card and shaped on the other, so two in step keep both at work
@@ -735,8 +826,26 @@ def make_all(todo: list, library: Path, seed: int = 11, make_=None, jobs: int | 
     uniq = list({p["request"]["asset_id"]: p for p in todo}.values())
     if make_ is make:
         new = [p for p in uniq if not record(p["request"]["asset_id"], library)]
-        if draw_first(new, seed, subprocess.run):
-            spread_shapes(new)
+        # the drawings in one entry on the image card, and the shapes on both cards at once, each as soon as its
+        # picture is drawn: the engine's card shapes while the image card still draws (each try then only bakes)
+        from concurrent.futures import ThreadPoolExecutor as _TP
+        work = C.UE_HOME / "lab" / "img3d_props"
+        work.mkdir(parents=True, exist_ok=True)
+        flag = work / f"drawn_{os.getpid()}_{int(time.time())}"
+        flag.unlink(missing_ok=True)
+
+        def drawing():
+            try:
+                return draw_first(new, seed, subprocess.run)
+            finally:
+                flag.write_text("over")
+        with _TP(max_workers=2) as ex_:
+            fd = ex_.submit(drawing)
+            fs = ex_.submit(shape_first, new, subprocess.Popen, None, 5.0, flag)
+            fd.result()
+            fs.result()
+        flag.unlink(missing_ok=True)
+        spread_shapes(new)                       # (a shape not made in the batch is its try's, on either card)
     with ThreadPoolExecutor(max_workers=jobs or PIECE_JOBS) as ex:
         res = list(ex.map(lambda p: make_(p["request"], library, seed), uniq))
     return {p["request"]["asset_id"]: r for p, r in zip(uniq, res)}
