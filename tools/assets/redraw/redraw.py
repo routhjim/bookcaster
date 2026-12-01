@@ -417,6 +417,18 @@ def free_start(run: dict, still: str) -> str:
 FREE_STRENGTH = 0.95         # a free shot with a moment of its own is drawn this far from the place's picture
 
 
+def directed_words(sd: Path, cam: str) -> str:
+    """What a shot directed by hand shows, in the maker's own words, said first (`bookcaster shot`): the staged
+    camera carries them ("directed"). Left to the measured poses alone, a close shot asked for as a woman smiling
+    down at a child was drawn as her facing the camera (11-30)."""
+    rounds = sorted(sd.glob("spec_round*.json"), key=lambda q: int(q.stem.split("round")[1]))
+    if not rounds:
+        return ""
+    c = next((c for c in json.loads(rounds[-1].read_text()).get("cameras") or [] if c.get("name") == cam), {})
+    m = str(c.get("moment") or "").strip().rstrip(".") if c.get("directed") else ""
+    return f"What this picture shows, before everything else: {m}." if m else ""
+
+
 def moment_words(sd: Path, cam: str) -> str:
     """What happens in a free shot, in the director's words (the plan's "moment", carried on the staged camera),
     said first: who and what is in the picture that the place's own picture does not have. (Said last, after the
@@ -772,6 +784,9 @@ def people_words(ppl: list, with_body: bool = False, cast: dict | None = None, s
         w = ws[i]
         who = nm[k][0].upper() + nm[k][1:]
         placed = nm[k] != f"the {w['noun']}"           # the name already says where they are
+        if w.get("noun") == "baby" and "lying" in post:
+            # (a baby laid down is not a grown person on a made bed)
+            post = "a tiny newborn lying on its back where it has been laid, small beside the grown people"
         if w.get("creature"):               # a creature: what of it shows, where, and how it is turned
             parts.append(beast_words(w["noun"], ((shot or {}).get("people") or {}).get(k) or {"box": box},
                                      (shot or {}).get("camera")))
@@ -813,7 +828,7 @@ def limb_words(ppl: list, shot: dict, cast: dict) -> str:
     nm = names(ppl, cast)
     out = []
     for k, box, ang, post, bdeg, near in ppl:
-        if bdeg > 100:
+        if bdeg > 100 or who_of(cast, k).get("noun") == "baby":      # (a swaddled baby's arms are not counted out)
             continue
         j2 = (shot.get("people", {}).get(k) or {}).get("joints2d") or {}
         arms = sum(1 for s in ("l", "r") if any(n in j2 and j2[n][2] for n in (f"lowerarm_{s}", f"hand_{s}")))
@@ -945,6 +960,9 @@ def wear_words(ppl: list, wear: str, wear_back: str | None, cast: dict | None = 
             return f"Each wears {wr}."
         if not str((wb if wb and max(ang, bdeg) > 100 else wr) or "").strip():
             continue                             # (a creature wears nothing: "It wears ." was said of one)
+        if str(wr).lstrip().startswith(";") and not (wb and max(ang, bdeg) > 100):
+            out.append(f"{who}: {str(wr).lstrip('; ').strip()}.")      # (nothing worn is named: the look alone)
+            continue
         out.append(f"{who} is seen from behind: we see only {wb}." if wb and max(ang, bdeg) > 100
                    else f"{who} wears {wr}.")
         if neck and max(ang, bdeg) <= 100 and w.get("wear"):
@@ -1079,7 +1097,9 @@ def main():
         run.setdefault("room_surfaces", ssp.get("surfaces_words") or "")
         run.setdefault("crowd", ssp.get("crowd") or "")
         run.setdefault("crowd_size", ssp.get("crowd_size") or "")
-        run.setdefault("outdoors", bool(ssp.get("world")))
+        # (a place indoors built as a solid world is a room: told "out of doors ... the open land and the sky
+        # behind" and "Indoors" in one brief, 11-30)
+        run.setdefault("outdoors", bool(ssp.get("world")) and not (ssp.get("world") or {}).get("inside"))
         # (11-26: a made floor in the open, sets/place_build.py open_floor: out of doors, and its floor is a floor.
         # Its set's own words say what is underfoot and overhead)
         run.setdefault("made_floor", bool(ssp.get("open_top")))
@@ -1217,6 +1237,9 @@ def main():
                          "loras": loras,
                          "init": {"image": blocked_still(run, out, sd.name, cam, sh["still"]), "strength": st},
                          "_meta": dict(base, strength=st, seed=seed)}
+                    dw = directed_words(sd, cam)
+                    if dw:
+                        j["prompt"] = dw + " " + j["prompt"]
                     free_ = not ppl and drawn_free(sd, cam)
                     if free_:
                         j["init"]["image"] = free_start(run, sh["still"])

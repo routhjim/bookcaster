@@ -1677,7 +1677,9 @@ def main():
                "speaker": spk, "focal_mm": FOCAL[kind], "show": sorted(set(listed + must)) or None,
                # the people the plan lists for the shot: anyone else present stays out of its frame (speakers.py)
                "listed": sorted(set(listed + must)) if listed else None,
-               "shot_kind": sh.get("kind")}
+               "shot_kind": sh.get("kind"),
+               # (a shot directed by hand: the maker's words for it go to the key's drawing, said first)
+               **({"moment": str(sh["moment"]), "directed": True} if sh.get("_directed") and sh.get("moment") else {})}
         # action shots in a row of the same people: each from another side (the same wide five times over, 11-17);
         # the scene tool's aimed camera turns round its subject by az and looks from el
         if sh.get("kind") == "action" and not spk:
