@@ -201,6 +201,13 @@ def build(set_id, level, scene):
         c = a.get_component_by_class(unreal.ExponentialHeightFogComponent)
         c.set_editor_property("fog_density", float(fog.get("density", 0.02)))
         c.set_editor_property("fog_height_falloff", float(fog.get("falloff", 0.05)))
+        if fog.get("color"):                # (the colour the air glows: a night's deep blue over far land)
+            col = unreal.LinearColor(*[float(v) for v in fog["color"]], 1.0)
+            setp(c, ["fog_inscattering_luminance", "fog_inscattering_color"], col)
+        if fog.get("start_m") is not None:
+            setp(c, ["start_distance"], float(fog["start_m"]) * 100)
+        if fog.get("max_opacity") is not None:
+            setp(c, ["fog_max_opacity"], float(fog["max_opacity"]))
         if fog.get("volumetric"):
             setp(c, ["enable_volumetric_fog", "volumetric_fog", "b_enable_volumetric_fog"], True)
             setp(c, ["volumetric_fog_extinction_scale"], float(fog.get("extinction", 1.0)))

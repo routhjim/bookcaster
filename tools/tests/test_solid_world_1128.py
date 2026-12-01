@@ -92,6 +92,7 @@ def test_the_place_builder_takes_the_world_in_place_of_a_picture(monkeypatch):
     assert not any(e["kind"] == "floor" for e in out["structure"])     # (the world's own deck is the floor)
     assert all(e["material"] in out["materials"] for e in out["structure"])
     assert [l["type"] for l in out["lights"][:2]] == ["sun", "sky"] and out["lights"][1]["atmosphere"] is True
+    assert out["lights"][2]["type"] == "fog" and out["lights"][2]["color"][2] > out["lights"][2]["color"][0]   # (night air: blue)
     # (at night the key that lights the people is not the sky's sun: the sky has a faint moon of its own)
     assert out["lights"][0]["lights_sky"] is False and out["lights"][0]["moon"]["lux"] < 1
     day = {"structure": [], "materials": {}, "exposure_ev100": 9.0, "lights": [], "words": ""}
@@ -100,7 +101,7 @@ def test_the_place_builder_takes_the_world_in_place_of_a_picture(monkeypatch):
     free = {"structure": [], "materials": {}, "exposure_ev100": 5.0, "lights": [], "words": ""}
     PB.solid_world_stage(free, dict(sp, _solid_world=dict(sp["_solid_world"], all_round=True)))
     assert free["all_round"] and "picture_dir" not in free
-    assert out["lights"][2]["lumens"] == 100                           # (the pieces' own lamps burn on)
+    assert out["lights"][3]["lumens"] == 100                           # (the pieces' own lamps burn on)
     assert out["words"].startswith("In the open air at night under a dark sky, a jetty on a lake")
     assert out["world"]["solid"] and out["high_land"]["tall_runs"]
 
