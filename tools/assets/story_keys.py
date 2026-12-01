@@ -1616,7 +1616,9 @@ class Story:
                 if not ok:
                     log(f"{place}: no figure for {name} in {r['id']} ({vid}); see {w / 'run.log'}")
                     fail_mark(w, self.look["characters"][name])
-            if ok and self.outfit_words(name, r).get("head_on") and not (w / "headwear_drawn").exists():
+            hw_key = figure_rules(self.look["characters"][name]) + "|" + str(self.outfit_words(name, r).get("head_on"))
+            hw_failed = (w / "headwear_failed").exists() and (w / "headwear_failed").read_text() == hw_key
+            if ok and self.outfit_words(name, r).get("head_on") and not (w / "headwear_drawn").exists() and not hw_failed:
                 # a figure built before an outfit's headwear was part of it: drawn and shaped again, once
                 log(f"{place}: {name} in {r['id']}: made again wearing its headwear")
                 if sh(cmd + ["--from", "draw", "--until", "seats"], w / "run.log") == 0:
@@ -1625,6 +1627,9 @@ class Story:
                 else:
                     # (the figure made before stays, bare-headed, and so does the thing set on its head)
                     log(f"{place}: {name} in {r['id']}: NOT made with its headwear; see {w / 'run.log'}")
+                    # (not tried again with the same look and headwear: it took twelve minutes of every run to
+                    # fail the same way, 11-30)
+                    (w / "headwear_failed").write_text(hw_key)
             if ok:
                 self._hands_again(f"{name} in {r['id']}", w, cmd)
             out[r["variant"]] = (vid if ok else None, r)
