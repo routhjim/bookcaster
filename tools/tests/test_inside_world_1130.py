@@ -13,7 +13,7 @@ import world_parts as WP  # noqa: E402
 import world_plan as WQ  # noqa: E402
 import world_sheet as WS  # noqa: E402
 
-SPEC = {"place": "Byre (inside)", "kind": "cottage_room", "room": "A byre of rough stone.",
+SPEC = {"place": "Byre (inside)", "kind": "cottage_room", "size": "medium", "room": "A byre of rough stone.",
         "pieces": [{"id": "p1", "kind": "cradle", "look": "a cot of withies", "phrases": ["in the cot"], "against": "free"}],
         "named_places": {"in the cot": "p1"}, "_lying_phrases": ["in the cot"], "relations": []}
 PLAN = {"schema": "world/1", "stage_m": [8, 6, 2.8], "ground": [{"name": "earth", "material": "earth", "z_m": 0}],
@@ -230,3 +230,29 @@ def test_a_room_wears_swatches_cut_from_its_sheet(tmp_path):
     r = PR.resolve(w["materials"]["room_wall"])
     assert r == {"master": "picture", "texture": m["texture"], "tile_m": m["tile_m"], "cpd": []}
     assert PR.resolve(w["materials"]["timber"])["master"] == "surface"
+
+
+def test_a_row_of_stalls_is_built_whole_and_a_room_is_held_to_its_storys_size():
+    plan = json.loads(json.dumps(PLAN))
+    plan["parts"].append({"kind": "stalls", "name": "stalls", "from": [-4, 3, 0], "to": [2, 3, 0], "front": [0, 0], "count": 3, "depth_m": 1.3})
+    assert WQ.faults(plan, SPEC) == []
+    w = WP.build(plan)
+    by = {}
+    for e in w["structure"]:
+        by.setdefault(e["name"], []).append(e)
+    assert len(by["stalls_partition"]) == 4 and len(by["stalls_post"]) == 4 and len(by["stalls_door"]) == 3
+    assert len(by["stalls_trough"]) == 3 and len(by["stalls_straw"]) == 3 and len(by["stalls_rail"]) == 1
+    assert all(e["base"][1] < 3 for e in by["stalls_door"])            # (they open toward the stage, off the wall)
+    assert all(abs(e["base"][1] - 1.7) < 0.01 for e in by["stalls_door"])
+    p = WQ.prompt(dict(SPEC, size="small"), None, "night")
+    assert "about 6 m wide (x) and 5 m deep (y)" in p and "the story's place is small" in p
+    assert any("too large for a small place" in x for x in WQ.faults(plan, dict(SPEC, size="small")))
+
+
+def test_a_cradle_is_planned_as_solids_with_a_babys_lying_top():
+    import piece_parts as PP
+    K = PP.kinds()
+    assert PP.lie_min({"kind": "bed"}, K) == PP.LIE_MIN_M
+    w, l = PP.lie_min({"kind": "cradle"}, K)
+    assert w < 0.5 and l < 0.8
+    assert f"at least {w:g} by {l:g} m" in PP.prompt({"id": "p1", "kind": "cradle", "look": "a cot of withies", "phrases": []}, K)

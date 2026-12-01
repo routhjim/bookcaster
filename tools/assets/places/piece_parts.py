@@ -46,6 +46,18 @@ SEAT_Z_M = (0.35, 0.6)           # the height of a top a person sits on
 SEAT_MIN_M = 0.3
 LIE_Z_M = (0.3, 0.8)             # the height of a top a person lies on
 LIE_MIN_M = (0.6, 1.6)
+LIE_SMALL = 0.55                 # a thing a baby lies in: its top at least this share of the kind's own size each way
+
+
+def lie_min(piece: dict, K: dict) -> tuple:
+    """The least size of the top someone lies on: a grown person's, or for a kind smaller than that (a cradle, a
+    crib, a manger) a share of the kind's own size. (Held to a bed's 0.6 by 1.6 m, a manger could not be planned
+    as solids at all and was made from a picture as a little roofed stall, 11-30.)"""
+    sz = (K.get(piece.get("kind")) or {}).get("size_m") or [9, 9, 9]
+    wide, long_ = sorted(sz[:2])
+    if long_ >= LIE_MIN_M[1]:
+        return LIE_MIN_M
+    return (round(wide * LIE_SMALL, 2), round(long_ * LIE_SMALL, 2))
 GLOW = "#ff7a1a"                 # a part that burns or shines: painted as fire (places/pieces.py FIRE_REGION reads it)
 NOT_SOLID = ("bystander", "hand_thing", "rug", "curtain", "plant", "papers", "books")
 # a material a part may name, with the colour it is painted (the drawing step paints the surface itself)
@@ -123,7 +135,7 @@ def prompt(piece: dict, K: dict) -> str:
             else "about {:g} m wide (x), {:g} m deep (y) and {:g} m high (z)".format(*sz["size"]))
     need = d.get("needs")
     needs = NEED_ASK["seat"].format(a=SEAT_Z_M[0], b=SEAT_Z_M[1], m=SEAT_MIN_M) if need == "seat" else \
-        NEED_ASK["lie"].format(a=LIE_Z_M[0], b=LIE_Z_M[1], w=LIE_MIN_M[0], l=LIE_MIN_M[1]) if need == "lie" else ""
+        NEED_ASK["lie"].format(a=LIE_Z_M[0], b=LIE_Z_M[1], w=lie_min(piece, K)[0], l=lie_min(piece, K)[1]) if need == "lie" else ""
     hung = "" if d.get("placement", "floor") == "floor" else \
         " (It hangs or stands on something in the place: build it as if it stood on the floor, its lowest point at z = 0.)"
     return ASK.format(name=name, look=str(piece.get("look") or name).strip(), size=size, needs=needs, most=MAX_PARTS,
@@ -242,10 +254,11 @@ def faults(plan, piece: dict, K: dict) -> list:
                  f"floor, at least {SEAT_MIN_M:g} m wide and deep")
     if need == "lie":
         beds = [b for b, _ in tops if LIE_Z_M[0] <= b[5] <= LIE_Z_M[1]
-                and min(b[3] - b[0], b[4] - b[1]) >= LIE_MIN_M[0] and max(b[3] - b[0], b[4] - b[1]) >= LIE_MIN_M[1]]
+                and min(b[3] - b[0], b[4] - b[1]) >= lie_min(piece, K)[0]
+                and max(b[3] - b[0], b[4] - b[1]) >= lie_min(piece, K)[1]]
         if not beds:
             f.append(f"nothing to lie on: one box's flat top between {LIE_Z_M[0]:g} and {LIE_Z_M[1]:g} m above the "
-                     f"floor, at least {LIE_MIN_M[0]:g} by {LIE_MIN_M[1]:g} m")
+                     f"floor, at least {lie_min(piece, K)[0]:g} by {lie_min(piece, K)[1]:g} m")
         else:
             b = max(beds, key=lambda b: b[5])           # (the top one of a frame and what lies on it)
             mid = [b[0] + (b[3] - b[0]) * 0.2, b[1] + (b[4] - b[1]) * 0.2, b[5] + 0.05,

@@ -90,6 +90,10 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
   "doors": [{{"side": "north" | "east" | "west", "at_m": how far along that wall from its middle, "width_m",
   "height_m"}}], "windows": [{{"side", "at_m", "width_m", "z_m": its sill's height, "height_m"}}]. Its south side is
   left open: the place is seen through it, as a stage is. Only for a place indoors, and then exactly one.
+- "stalls": a row of stalls for beasts along a wall, whole (partitions, posts, half-doors, a trough, straw):
+  "from": [x, y, z] "to": [x, y, z] (the wall's line), "front": [x, y] (the side they open to), "count",
+  "depth_m", "height_m". Use this wherever beasts are kept, never partitions and posts of your own; a beast that
+  stands in a stall is a "beast" placed inside it.
 - "beast": ONE animal standing or lying at "at", "yaw_deg" (the way it faces), "height_m" (at the shoulder: an ox
   1.4, a donkey 1.1, a goat 0.7), "material": "hide_brown" | "hide_grey" | "wool", "lying": true | false.
 - "town": a far village or town seen whole from the stage, its houses stepped up its own rising ground: "at" (its
@@ -177,8 +181,13 @@ OPEN_M = 5.0
 
 
 # a place indoors: its shell is one "room", and the world is what stands in it
-INSIDE = """This place is INDOORS. Its shell is ONE "room" part round the origin: "stage_m" is that room's own floor (the
-same width and depth, its height the room's), and everything of the place stands inside it as parts: what is built
+# how large a place indoors is, by the size its story gives it: its floor's width and depth and its height, metres
+ROOM_SIZES = {"small": (6.0, 5.0, 3.0), "medium": (8.0, 6.5, 3.2), "large": (12.0, 9.0, 4.0)}
+ROOM_OVER = 1.3            # a room may be this much larger than its size's either way, no more
+
+INSIDE = """This place is INDOORS. Its shell is ONE "room" part round the origin, about {w:g} m wide (x) and {d:g} m deep (y) and
+{h:g} m high: the story's place is {size}, and a room larger than its people need stands empty. "stage_m" is that
+room's own floor (the same width and depth, its height the room's), and everything of the place stands inside it as parts: what is built
 in along its back and side walls (stalls, partitions as "wall" or "fence", racks, troughs as "block"), what is
 kept there (stacks, sheaves, jars, barrels, a cart), the beasts that live there (each a "beast"), what hangs and
 what gives light (lanterns). Fill the back wall and both side walls; keep the middle of the floor and the open south
@@ -187,6 +196,13 @@ side clear. Write no "hill", "stars", "town", "trees" or "flock", and nothing ou
 # ... and when it has been drawn: the drawing is the room
 DRAWN_INSIDE = """- The drawing is the place. Build every thing it shows where it shows it, and add no sort of thing it lacks.
 """
+
+
+def room_size(spec: dict) -> tuple:
+    """(the size's name, its floor and height) of a place indoors, from its spec's "size"."""
+    k = str(spec.get("sheet", spec).get("size") or "medium")
+    k = k if k in ROOM_SIZES else "medium"
+    return k, ROOM_SIZES[k]
 
 
 def is_inside(spec: dict) -> bool:
@@ -247,7 +263,9 @@ def prompt(spec: dict, concept: dict | None, time: str, mood: str = "", period: 
                       + (f"The hour: {time}.\n" if time else ""), spots=spots or "(none)",
                       materials=", ".join(m for m in WP.MATERIALS if not m.startswith(("glow_", "window_"))),
                       clear=CLEAR_R_M, dress=MAX_DRESSING, lights=NIGHT_LIGHTS, lightm=NIGHT_LIGHT_M,
-                      inside="\n" + INSIDE if is_inside(spec) else "",
+                      inside="\n" + INSIDE.format(size=room_size(spec)[0], w=room_size(spec)[1][0],
+                                                  d=room_size(spec)[1][1], h=room_size(spec)[1][2])
+                      if is_inside(spec) else "",
                       fill=(DRAWN_INSIDE if concept and concept.get("shows") else "") if is_inside(spec) else
                       DRAWN.format(open=OPEN_M) if land_drawn(concept) else
                       FILL.format(far=SIDE_FAR_M, side=SIDE_LEAST, near=NEAR_M, nearn=NEAR_LEAST),
@@ -312,13 +330,13 @@ def faults(plan, spec: dict) -> list:
         if k not in WP.KINDS:
             f.append(f'{n}: unknown kind "{k}"; the kinds are {", ".join(WP.KINDS)}')
             continue
-        if k not in ("lights", "row", "garland", "wall", "fence", "stars") + MANY and not (isinstance(p.get("at"), list) and len(p["at"]) in (2, 3) and all(_num(v) for v in p["at"])):
+        if k not in ("lights", "row", "garland", "wall", "fence", "stalls", "stars") + MANY and not (isinstance(p.get("at"), list) and len(p["at"]) in (2, 3) and all(_num(v) for v in p["at"])):
             f.append(f'{n}: "at" must be [x, y, z]')
         names.add(n)
         for m in (p.get(x) for x in ("material", "wall", "roof_material")):
             if m and m not in WP.MATERIALS:
                 f.append(f'{n}: unknown material "{m}"')
-        need = {"deck": ("size_m",), "room": ("size_m",), "block": ("size_m",), "building": ("size_m",), "hill": ("size_m",),
+        need = {"deck": ("size_m",), "room": ("size_m",), "stalls": ("from", "to"), "block": ("size_m",), "building": ("size_m",), "hill": ("size_m",),
                 "garland": ("from", "to"), "wall": ("from", "to"), "fence": ("from", "to"),
                 "trees": ("area", "count"), "rocks": ("area", "count"), "flock": ("area", "count"),
                 "hull": ("length_m", "beam_m"), "mast": ("height_m",), "pole": ("to",), "lights": ("from", "to"),
@@ -361,6 +379,12 @@ def faults(plan, spec: dict) -> list:
     rooms = [p for p in parts if p["kind"] == "room"]
     if is_inside(spec) and len(rooms) != 1:
         f.append(f'the place is indoors: exactly one "room" part round the origin is its shell ({len(rooms)} written)')
+    if is_inside(spec) and len(rooms) == 1 and isinstance(rooms[0].get("size_m"), list) and len(rooms[0]["size_m"]) == 3 \
+            and all(_num(v) for v in rooms[0]["size_m"]):
+        k, (w_, d_, _) = room_size(spec)
+        if rooms[0]["size_m"][0] > w_ * ROOM_OVER or rooms[0]["size_m"][1] > d_ * ROOM_OVER:
+            f.append(f'{rooms[0].get("name")}: {rooms[0]["size_m"][0]:g} by {rooms[0]["size_m"][1]:g} m is too large for a '
+                     f"{k} place: about {w_:g} by {d_:g} m, and everything in it moved in to fit")
     if rooms and not is_inside(spec):
         f.append('a "room" is the shell of a place indoors: this place is in the open, build its buildings as "building"')
     for p in parts:
