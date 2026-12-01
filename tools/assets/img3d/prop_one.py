@@ -32,6 +32,16 @@ REFS = Path(os.environ.get("REFS_DIR", str(C.LIBRARY / "_refs")))
 WORK = Path(os.environ.get("IMG3D_WORK", str(C.UE_HOME / "lab" / "img3d_props")))
 
 
+RES = int(os.environ.get("IMG3D_PROP_RES", "512"))   # every prop's shape setting, unless it says otherwise
+
+
+def shape_res(spec: dict, extra: dict | None = None) -> int:
+    """The setting a prop is shaped at: its regions.json "res", else its spec's "shape_res", else RES. (Small props
+    were shaped at the finer 1024 and larger ones at 512: the stool took 508 s and a tree trunk 554 s where a 512
+    shape takes 40-120 s, and a small prop is small in every frame, 12-01.)"""
+    return int((extra or {}).get("res") or spec.get("shape_res") or RES)
+
+
 def log(m):
     print(f"[prop_one] {time.strftime('%H:%M:%S')} {m}", flush=True)
 
@@ -48,7 +58,6 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("id")
     ap.add_argument("--view", default="three_quarter")
-    ap.add_argument("--res", type=int, default=1024)
     ap.add_argument("--no-chain", action="store_true")
     a = ap.parse_args()
     WORK.mkdir(parents=True, exist_ok=True)
@@ -62,13 +71,10 @@ def main():
     spec0 = json.loads((find_asset(a.id) / "source" / "spec.json").read_text())
     t0 = time.time()
     if not glb.exists():
-        # resolution rule: the shape and texture flows cost about the square of the occupied cells at 1024 (the
-        # port never backs off below 1024, so its token budget does not help there): a fireplace filled 22k
-        # tokens against the dragon's 7k and took 3.3x as long. Large pieces (largest side >= LARGE_M, mostly
-        # furniture and architecture that read at medium and wide) run at 512; smaller ones keep 1024.
-        res = extra.get("res") or spec0.get("shape_res") or (512 if max(spec0["size_m"]) >= float(os.environ.get("IMG3D_LARGE_M", "1.2"))
-                                   else a.res)
-        log(f"{a.id}: res {res} (largest side {max(spec0['size_m'])} m)")
+        # (the shape and texture flows cost about the square of the occupied cells: a fireplace filled 22k tokens
+        # against the dragon's 7k and took 3.3x as long; every prop runs at the coarser setting unless it says so)
+        res = shape_res(spec0, extra)
+        log(f"{a.id}: res {res}")
         r = subprocess.run([sys.executable, str(HERE / "img3d.py"), str(pic), str(glb), "--res", str(res),
                             "--build", os.environ.get("IMG3D_BUILD", "rocm")])
         if r.returncode:
