@@ -67,9 +67,30 @@ def shot_at(plan: dict, t: float):
     return best[1] if best else None
 
 
+def named_in(words: str, names: list) -> list:
+    """The story's people the words name, in the order they first appear ("Mary, close: ... Baby Jesus" -> Mary,
+    Baby Jesus). A name counts as whole words, with or without its leading "The" ("the three shepherds" names no
+    one called "The Shepherd")."""
+    low, hits = str(words).lower(), []
+    for n in names:
+        core = re.sub(r"^the\s+", "", str(n).strip(), flags=re.I).lower()
+        m = core and re.search(r"(?<![\w'])" + re.escape(core) + r"(?![\w])", low)
+        if m:
+            hits.append((m.start(), n))
+    return [n for _, n in sorted(hits)]
+
+
 def apply_shots(plan: dict, shots: list) -> list:
     """Each shot directed by hand written into the plan (in place): what is seen there and how it is framed are
-    the maker's. -> the ids changed."""
+    the maker's. When the words name some of the story's people, those are the shot's people (a shot that lists
+    none takes the people of the shot before: "Mary, close" was staged with the shepherds there, 12-01). -> the
+    ids changed."""
+    names = []
+    for k in plan:
+        rows = plan[k] if isinstance(plan[k], list) and not str(k).startswith("_") else []
+        for q in (rows[0].get("people") or []) if rows and isinstance(rows[0], dict) else []:
+            if isinstance(q, dict) and q.get("name") and q["name"] not in names:
+                names.append(q["name"])
     done = []
     for s in shots:
         sid = shot_at(plan, s["t"])
@@ -85,6 +106,10 @@ def apply_shots(plan: dict, shots: list) -> list:
             if isinstance(q, dict):
                 q.pop("state", None)
                 q.pop("facing", None)      # (which way each looks is in the maker's words now, not the plan's)
+        who = named_in(words, names)
+        if who:
+            had = {q.get("name"): q for q in sh.get("people") or [] if isinstance(q, dict)}
+            sh["people"] = [had.get(n) or {"name": n} for n in who]
         sh["_directed"] = True
         done.append(sid)
     return done

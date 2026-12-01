@@ -134,3 +134,22 @@ def test_the_video_is_made_from_the_plan_as_directed_by_hand(tmp_path):
     got = json.loads(out.read_text())
     assert out != plan and got["action-00m30s-000300"][0]["action"] == "Ann, close, smiling down into the cot"
     assert json.loads(plan.read_text()) == PLAN                          # (the director's own plan is untouched)
+
+
+def test_a_directed_shot_has_the_people_its_words_name():
+    import put as PUT
+    plan = {"talk-02m40s-001600": [{"place": "Stable", "people": [{"name": "The Shepherd", "side": "left"},
+                                                                    {"name": "The Youngest Shepherd"}]}],
+            "talk-02m46s-001663": [{"place": "Stable", "people": []}],
+            "quiet-01m36s-000961": [{"place": "Stable", "people": [{"name": "Mary", "side": "centre"},
+                                                                     {"name": "Baby Jesus"}]}],
+            "action-00m24s-000245": [{"place": "Fields", "people": [{"name": "The Shepherd"},
+                                                                      {"name": "The Oldest Shepherd"}]}]}
+    PUT.apply_shots(plan, [{"t": 166, "words": "Mary, close: she smiles down at Baby Jesus in the manger",
+                            "framing": "close"},
+                           {"t": 24, "words": "An angel fills the sky; the three shepherds small below"}])
+    assert [q["name"] for q in plan["talk-02m46s-001663"][0]["people"]] == ["Mary", "Baby Jesus"]
+    # (words that name no one by name keep the plan's people)
+    assert [q["name"] for q in plan["action-00m24s-000245"][0]["people"]] == ["The Shepherd", "The Oldest Shepherd"]
+    assert PUT.named_in("the shepherd's dog", ["The Shepherd"]) == ["The Shepherd"]
+    assert PUT.named_in("Maryland", ["Mary"]) == []
