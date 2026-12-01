@@ -1854,7 +1854,7 @@ WORLD_DAY_SKY = 1.0
 WORLD_CAMERA_R_M = 22.0          # how far from a solid world's stage a camera may stand, where the plan says nothing
 WORLD_MOON_LUX = 0.4             # the moon that lights a solid world's night sky (not its people: their key does)
 NIGHT_AIR = {"type": "fog", "density": 0.012, "falloff": 0.004, "start_m": 18, "max_opacity": 0.85,
-             "color": [0.012, 0.022, 0.06]}
+             "color": [0.25, 0.42, 1.1]}       # (luminance: at the night's exposure 0.06 was black)
 INSIDE_HAZE = {"type": "fog", "density": 0.03, "falloff": 0.02, "volumetric": True, "extinction": 1.2, "distance_m": 30}
 INSIDE_SKY = 0.08                # the sky's share of the light in a place indoors (a room's own)
 INSIDE_FILL_M = 2.6              # its soft fill hangs in a grid about this far apart ...
