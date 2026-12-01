@@ -1853,6 +1853,8 @@ WORLD_NIGHT_SKY = 4.0            # a solid world's sky light at night (its real 
 WORLD_DAY_SKY = 1.0
 WORLD_CAMERA_R_M = 22.0          # how far from a solid world's stage a camera may stand, where the plan says nothing
 WORLD_MOON_LUX = 0.4             # the moon that lights a solid world's night sky (not its people: their key does)
+NIGHT_AIR = {"type": "fog", "density": 0.012, "falloff": 0.004, "start_m": 18, "max_opacity": 0.85,
+             "color": [0.012, 0.022, 0.06]}
 INSIDE_HAZE = {"type": "fog", "density": 0.03, "falloff": 0.02, "volumetric": True, "extinction": 1.2, "distance_m": 30}
 INSIDE_SKY = 0.08                # the sky's share of the light in a place indoors (a room's own)
 INSIDE_FILL_M = 2.6              # its soft fill hangs in a grid about this far apart ...
@@ -1890,6 +1892,11 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
                       "kelvin": NIGHT_KELVIN if dark else 5800, "volumetric": 0.0, **night},
                      {"type": "sky", "intensity": WORLD_NIGHT_SKY if dark else WORLD_DAY_SKY, "atmosphere": True}
                      ] + own + w["lights"]
+    if dark and not plan.get("inside"):
+        # a night in the open: the air over the far land glows a deep blue, the hills fade into it and the sky
+        # above the horizon is that blue, not black (the engine's night sky is empty black, and its ground under
+        # the key read as day-for-night: a bright field under a black sky, 12-01)
+        out["lights"].insert(2, dict(NIGHT_AIR))
     if plan.get("inside"):
         # a place indoors is lit as a room is, by its own lamps: no sun, almost no sky, and a soft warm fill hung
         # under the roof so that faces read. (Given the open stage's key and sky it stood lit like a studio, flat
