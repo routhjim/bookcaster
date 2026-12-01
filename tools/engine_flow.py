@@ -189,6 +189,26 @@ def run(book: Path, stem: str, t0: float, t1: float, hero, mix: Path, log=print,
     subprocess.run([sys.executable, str(HERE / "assets" / "run_asset.py"), "--stop-editor"], capture_output=True,
                    text=True, env=engine_env())
     SF._step(book, f"3d video: {len(have)} shots from their engine keys")
-    SF.supplied_keys(book, stem, plan, keys, [s["id"] for s in have], log, review=review or "agent", hold=True,
+    vplan = directed_plan(book, plan, log)
+    SF.supplied_keys(book, stem, vplan, keys, [s["id"] for s in have], log, review=review or "agent", hold=True,
                      key_people_=True, in_place=True, far_ok=True)
-    return SF.assemble_stretch(book, stem, plan, have[0]["id"], have[-1]["id"], op, log)
+    return SF.assemble_stretch(book, stem, vplan, have[0]["id"], have[-1]["id"], op, log)
+
+
+def directed_plan(book: Path, plan: Path, log=print) -> Path:
+    """The plan the video is made from, with what the film's maker put and directed by hand written into it, as the
+    keys were (assets/scenes/put.py; story_keys does the same before staging). Given the plan as the director wrote
+    it, a close shot directed as a woman smiling down at the manger was animated from its old words, \"holding the
+    boy\", and the video model walked a stranger carrying a child into it (12-01). -> the plan's path, or a copy's."""
+    sys.path.insert(0, str(HERE / "assets" / "scenes"))
+    import put as PUT
+    puts, shots = PUT.read(book), PUT.read_shots(book)
+    if not (puts or shots):
+        return plan
+    p = json.loads(Path(plan).read_text())
+    PUT.apply_shots(p, shots)
+    PUT.apply(p, puts)
+    out = Path(plan).with_name(Path(plan).stem + "_directed.json")
+    out.write_text(json.dumps(p, indent=1))
+    log(f"3d video: {len(shots)} shot(s) directed and {len(puts)} person(s) put by hand, as in the keys")
+    return out
