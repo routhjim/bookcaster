@@ -22,6 +22,8 @@ Per person whose body is within 100 deg of the camera:
   outfit  (head at least OUTFIT_MIN_HEAD of the frame) the judge, with the character's sheet and the crop of the
           neck and chest around the engine's chin: the collar and neckwear the same as on the sheet, or larger,
           open, turned or missing (a forced choice: asked "do they agree", the judge said yes to everything);
+  unclothed  (once a picture, with anyone in it) the judge: anyone naked or with a bare chest, belly or hips;
+          accept.py makes it blocking: never the kept key.
   face    (facegate.due: not a creature or covered face, head within 60 deg, eyes in frame, head at least 0.12
           of the frame) the judge on the head crop: a human face, or a creature, statue, mask or none (forced
           choice, facegate.HUMAN_Q). accept.py makes a failure blocking: never the kept key.
@@ -52,6 +54,8 @@ MEAN = torch.tensor([123.675, 116.28, 103.53]).view(3, 1, 1)
 STD = torch.tensor([58.395, 57.12, 57.375]).view(3, 1, 1)
 SCORE = 0.35             # a confident key point (RTMW SimCC score)
 ARM_TOL = 0.09           # of the person's height in frame
+UNCLOTHED_Q = ("Is any person in this picture naked, or shown with a bare chest, bare belly or bare hips? "
+               "Answer yes or no.")
 NECK_TOL = 1.2           # longer than a reference by more than this factor fails
 BODY = {"l_sh": 5, "r_sh": 6, "l_el": 7, "r_el": 8, "l_wr": 9, "r_wr": 10, "nose": 0, "l_eye": 1, "r_eye": 2}
 CHIN = 23 + 8            # the 68-point face contour's chin, after the 23 body and feet points
@@ -361,6 +365,11 @@ def check_list(cfg, pose, det, judge, dev, t0):
     cache = {}
     for it in as_they_land([it for it in cfg["items"] if it["id"] not in out]):
         r = {"people": {}}
+        if judge is not None and it.get("people"):
+            # never a key with an unclothed person in it (img3d/clothed.py; blocking in accept.py): the whole picture
+            # asked once, as the figure drawings are (a shepherd's figure was shaped naked, 12-01)
+            a_ = judge.ask(Image.open(it["redraw"]).convert("RGB"), UNCLOTHED_Q, 3).strip().lower()
+            r["unclothed"] = a_.startswith("yes")
         imgs = {"redraw": load(it["redraw"], dev)}
         for kk in ("engine", "depth"):
             if it.get(kk):

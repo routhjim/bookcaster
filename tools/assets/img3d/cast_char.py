@@ -1007,6 +1007,26 @@ def main():
                         passing.append(((min(MIN_AIR if s_.get("air") is None else s_["air"] for s_ in sides),
                                          min((s_.get("angle_deg") or 0) * (s_.get("armpit") or 0) for s_ in sides)),
                                         j["path"]))
+                if passing:
+                    # never a naked figure (clothed.py): the vision model looks at every drawing that passed the arms;
+                    # one it says is unclothed, or does not answer for, is not shaped
+                    import clothed as CL
+                    cq = rdir / f"clothed_r{rnd}.jsonl"
+                    cq.write_text(CL.questions([p_ for _, p_ in passing]))
+                    cl_log = W / f"clothed_r{run_n}_{rnd}.log"
+                    line(["--line-cmd", "igpu", "check", "--id", f"cast_{tag}_clothed{run_n}_{rnd}", "--", "bash",
+                          "-c", f"cd {REPO} && bash {CARD} igpu bash -c 'env HSA_CU_MASK=$HIP_VISIBLE_DEVICES:0-38 "
+                          f"{IGPU_PY} -I tools/vl_judge.py < {cq}'"], cl_log)
+                    cl_ = CL.answers(cl_log.read_text() if cl_log.exists() else "")
+                    for res in tried:
+                        if res.get("file") in cl_:
+                            res["clothed"] = cl_[res["file"]]
+                    bare_ = [p_ for _, p_ in passing if cl_.get(p_) is not True]
+                    if bare_:
+                        log(f"round {rnd}: {len(bare_)} drawing(s) not shaped: unclothed or not answered for "
+                            f"({', '.join(Path(b).name for b in bare_)})")
+                    keep_ = set(CL.clothed([p_ for _, p_ in passing], cl_))
+                    passing = [(sc_, p_) for sc_, p_ in passing if p_ in keep_]
                 if hw_ and passing:
                     hg = rdir / f"head_r{rnd}.json"
                     line(["--line-cmd", "igpu", "check", "--id", f"cast_{tag}_head{run_n}_{rnd}", "--", "bash", "-c",
@@ -1342,6 +1362,8 @@ def main():
                 and not a.whole,
                 "note": f"Made by cast_char.py from the sheet: {a.look}", "made_by": "cast_char.py",
                 "choices": {"preset": ch["base"], "grooms": ch["grooms"], "drawing": Path(drawing).name},
+                # the vision model's word on the drawing the figure was shaped from (clothed.py); None: never asked
+                "clothed": drawing_clothed(gate_p, drawing),
                 # a whole figure's visible head against the hidden MetaHuman one (bl_combo, statue_head.head_box):
                 # what a thing worn on the head must be fitted to (it is sized from the hidden head's bones)
                 **({"statue_head_box": ((json.loads((combo / "report.json").read_text()).get("statue_head") or {})
@@ -1950,6 +1972,20 @@ def layer_pick(ld, sheet, pngs, tag):
         raise RuntimeError(f"OUTER LAYER: the vision model gave no answers for the drawing pick (rc {p.returncode})")
     best = max(range(len(pngs)), key=lambda n: (wins[n], -n))
     return {"pick": best, "drawings": [Path(x).name for x in pngs], "wins": wins, "answers": answers}
+
+
+def drawing_clothed(gate_p, drawing):
+    """The gate's clothed record of the drawing a figure was shaped from (clothed.py), or None: asked of no model
+    (a figure drawn before the check; a build that took an earlier run's drawing)."""
+    try:
+        g = json.loads(Path(gate_p).read_text())
+    except (OSError, ValueError):
+        return None
+    for d in g.get("drawings") or []:
+        if Path(str(d.get("file"))).name == Path(str(drawing)).name and "clothed" in d:
+            import clothed as CL
+            return CL.record(drawing, d["clothed"])
+    return None
 
 
 def entry_facts(ch, missing=None):

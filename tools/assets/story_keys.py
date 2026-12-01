@@ -1666,7 +1666,53 @@ class Story:
     def _built(self, name) -> bool:
         if name in self.cast and CRE.is_id(self.cast[name]):            # a library creature with its rig
             return CRE.rig(C.LIBRARY, self.cast[name]) is not None
-        return name in self.cast and (C.LIBRARY / "character" / self.cast[name] / "character.json").exists()
+        rec = self._figure_rec(name)
+        # a figure the vision model saw unclothed is no figure: never staged (img3d/clothed.py, 12-01)
+        return rec is not None and (rec.get("clothed") or {}).get("clothed") is not False
+
+    def _figure_rec(self, name):
+        try:
+            return json.loads((C.LIBRARY / "character" / self.cast[name] / "character.json").read_text())
+        except (KeyError, OSError, ValueError):
+            return None
+
+    def _look_changed(self, name) -> bool:
+        """Whether the person's look line is not the one their figure was made from (a look changed after the figure
+        was made: the singer's sleeves, 11-30, were never seen by his figure, whose arms stayed hidden)."""
+        rec = self._figure_rec(name) or {}
+        built = str(rec.get("note") or "").partition("from the sheet: ")[2]
+        norm = lambda t: " ".join(str(t).split()).rstrip(". ").lower()      # noqa: E731
+        return bool(built) and norm(built) != norm(self.person(name)["look"])
+
+    def _clothed_due(self, name, w) -> bool:
+        """Whether the figure must be made again because the drawing it was shaped from is unclothed. A figure made
+        before the check is asked about once (its record then says)."""
+        rec = self._figure_rec(name)
+        if rec is None:
+            return False
+        if rec.get("clothed") is None:
+            draw_ = str((rec.get("choices") or {}).get("drawing") or "")
+            pic = next(iter(sorted((w / "w" / "draw").glob(f"run*/{draw_}"))), None) if draw_ else None
+            sys.path.insert(0, str(HERE / "img3d")) if str(HERE / "img3d") not in sys.path else None
+            import clothed as CL
+            if pic is None:
+                log(f"{name}: the drawing the figure was shaped from is not there to look at; made again")
+                rec["clothed"] = CL.record(draw_ or "?", False)
+            else:
+                q = w / "clothed_check.jsonl"
+                q.write_text(CL.questions([pic]))
+                lg = w / "clothed_check.log"
+                root = HERE.parents[1]
+                inner = f"env HSA_CU_MASK=$HIP_VISIBLE_DEVICES:0-38 {IGPU_PY} -I tools/vl_judge.py < {q}"
+                line("igpu", "check", f"clothed_{w.name}", lg,
+                     ["bash", "-c", f"cd {root} && bash {CARD_SH} igpu bash -c {inner!r}"])
+                got = CL.answers(lg.read_text() if lg.exists() else "")
+                if str(pic) not in got:              # (not answered: asked again next time, staged meanwhile)
+                    log(f"{name}: the figure's drawing could not be looked at ({lg})")
+                    return False
+                rec["clothed"] = CL.record(pic, got[str(pic)])
+            (C.LIBRARY / "character" / self.cast[name] / "character.json").write_text(json.dumps(rec, indent=1))
+        return rec["clothed"].get("clothed") is False
 
     def _cast_creature(self, place, name) -> bool:
         """A creature of the book is the library's rigged creature made for its look: the directing model picks it
@@ -1777,6 +1823,21 @@ class Story:
                 log(f"{name}: its figure in the engine is also {shared[fid]}'s (one name for both); made again under its own")
                 self._fit_mark(w)
                 if sh(base + ["--own-assets", "--from", "choose", "--until", "seats"], w / "run.log"):
+                    log(f"{name}: the figure could not be made again; see {w / 'run.log'}")
+                else:
+                    self._head_mark(name, w)
+                continue
+            remake = None
+            if self._figure_rec(name) is not None and self._clothed_due(name, w):
+                remake = "the drawing its figure was shaped from is UNCLOTHED; it is not staged, and is drawn and shaped again"
+            elif self._built(name) and self._look_changed(name):
+                remake = "the look changed after the figure was made; the figure is drawn and shaped again"
+            if remake:
+                log(f"{name}: {remake}")
+                self._fit_mark(w)
+                if phased is not None:
+                    phased.append({"name": name, "w": w, "base": base, "kind": "sheet"})
+                elif sh(base + ["--from", "draw", "--until", "seats"], w / "run.log"):
                     log(f"{name}: the figure could not be made again; see {w / 'run.log'}")
                 else:
                     self._head_mark(name, w)
