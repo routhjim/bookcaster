@@ -237,7 +237,8 @@ def mask_facts(shot, key, nx=72, ny=40):
 
 
 FG_THING_AREA = 0.15         # a thing (no person) between the camera and the shot's subject covers at most this share
-FG_THING_NEAR = 0.5          # of the frame; "between": nearer than this share of the subject's distance
+FG_THING_NEAR = 0.7          # of the frame; "between": nearer than this share of the subject's distance (0.5 let
+                             # a wall 1.2-1.6 m off pass before people at 2.4 m: 14 shots behind it, 12-01)
 
 
 def fg_thing_share(shot, keys, dist_cm, nx=48, ny=27) -> float | None:
@@ -462,6 +463,10 @@ def framing_why(cam, kind, speaker, listener, ots, show, subjects, res, shot=Non
         if ma is not None and ma > BACK_AREA:
             why.append(f"{sj}, turned away, covers {ma:.0%} of the frame")
     fg_k = lead or opts.get("subject")
+    if fg_k not in subjects and subjects:
+        # (no one leads the shot: its nearest person is held to it; unchecked, shots with no lead were framed past
+        # a wall slab filling half the frame, 12-01)
+        fg_k = min(subjects, key=lambda k_: math.dist(cam["position"][:2], subjects[k_]["measured"]["eye_xy"]))
     if shot is not None and fg_k in subjects:  # the shot's subject seen past a thing filling the foreground
         em = subjects[fg_k]["measured"]
         dcm = 100.0 * math.dist(cam["position"], [em["eye_xy"][0], em["eye_xy"][1], em["eye_z"]])
