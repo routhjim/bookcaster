@@ -24,6 +24,8 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent))
 import config as C  # noqa: E402
 import pieces as P  # noqa: E402
+sys.path.insert(0, str(HERE.parent / "img3d"))
+import prop_one as PO  # noqa: E402
 
 REFS = C.LIBRARY / "_refs"
 SEAT_FIT_W_M = 0.48                     # a seat between arms narrower than this takes nobody: made again larger
@@ -726,7 +728,6 @@ def spread_shapes(uniq: list, image: str | None = None) -> int:
 
 
 SHAPE_CARDS = ("image", "engine")        # the cards the props' shapes are shared out over (the line's names)
-LARGE_M = float(os.environ.get("IMG3D_LARGE_M", "1.2"))     # (as img3d/prop_one.py: larger, shaped at res 512)
 
 
 def shape_jobs(uniq: list, drawing: bool = False) -> list:
@@ -750,8 +751,7 @@ def shape_jobs(uniq: list, drawing: bool = False) -> list:
         glb = work / f"{did}.glb"
         if (not pic.exists() and not drawing) or glb.exists():
             continue
-        size = sp.get("size_m") or [1.0]
-        res = ex.get("res") or sp.get("shape_res") or (512 if max(size) >= LARGE_M else 1024)
+        res = PO.shape_res(sp, ex)                     # (as img3d/prop_one.py shapes it)
         out.append({"id": did, "image": str(pic), "out": str(glb), "res": int(res), "seed": 42, "atlas": 4096})
     return out
 

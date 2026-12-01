@@ -30,7 +30,7 @@ def test_the_shapes_to_make_are_the_drawn_props_without_one(tmp_path, monkeypatc
     (tmp_path / "ue" / "lab" / "img3d_props" / "cart_gen_01.glb").write_bytes(b"x")     # (shaped before)
     rows = G.shape_jobs([req("pail_gen_01"), req("rack_gen_01", size=1.6), req("shell_gen_01", made_as="shell"),
                          req("cart_gen_01"), req("stool_gen_01")])
-    assert [(r["id"], r["res"]) for r in rows] == [("pail_gen_01", 1024), ("rack_gen_01", 512)]
+    assert [(r["id"], r["res"]) for r in rows] == [("pail_gen_01", 512), ("rack_gen_01", 512)]
 
 
 def test_both_cards_take_jobs_from_one_list_and_one_left_idle_is_taken_off_the_line(tmp_path, monkeypatch):
@@ -102,3 +102,11 @@ def test_a_card_shapes_each_prop_as_soon_as_its_picture_is_drawn(tmp_path, monke
     threading.Timer(0.2, lambda: flag.write_text("over")).start()
     SB.main([str(jf), str(tmp_path / "claims"), "image", "--drawn", str(flag)])
     assert fed == ["p0"] and (tmp_path / "claims" / "p0").read_text() == "image"
+
+
+def test_every_prop_is_shaped_at_512_unless_it_says_otherwise():
+    import prop_one as PO
+    assert PO.shape_res({"size_m": [0.4, 0.4, 0.4]}) == 512                  # (small: was 1024)
+    assert PO.shape_res({"size_m": [3, 3, 3]}) == 512
+    assert PO.shape_res({"shape_res": 1024}) == 1024
+    assert PO.shape_res({"shape_res": 1024}, {"res": 1536}) == 1536
