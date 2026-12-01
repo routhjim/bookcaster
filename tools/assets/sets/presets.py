@@ -73,6 +73,9 @@ PRESETS = {
     "glass": {"master": "glass", "tint": "#e6eceb", "opacity": 0.12, "roughness": 0.03},
     "frosted_glass": {"master": "glass", "tint": "#eef1f0", "opacity": 0.45, "roughness": 0.25},
     "emissive": {"master": "emissive", "color": "#ffffff", "nits": 8000.0},
+    # a surface that wears a picture of itself, laid over it by where it is in the world: "texture" (a file that
+    # tiles), "tile_m" (how wide one repeat of it is). A place's own surfaces as its drawn sheet shows them.
+    "picture": {"master": "picture", "texture": "", "tile_m": 2.0},
 }
 
 
@@ -98,6 +101,9 @@ CPD = {
 
 def resolve(m):
     r = _resolve(m)
+    if r["master"] == "picture":             # (its look is a picture and one number: an instance, no primitive data)
+        r["cpd"] = []
+        return r
     lay = CPD[r["master"]]
     n = max(i + (4 if k in r.get("vectors", {}) else 1) for k, i in lay.items())
     f = [0.0] * n
@@ -115,6 +121,10 @@ def _resolve(m):
         raise ValueError(f"unknown material preset {m.get('preset')!r}; known: {sorted(PRESETS)}")
     p = dict(PRESETS[m["preset"]])
     p.update({k: v for k, v in m.items() if k != "preset"})
+    if p["master"] == "picture":
+        if not p.get("texture"):
+            raise ValueError("a picture material needs its \"texture\" file")
+        return {"master": "picture", "texture": str(p["texture"]), "tile_m": float(p.get("tile_m") or 2.0)}
     if p["master"] == "glass":
         return {"master": "glass", "vectors": {"Tint": srgb_to_linear(p["tint"])},
                 "scalars": {"Opacity": p["opacity"], "Roughness": p["roughness"], "Specular": p.get("specular", 0.5)}}

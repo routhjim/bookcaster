@@ -16,7 +16,7 @@ EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 SHARED = "/Game/Sets/_Shared"
-MASTER_VERSION = 7
+MASTER_VERSION = 8
 
 # Every parameter reads Custom Primitive Data (per mesh component, saved in the level), so one master serves all
 # sets and a new look never compiles a shader. Indices (floats): vectors take 4 slots (RGBA).
@@ -66,7 +66,7 @@ def _vector(m, name, rgb, x, y):
     return e
 
 
-def _mask(m, src, ch, x, y):
+def _mask(m, src, ch, x, y):          # (one channel of a vector)
     e = _expr(m, unreal.MaterialExpressionComponentMask, x, y, r=ch == "r", g=ch == "g", b=ch == "b", a=False)
     _link(src, e, "")
     return e
@@ -229,7 +229,78 @@ def master_emissive():
     return m
 
 
-MASTERS = {"surface": master_surface, "glass": master_glass, "emissive": master_emissive}
+def _link_any(a, b, names, out=""):
+    for n in names:
+        if MEL.connect_material_expressions(a, out, b, n):
+            return
+    raise RuntimeError(f"material link failed: {a.get_class().get_name()} -> {b.get_class().get_name()}.{names!r}")
+
+
+def master_picture():
+    """A surface that wears a picture, laid over it by its place in the world (three flat projections, each on the
+    faces that look its way): a scaled cube and a long wall wear it at the same size, nothing stretches. "Tex" and
+    "TileM" (metres to one repeat) are set on an instance per picture."""
+    _CUR["master"] = "picture"
+    m, fresh = _new_material("M_SetPicture")
+    if not fresh:
+        return m
+    wp = _expr(m, unreal.MaterialExpressionWorldPosition, -2000, 0)
+    to_m = _expr(m, unreal.MaterialExpressionConstant, -2000, 120, r=0.01)
+    pm = _bin(m, unreal.MaterialExpressionMultiply, wp, to_m, -1800, 0)
+    tile = _expr(m, unreal.MaterialExpressionScalarParameter, -1800, 150, parameter_name="TileM", default_value=2.0)
+    p = _bin(m, unreal.MaterialExpressionDivide, pm, tile, -1600, 0)
+    nrm = _expr(m, unreal.MaterialExpressionVertexNormalWS, -1600, 500)
+    nab = _expr(m, unreal.MaterialExpressionAbs, -1450, 500)
+    _link(nrm, nab, "")
+    total = None
+    for i, (chans, facing) in enumerate(((("r", "g"), "b"), (("r", "b"), "g"), (("g", "b"), "r"))):
+        uv = _expr(m, unreal.MaterialExpressionComponentMask, -1400, i * 220, r="r" in chans, g="g" in chans,
+                   b="b" in chans, a=False)
+        _link(p, uv, "")
+        s = _expr(m, unreal.MaterialExpressionTextureSampleParameter2D, -1150, i * 220, parameter_name="Tex")
+        _link_any(uv, s, ("UVs", "Coordinates"))
+        w = _mask(m, nab, facing, -1150, 520 + i * 90)
+        part = _expr(m, unreal.MaterialExpressionMultiply, -850, i * 220)
+        _link_any(s, part, ("A",), "RGB")
+        _link(w, part, "B")
+        if total is None:
+            total = part
+        else:
+            total = _bin(m, unreal.MaterialExpressionAdd, total, part, -600 + i * 100, 100)
+    rough = _expr(m, unreal.MaterialExpressionConstant, -400, 400, r=0.9)
+    MEL.connect_material_property(total, "", unreal.MaterialProperty.MP_BASE_COLOR)
+    MEL.connect_material_property(rough, "", unreal.MaterialProperty.MP_ROUGHNESS)
+    _finish(m)
+    return m
+
+
+def picture_instance(set_id, name, master, texture_file, tile_m):
+    """The instance of the picture master that wears one picture: the file brought in as the set's own texture."""
+    base = f"/Game/Sets/{set_id}"
+    safe = "".join(c if c.isalnum() else "_" for c in name)
+    task = unreal.AssetImportTask()
+    task.filename = texture_file
+    task.destination_path = f"{base}/Textures"
+    task.destination_name = f"T_{safe}"
+    task.replace_existing = True
+    task.automated = True
+    task.save = True
+    AT.import_asset_tasks([task])
+    tex = EAL.load_asset(f"{base}/Textures/T_{safe}")
+    if tex is None:
+        raise RuntimeError(f"the picture {texture_file} was not brought in for {name}")
+    path = f"{base}/Materials/MI_{safe}"
+    mi = EAL.load_asset(path) if EAL.does_asset_exist(path) else AT.create_asset(
+        f"MI_{safe}", f"{base}/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mi.set_editor_property("parent", master)
+    MEL.set_material_instance_texture_parameter_value(mi, "Tex", tex)
+    MEL.set_material_instance_scalar_parameter_value(mi, "TileM", float(tile_m))
+    MEL.update_material_instance(mi)
+    EAL.save_loaded_asset(mi)
+    return mi
+
+
+MASTERS = {"surface": master_surface, "glass": master_glass, "emissive": master_emissive, "picture": master_picture}
 
 
 def masters():

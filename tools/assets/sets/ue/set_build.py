@@ -118,8 +118,9 @@ def build(set_id, level, scene):
     t0 = time.time()
     mats = _mod("set_materials")
     ms = mats.masters()
-    mi = {name: ms[m["master"]] for name, m in scene["materials"].items()}
-    cpd = {name: m["cpd"] for name, m in scene["materials"].items()}
+    mi = {name: mats.picture_instance(set_id, name, ms["picture"], m["texture"], m["tile_m"])
+          if m["master"] == "picture" else ms[m["master"]] for name, m in scene["materials"].items()}
+    cpd = {name: m.get("cpd") or [] for name, m in scene["materials"].items()}
     t["materials"] = round(time.time() - t0, 2)
     t1 = time.time()
     open_clean_level(level)

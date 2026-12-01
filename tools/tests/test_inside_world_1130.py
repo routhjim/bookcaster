@@ -204,3 +204,28 @@ def test_a_room_is_finished_rough_in_its_sheets_own_colours_and_the_keys_are_tol
     assert "keeps one material" not in out["surfaces_words"]
     import story_keys as SK
     assert SK.SHEET_BG_INSIDE > SK.SHEET_BG > SK.ROOM_BG
+
+
+def test_a_room_wears_swatches_cut_from_its_sheet(tmp_path):
+    import presets as PR
+    import world_land as WL
+    from PIL import Image, ImageDraw
+    pic = tmp_path / "sheet.png"
+    im = Image.new("RGB", (600, 400), (150, 110, 70))
+    d = ImageDraw.Draw(im)
+    d.rectangle((250, 60, 300, 160), fill=(20, 20, 20))               # (a thing against the back wall)
+    d.rectangle((0, 330, 600, 400), fill=(180, 150, 90))
+    im.save(pic)
+    sw = WL.room_swatches(pic, 3.0, tmp_path / "sw")
+    assert set(sw) == {"wall", "floor", "roof"} and all(Path(v["texture"]).exists() and v["tile_m"] >= 0.6 for v in sw.values())
+    wall = Image.open(sw["wall"]["texture"])
+    assert wall.size == (WL.SWATCH_PX, WL.SWATCH_PX)
+    assert min(wall.resize((8, 8)).getdata(), key=sum)[0] > 100      # (the patch with nothing standing against it)
+    assert wall.getpixel((3, 200)) == wall.getpixel((WL.SWATCH_PX - 4, 200))        # (it repeats without a seam)
+    plan = WL.finish_room(json.loads(json.dumps(PLAN)), {"sheet": str(pic)}, {"wall": "#806040"})
+    m = plan["materials"]["room_wall"]
+    assert m["preset"] == "picture" and m["texture"].endswith("wall.png") and m["like"] == "rough_wall"
+    w = WP.build(plan)
+    r = PR.resolve(w["materials"]["room_wall"])
+    assert r == {"master": "picture", "texture": m["texture"], "tile_m": m["tile_m"], "cpd": []}
+    assert PR.resolve(w["materials"]["timber"])["master"] == "surface"
