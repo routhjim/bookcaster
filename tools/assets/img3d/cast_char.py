@@ -2009,12 +2009,22 @@ def spread_look(look, outer_words=None, headwear=False):
             continue
         if outer_words and all(w in q.lower() for w in outer_words):     # the whole phrase, never one word of it
             # an outer layer hanging from the shoulders (a fact): left out of the spread drawing and the fitted
-            # garment (it fills the space under the arms); the entry records it as a missing layer
-            continue
+            # garment (it fills the space under the arms); the entry records it as a missing layer. What it is worn
+            # over stays ("a heavy cloak over a rough tunic": the tunic is drawn; dropped with the cloak, the
+            # figure was drawn naked and shaped so, 12-01)
+            under = re.split(r"\bover\b", q, maxsplit=1)
+            if len(under) == 2 and not all(w in under[1].lower() for w in outer_words):
+                q = under[1].strip(" ,")
+            else:
+                continue
         keep.append(q)
     out = ", ".join(desc)
     if keep:
         out += ", wearing " + ", ".join(keep)
+    elif items:
+        # clothes were named but none is left to draw: never a bare figure. The look's own clothes are drawn
+        # (the outer layer with them) rather than none.
+        out += ", wearing " + ", ".join(q for q in items if not held.search(q) and not head.search(q))
     return out
 
 
