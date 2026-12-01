@@ -566,6 +566,35 @@ def land_of(answers: dict) -> list:
     return out
 
 
+PROP_AREA = (0.004, 0.3)   # a thing's own picture in its place's sheet: at least and at most this share of the sheet
+PROP_SEEN_ASK = ("Is there a {n} in this picture, whole and clear to see? Answer yes or no.")
+
+
+def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
+    """{piece id: file}: each piece of a place cut out of the place's own drawn sheet, where the sheet shows it:
+    the picture its shape is made from (drawn anew from its words alone, a thing was some such thing, not the one
+    the place was drawn with). A piece the sheet does not show, or shows as most of the picture, has none."""
+    pieces = [p for p in spec.get("pieces") or [] if isinstance(p, dict) and p.get("id") and plain_name(p)
+              and p.get("kind") not in ("bystander", "terrain")]
+    if not Path(picture).exists() or not pieces:
+        return {}
+    a = ask([{"id": p["id"], "image": str(picture), "max_new_tokens": 30,
+              "ask": {"seen": PROP_SEEN_ASK.format(n=plain_name(p)), "box": BOX_ASK.format(n=plain_name(p))}} for p in pieces])
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out, taken = {}, []
+    for p in pieces:
+        g = a.get(p["id"]) or {}
+        box = box_of(g.get("box")) if str(g.get("seen") or "").strip().lower().startswith("y") else None
+        if not box:
+            continue
+        area = (box[2] - box[0]) * (box[3] - box[1])
+        if not PROP_AREA[0] <= area <= PROP_AREA[1] or any(same_place(box, t) for t in taken):
+            continue                         # (two pieces are never made from one part of the picture)
+        taken.append(box)
+        out[p["id"]] = cut(Path(picture), box, out_dir / f"{p['id']}.png")
+    return out
+
+
 def read_land(picture: Path, ask, horizon: float) -> list:
     import world_land as WL
     if not Path(picture).exists():           # (no picture to cut: no land read, and the world is planned without)
@@ -605,6 +634,15 @@ def main():
         Path(sys.argv[3]).write_text(json.dumps(res, indent=1))
         print(json.dumps({"shows": len(res["shows"])}))
         sys.exit(0 if res["shows"] else 1)
+    if sys.argv[1] == "--props":             # concept.py --props SHEET SPEC OUT.json: each piece's own picture in it
+        spec = json.loads(Path(sys.argv[3]).read_text())
+        try:
+            res = sheet_props(Path(sys.argv[2]), spec.get("sheet", spec), CH.vl_ask, Path(sys.argv[4]).with_suffix(""))
+        finally:
+            CH.vl_close()
+        Path(sys.argv[4]).write_text(json.dumps(res, indent=1))
+        print(json.dumps({"cut": len(res)}))
+        sys.exit(0)
     if sys.argv[1] == "--clean":             # concept.py --clean PICTURE: exit 0 when it shows one bare wall only
         try:
             r = CH.vl_ask([{"id": "c", "image": sys.argv[2], "max_new_tokens": 4, "ask": {"other": CLEAN_ASK}}])
