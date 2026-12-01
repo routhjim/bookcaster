@@ -21,3 +21,14 @@ def test_a_handful_of_others_is_not_guessed_where_nothing_says_they_are_there(mo
     assert PS.crowd_size("Byre", {"crowd": "drovers", "_director_crowd": ""}, "A byre.", "", tmp_path)[0] == "few"
     monkeypatch.setattr(PS, "ask", lambda url, text, cache: "many: a market crowd")
     assert PS.crowd_size("Square", {"crowd": ""}, "A square.", "", tmp_path)[0] == "many"
+
+
+def test_a_block_built_thing_serves_no_piece_meant_to_be_real():
+    sys.path.insert(0, str(A / "places"))
+    import pieces as P
+    K = P.kinds()
+    recs = [{"asset_id": "cradle_gen_aaaaaa_01_tr", "kind": "cradle", "tags": ["cradle", "solid_parts"],
+             "description": "cradle: a manger of planks", "size_m": [0.75, 1.25, 0.85], "ok": True, "checks": True}]
+    piece = {"id": "p1", "kind": "cradle", "look": "a manger of planks", "phrases": []}
+    row = P.resolve([piece], recs, K)["pieces"][0]
+    assert row["status"] == "generate"
