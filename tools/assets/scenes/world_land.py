@@ -193,11 +193,13 @@ def finish_room(plan: dict, read: dict, cols: dict = None, swatches: dict = None
     room = dict(rooms[0])
     for k, key in (("wall", "wall"), ("floor", "floor"), ("roof", "roof_material")):
         m = f"room_{k}"
-        mats[m] = {"like": ROOM_LIKE[k], "panel_m": [0, 0, 0],
+        mats[m] = {"like": ROOM_LIKE[k], "panel_m": [0, 0, 0], "grime": 0.15,
                    **({"color": _lit(cols[k], 90.0), "color2": _lit(cols[k], 75.0)} if k in cols else {}),
                    **({"preset": "picture", **swatches[k]} if k in swatches else {})}
         room[key] = m
-    return dict(plan, materials=mats, parts=[room if p is rooms[0] else p for p in plan["parts"]])
+    # (the ground the room stands on shows through at its floor's own level: it is the floor's too)
+    ground = [dict(g, material="room_floor") if not i else dict(g) for i, g in enumerate(plan.get("ground") or [])]
+    return dict(plan, materials=mats, ground=ground, parts=[room if p is rooms[0] else p for p in plan["parts"]])
 
 
 def _lit(hexc: str, least: float = 70.0) -> str:
