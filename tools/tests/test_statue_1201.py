@@ -54,3 +54,10 @@ def test_redraw_says_a_statue_lies_or_hovers():
                                        "f": {"noun": "man", "statue": "aloft"}})
     assert "tiny newborn lying on its back" in w
     assert "high in the air above the ground, hovering" in w
+
+
+def test_a_creature_with_no_rig_is_a_standing_statue():
+    k = _keys({"Old Eli's Dog": "a shaggy grey sheepdog with a simple rope collar"})
+    d = k.statue_of("Old Eli's Dog", beast=True)
+    assert d["kind"] == "standing" and d["longest_m"] == 1.0 and "standing on all its feet" in d["look"]
+    assert k.statue_of("Old Eli's Dog") is None
