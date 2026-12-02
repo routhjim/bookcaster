@@ -71,6 +71,7 @@ def mem_avail_gb() -> float:
 # two builds: a load peaked at ~9 GB, a whole build at ~11.5 GB, MemAvailable never below 12 GB). The larger floors
 # are the iGPU's, whose model memory IS the host's.
 CARD_NEED_GB = 12
+MEM_WAIT_S = 2700          # how long a build waits for that memory before it fails
 
 
 def on_card() -> bool:
@@ -1805,6 +1806,11 @@ def build_all(book: str, characters: list[str] | None = None, card: str = "igpu"
                 continue
             env = _card_env(card)
             floor = 20 if card == "igpu" else CARD_NEED_GB
+            # (waited for, MEM_WAIT_S at most: the builds start beside the director, whose language model can hold
+            # the host's memory until it has planned; failing at once lost a LoRA and the whole run, 12-01)
+            t_mem = time.time()
+            while mem_avail_gb() < floor and time.time() - t_mem < MEM_WAIT_S:
+                time.sleep(30)
             if mem_avail_gb() < floor:
                 raise RuntimeError(f"MemAvailable {mem_avail_gb():.0f} GB < {floor} GB")
             dkey = data_hash(c)
