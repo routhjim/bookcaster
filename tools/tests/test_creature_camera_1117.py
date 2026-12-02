@@ -176,3 +176,15 @@ def test_a_kept_staging_that_showed_nothing_is_staged_again():
     i = src.index("UNREADABLE = (")
     block = src[i:src.index(")", i)]
     assert SP.TOO_NEAR in block and "the still is nearly black" in block
+
+
+def test_a_child_is_searched_from_their_own_eye_height_too(open_stage):
+    # (12-02: a boy of 1.37 m seen from 1.45-1.6 m a metre off: his head was cut off in every close, no key had a face)
+    SP.SOLIDS[:], SP.HEADS[:] = [], []
+    kid = dict(PERSON, eye_z=1.28, head_top_z=1.39, chin_z=1.15, eye_xy=[0.0, 2.0], pelvis_xy=[0.0, 2.0],
+               chest_xy=[0.0, 2.0])
+    subjects = {"p": {"measured": kid}}
+    c = {"name": "s", "kind": "medium", "subject": "p", "line_subject": "p", "show": ["p"], "listed": ["p"]}
+    tc = SP.two_shot_candidates(c, {"camera": {"position": [0.0, -1.0, 1.6], "focal_mm": 50}}, "p", None, subjects,
+                                RES, open_stage, None, None, [], {"subject": "p", "line_subject": "p"})
+    assert tc and 1.33 in {round(q["position"][2], 2) for q, _ in tc}
