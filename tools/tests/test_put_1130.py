@@ -153,3 +153,13 @@ def test_a_directed_shot_has_the_people_its_words_name():
     assert [q["name"] for q in plan["action-00m24s-000245"][0]["people"]] == ["The Shepherd", "The Oldest Shepherd"]
     assert PUT.named_in("the shepherd's dog", ["The Shepherd"]) == ["The Shepherd"]
     assert PUT.named_in("Maryland", ["Mary"]) == []
+
+
+
+def test_a_timed_put_enters_them_mid_visit():
+    # (the Byre visit from 0:20 runs on through 0:30: a put for 0:25-0:35 enters them at 0:30, its first shot)
+    plan = json.loads(json.dumps(PLAN))
+    PUT.apply(plan, [{"who": "Sky", "at": "high above the cot", "pose": "standing", "place": "byre", "from": 25.0, "to": 35.0}])
+    assert {"name": "Sky", "at": "high above the cot", "pose": "standing"} in plan["action-00m30s-000300"][0]["people"]
+    assert not any(q.get("name") == "Sky" for q in plan["talk-00m20s-000200"][0].get("people") or [])
+    assert not any(q.get("name") == "Sky" for q in plan["action-00m50s-000500"][0].get("people") or [])
