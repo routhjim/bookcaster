@@ -1892,8 +1892,10 @@ def main():
                 # (scene.py finds a plain-mesh figure at <library>/<asset>: a prop's id goes with its class, as a
                 # creature's "creature/<id>" does; bare, every scene of the stable failed its staging, 12-01)
                 aid_ = cv["id"] if "/" in cv["id"] else f"prop/{cv['id']}"
+                # (the height as its own "z_m": every reader of a person's "position" takes it as a plan point
+                # [x, y]; a third number failed the staging's distance checks, 12-01)
                 c = {"asset": aid_, "statue": cv["statue"], "facing": v["facing"], "facing_to": v.get("facing_to"),
-                     "position": list(v["position"][:2]) + ([float(cv["aloft_m"])] if cv.get("aloft_m") else [])}
+                     "position": list(v["position"][:2]), **({"z_m": float(cv["aloft_m"])} if cv.get("aloft_m") else {})}
                 if cv["statue"] == "lying":   # (a newborn; a statue animal "lying" stays on the ground)
                     c["lie_on"] = v.get("bed") or True
                 chars[k] = c

@@ -44,7 +44,7 @@ def test_a_lying_statue_is_laid_on_the_bed_top(tmp_path):
                                                     "position": [1.5, 1.2], "facing": [1, 0]}}}
     lying.plan(spec, lib)
     c = spec["characters"]["e"]
-    assert c["position"] == [2.0, 1.0, 0.62] and "lie_on" not in c and c["_lie"]["bed"] == "manger"
+    assert c["position"] == [2.0, 1.0] and c["z_m"] == 0.62 and "lie_on" not in c and c["_lie"]["bed"] == "manger"
 
 
 def test_redraw_says_a_statue_lies_or_hovers():

@@ -115,8 +115,8 @@ def plan(spec: dict, library: Path) -> dict:
         n = c["lie_on"] if c["lie_on"] in B else \
             min(B, key=lambda b_: math.dist(B[b_]["pos"], (c.get("position") or [0, 0])[:2]))
         fr = B[n]["frame"]
-        c["position"] = [round(fr["centre_xy"][0], 3), round(fr["centre_xy"][1], 3),
-                         round(float(B[n]["sup"]["box"]["top_z_m"]), 3)]
+        c["position"] = [round(fr["centre_xy"][0], 3), round(fr["centre_xy"][1], 3)]
+        c["z_m"] = round(float(B[n]["sup"]["box"]["top_z_m"]), 3)          # (its height apart: scene.py)
         c["facing"] = [round(fr["facing"][0], 4), round(fr["facing"][1], 4)]
         c.pop("lie_on", None)
         c["_lie"] = {"bed": n, "top_z_m": B[n]["sup"]["box"]["top_z_m"]}
