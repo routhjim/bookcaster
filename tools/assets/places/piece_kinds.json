@@ -1066,7 +1066,8 @@
    "needs": "lie",
    "placement": "floor",
    "about": "what a baby is laid in: a cradle, a crib, a basket, a manger filled with straw; open above, nothing over it; its look says which",
-   "need_words": "(open above with low sides, nothing built over it, filled so that a baby can be laid in it)"
+   "need_words": "(a plain open box of rough boards with low sides, filled with hay or straw so that a baby can be laid in it; no roof, no canopy, no posts or frame above it, nothing over it)",
+   "open_above": true
   }
  }
 }

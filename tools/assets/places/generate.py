@@ -110,6 +110,18 @@ def remeasure_lie(aid: str, library: Path) -> bool:
     return rc == 0
 
 
+def open_above(kind) -> bool:
+    """The kind is open above where one lies (piece_kinds.json "open_above": a cradle, a crib, a manger)."""
+    return bool((P.kinds().get(kind) or {}).get("open_above"))
+
+
+def roofed(aid: str, library: Path) -> bool:
+    """The made bed has a roof or canopy over where one lies (its measured lying support says so, liebox.py)."""
+    rp = record(aid, library)
+    return bool(rp) and any(x.get("posture") == "lying" and x.get("canopy")
+                            for x in json.loads(rp.read_text()).get("supports") or [])
+
+
 def tiered(aid: str, library: Path) -> bool:
     """The made bed has a tier above its mattress (its measured lying support says so)."""
     rp = record(aid, library)
@@ -370,6 +382,10 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False) -> d
     # inside the top one, and no camera saw a face)
     if "lie" in (req.get("needs") or []) and tiered(aid, library):
         return {"asset_id": aid, "ok": False, "why": "it has a tier above its mattress"}
+    # a cradle is open above: one made with a roof over its straw is not the piece asked for (a manger came with a
+    # little pitched roof on four posts, and the baby lay under it in every key, 12-02)
+    if "lie" in (req.get("needs") or []) and open_above(req.get("kind")) and roofed(aid, library):
+        return {"asset_id": aid, "ok": False, "why": "it has a roof over where one lies"}
     # a bunk is sized by the room over its lower tier: made again, once, at the scale that lets a person sit there
     sup_ = next((x for x in json.loads(record(aid, library).read_text()).get("supports") or []
                  if x.get("posture") == "lying"), None)
@@ -661,19 +677,23 @@ def make(req: dict, library: Path, seed: int = 11, run=subprocess.run) -> dict:
     aid, plan = req["asset_id"], req["plan"]
     stale_world(req, library)
     big = shell_too_big(req, library)
-    if record(aid, library) and not big and not ("lie" in (req.get("needs") or []) and tiered(aid, library)):
+    lies = "lie" in (req.get("needs") or [])
+    roof = lies and open_above(req.get("kind")) and roofed(aid, library)
+    if record(aid, library) and not big and not (lies and tiered(aid, library)) and not roof:
         return {"asset_id": aid, "ok": True, "why": "already in the library"}
     out, why = {}, ""
     if record(aid, library):
         _clear(plan["draw_id"], aid, library, draw_refs(plan))
-        why = big or "it has a tier above its mattress"
+        why = big or ("it has a roof over where one lies" if roof else "it has a tier above its mattress")
         log(f"{aid}: in the library, but {why}; made again")
-    # (a shell made too big is drawn again from the next seed: the same seed draws the same panorama)
-    first = 1 if big else 0
+    # (a shell made too big is drawn again from the next seed: the same seed draws the same panorama; so is a
+    # cradle that came with a roof)
+    first = 1 if big or roof else 0
     for n in range(first, first + plan.get("max_redraws", 3)):
         # (after a try with a tier above the mattress, the next is drawn without the piece's own picture: the
         # picture is what shows the tiers)
-        out = dict(_try(req, library, seed + n, run, unsourced="tier" in why), seed=seed + n)
+        # (... and a roof over a cradle: the place's sheet drew the manger roofed, and its crop shaped it so)
+        out = dict(_try(req, library, seed + n, run, unsourced="tier" in why or "roof" in why), seed=seed + n)
         why = out.get("why", "") or why
         if out["ok"]:
             return out
@@ -894,7 +914,8 @@ def main():
     # a bed of the library that has a tier above its mattress is made again as the one asked for
     by_id = {p["id"]: p for p in spec.get("pieces") or []}
     for p in res["pieces"]:
-        if p["status"] == "library" and (P.kinds()[p["kind"]].get("needs") == "lie") and tiered(p["asset_id"], library) \
+        if p["status"] == "library" and (P.kinds()[p["kind"]].get("needs") == "lie") \
+                and (tiered(p["asset_id"], library) or (open_above(p["kind"]) and roofed(p["asset_id"], library))) \
                 and p["asset_id"].endswith("_tr") and "_gen_" in p["asset_id"]:
             todo.append(dict(p, request=P.generation_request(by_id[p["id"]]), _old=p["asset_id"]))
     log(f"{len(todo)} piece(s) to make: {[(p['kind'], p['request']['asset_id']) for p in todo]}")
