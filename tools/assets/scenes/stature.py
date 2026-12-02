@@ -66,6 +66,12 @@ def adult_scale(look: str | None) -> float:
     return 1.0
 
 
+# every child staged a tenth smaller again than the median of its age: a grown body scaled down keeps a grown body's
+# proportions, and nearer the camera than the men a boy of 12 read as one of them; the drawing gave the man's face to
+# him and his to the smaller man (12-02, the maker's call)
+CHILD_DERATE = 0.9
+
+
 def scale(look: str | None) -> float:
     """A child (an age under sixteen): the age's share of a grown height. A grown person: their own height where
     the look speaks of it (adult_scale), else 1.0."""
@@ -73,8 +79,8 @@ def scale(look: str | None) -> float:
     if age is None or age >= SHARE[-1][0]:
         return adult_scale(look)
     if age <= SHARE[0][0]:
-        return SHARE[0][1]
+        return round(SHARE[0][1] * CHILD_DERATE, 3)
     for (a0, s0), (a1, s1) in zip(SHARE, SHARE[1:]):
         if a0 <= age <= a1:
-            return round(s0 + (s1 - s0) * (age - a0) / (a1 - a0), 3)
+            return round((s0 + (s1 - s0) * (age - a0) / (a1 - a0)) * CHILD_DERATE, 3)
     return 1.0

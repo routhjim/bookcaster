@@ -34,6 +34,6 @@ def test_a_child_is_still_staged_by_age_alone():
 def test_a_child_is_staged_at_the_median_height_of_its_age():
     # (12-02: a boy of 12 stood at 1.59 m beside men of 1.78 m and read as a short man; the median boy of 12 is 1.49 m)
     import stature as S
-    assert S.scale("a boy of about 12, messy black hair") == 0.845
-    assert S.scale("a girl of about 7") == round((0.66 + 0.73) / 2, 3)
+    assert S.scale("a boy of about 12, messy black hair") == round(0.845 * S.CHILD_DERATE, 3)
+    assert S.scale("a girl of about 7") == round((0.66 + 0.73) / 2 * S.CHILD_DERATE, 3)
     assert S.scale("a man of about 30") == 1.0

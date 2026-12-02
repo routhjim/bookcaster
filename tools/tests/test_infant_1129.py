@@ -50,5 +50,5 @@ def test_a_babys_sheet_is_checked_as_a_baby(monkeypatch):
 
 
 def test_a_newborn_is_a_newborns_length():
-    assert stature.scale("a girl of about 0, red hair") == 0.29
-    assert stature.scale("a boy of about 1, fair hair") == 0.43     # (median heights, 12-02)
+    assert stature.scale("a girl of about 0, red hair") == round(0.29 * stature.CHILD_DERATE, 3)
+    assert stature.scale("a boy of about 1, fair hair") == round(0.43 * stature.CHILD_DERATE, 3)     # (median heights, derated, 12-02)
