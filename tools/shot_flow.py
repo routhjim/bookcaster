@@ -6584,9 +6584,14 @@ def loras_beside(book: Path, stem: str, log=print, es: list | None = None):
     if not todo:
         return None
     rank = lora_rank(book, stem, es or [], todo)
-    for n in put_ & set(todo):                 # (put into the stretch by hand: in it, whatever its moments say)
-        rank[n] = max(rank.get(n, 0), 1)
     todo, later = stretch_todo(todo, rank)
+    # (put into the stretch by hand: in it, whatever its moments say - added after the stretch's own choice, so they
+    # never put anyone else off: ranked first, they left a shepherd the moments do not name for "later", 12-01)
+    for n in put_ & set(flow3d.lora_todo(book, cast | put_)):
+        if n in later:
+            later.remove(n)
+        todo.setdefault(n, flow3d.lora_todo(book, cast | put_)[n])
+        rank[n] = max(rank.get(n, 0), 1)
     if later:
         log(f"LoRAs: {len(later)} of the chapter's cast are in none of this stretch's moments or lines and wait for "
             f"a stretch they are in: {later}")
