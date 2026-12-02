@@ -141,7 +141,8 @@ def resolve(spec, cams_wanted=None):
     bp_deps = []
     for key, c in spec["characters"].items():
         if c.get("asset"):             # a plain-mesh figure (a picture-to-3D statue): placed, measured from its bounds
-            pos = list(c["position"]) + ([0.0] if len(c["position"]) == 2 else [])
+            # (its height over the ground: "z_m", a statue laid on a bed or staged aloft; the plan point stays 2-D)
+            pos = list(c["position"][:2]) + [float(c.get("z_m", c["position"][2] if len(c["position"]) > 2 else 0.0))]
             f = c.get("facing", [0, -1])
             n = (f[0] ** 2 + f[1] ** 2) ** 0.5
             aj = json.loads((lib / c["asset"] / "asset.json").read_text())
