@@ -188,3 +188,21 @@ def test_a_child_is_searched_from_their_own_eye_height_too(open_stage):
     tc = SP.two_shot_candidates(c, {"camera": {"position": [0.0, -1.0, 1.6], "focal_mm": 50}}, "p", None, subjects,
                                 RES, open_stage, None, None, [], {"subject": "p", "line_subject": "p"})
     assert tc and 1.33 in {round(q["position"][2], 2) for q, _ in tc}
+
+
+def test_a_bystander_filling_the_frame_or_a_speck_of_the_subject_fails(monkeypatch):
+    # (12-02: two keys of a dog were a man's robe and legs, the dog a speck behind them, and both passed)
+    dog = dict(PERSON, eye_xy=[0.0, 2.0], eye_z=0.6, head_top_z=0.68, chin_z=0.45, creature=True)
+    man = dict(PERSON, eye_xy=[0.5, 0.5], pelvis_xy=[0.5, 0.5], chest_xy=[0.5, 0.5])
+    subjects = {"d": {"measured": dog}, "c": {"measured": man}}
+    cam = {"position": [0.3, -1.0, 0.7], "target": [0.0, 2.0, 0.5], "focal_mm": 35}
+    area = {"d": 0.1, "c": 0.45}
+    edges = {"left": False, "right": False, "top": False, "bottom": True}
+    monkeypatch.setattr(SP, "mask_facts", lambda shot, k: dict(edges, area=area[k]))
+    why, _ = SP.framing_why(cam, "medium", None, None, False, ["d"], subjects, RES, shot={},
+                            opts={"subject": "d", "listed": ["d"]})
+    assert any(w.startswith("c, not in the shot, covers 45%") for w in why)
+    area.update(c=0.05, d=0.005)
+    why, _ = SP.framing_why(cam, "medium", None, None, False, ["d"], subjects, RES, shot={},
+                            opts={"subject": "d", "listed": ["d"]})
+    assert any("is only 0.5% of the frame" in w for w in why) and not any("not in the shot" in w for w in why)
