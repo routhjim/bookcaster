@@ -939,7 +939,8 @@ def main():
     if not fl and concept and concept.get("land") and not is_inside(spec):
         import world_land as WL             # (the land its sheet shows: its rolling and what grows, laid by rule)
         try:
-            plan = WL.lay(plan, concept)
+            plan = WL.lay(plan, concept, said=" ".join([str(spec.get("room") or "")]
+                                                         + [str(x) for x in spec.get("fixtures") or []]))
             print(f"world plan: the land of the sheet laid: {sum(1 for p in plan['parts'] if p.get('_land'))} part(s)")
         except Exception as exc:            # noqa: BLE001  (a land that cannot be laid is no reason to lose the world)
             print(f"world plan: the sheet's land was not laid ({type(exc).__name__}: {str(exc)[:160]})")
