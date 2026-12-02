@@ -1889,7 +1889,10 @@ def main():
                 continue
             if cv.get("statue"):         # a statue (story_keys STATUE): its plain mesh placed where the pass puts them
                 # (aloft: that high over the ground; lying: on the top of the bed it is laid in, scenes/lying.py)
-                c = {"asset": cv["id"], "statue": cv["statue"], "facing": v["facing"], "facing_to": v.get("facing_to"),
+                # (scene.py finds a plain-mesh figure at <library>/<asset>: a prop's id goes with its class, as a
+                # creature's "creature/<id>" does; bare, every scene of the stable failed its staging, 12-01)
+                aid_ = cv["id"] if "/" in cv["id"] else f"prop/{cv['id']}"
+                c = {"asset": aid_, "statue": cv["statue"], "facing": v["facing"], "facing_to": v.get("facing_to"),
                      "position": list(v["position"][:2]) + ([float(cv["aloft_m"])] if cv.get("aloft_m") else [])}
                 if cv["statue"] == "lying":   # (a newborn; a statue animal "lying" stays on the ground)
                     c["lie_on"] = v.get("bed") or True
