@@ -80,6 +80,13 @@ def main():
         if r.returncode:
             raise SystemExit(r.returncode)
     log(f"{a.id}: shape {time.time() - t0:.0f}s")
+    if spec0.get("thin_m") and spec0.get("longest_m"):
+        # a pole drawn in to its own thickness (places/pieces.py pole_thin_m; the shape model made a crook 11.7 cm
+        # thick, 12-02): the library's source is the thinned shape
+        import thin_glb
+        thinned = WORK / f"{a.id}_thin.glb"
+        log(f"{a.id}: thinned {thin_glb.thin(glb, thinned, float(spec0['thin_m']), float(spec0['longest_m']))}")
+        glb = thinned
     src = find_asset(a.id)
     spec = json.loads((src / "source" / "spec.json").read_text())
     keep = {k: spec[k] for k in ("class", "description", "tags", "tier", "size_m", "placement", "cameras",
