@@ -229,7 +229,9 @@ def _sector(col: str, back: bool):
 
 
 # what the place's own words say covers its ground, as one of the sheet's covers (concept.LAND_COVERS): first match
-SAID_COVERS = (("grain", r"\b(barley|wheat|grain|corn|crops?|harvest)\b"), ("tall grass", r"\btall grass"),
+# (grain is laid as dry grass: the "crop" tile is raised beds of boxes with pegs for stalks, and a barley field built
+# of it read as blocks and pegs in every engine still, 12-02; the keys paint the tufts as the words name them)
+SAID_COVERS = (("dry grass", r"\b(barley|wheat|grain|corn|crops?|harvest)\b"), ("tall grass", r"\btall grass"),
                ("dry grass", r"\b(dry|dried|parched) grass"), ("straw", r"\b(straw|stubble)\b"),
                ("short grass", r"\b(grass|meadow|pasture|lawn)\b"))
 
