@@ -2255,6 +2255,8 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
     # a piece another floor piece stands on is that piece's base (place_layout.take_bases): no mesh of the kind
     # the spec gave it, no place of its own; laid under what it carries once the room is solved
     spec, bases = L.take_bases(spec)
+    # a doorframe, a door or a window named as a loose piece is part of the building: no free-standing mesh
+    spec, structure = L.take_structure(spec)
     rec, res = records_for(spec, library)
     # (a made floor in the open, open_floor: laid out and built as a room, its world round it)
     open_top = bool(spec.get("_open_top"))
@@ -2390,6 +2392,7 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
               "layout_ok": lay["ok"], "unmet": lay["unmet"], "status": lay.get("status"),
               "ladder": lay.get("ladder"), "dropped": lay.get("dropped"), "reask": lay.get("reask"), "checks": L.check_layout(lay, spec),
               "named_places": ss["named_places"], **({"world": staged} if staged else {}),
+              **({"structure_dropped": structure} if structure else {}),
               **({"bases": based} if based else {}),
               **({"base_dropped_relations": spec["_base_dropped_relations"]} if spec.get("_base_dropped_relations") else {}),
               **({"room_light": "a grid of soft lights: the room had no light of its own"} if lit else {}),

@@ -55,6 +55,13 @@ import ground_map as GM  # noqa: E402
 FRAMING = {"wide": "full", "full": "full", "medium": "medium", "close": "close", "two": "medium",
            "over-the-shoulder": "medium"}
 FOCAL = {"full": 28, "medium": 50, "close": 85}
+
+
+def statue_framing(kind: str, subj, cast: dict) -> str:
+    """A close on a creature built as a statue (story_keys STATUE "standing") is framed as a medium: a close sizes a
+    person's head, and on a dog a metre tall it put the lens at its nose (the keys were a blur of its fur, 12-02)."""
+    st = next((c.get("statue") for c in cast.values() if c.get("key") == subj), None)
+    return "medium" if kind == "close" and st == "standing" else kind
 CARRIED_ON = ("head", "held")           # the things staged as objects: worn on the head, carried in a hand
 STAND_POSE = {"pose": "stand_relaxed", "params": {"weight_on": "l", "chest_deg": 0, "head_deg": 0, "head_tilt": 0,
                                                     "hand_at_lapel": False}}
@@ -1663,6 +1670,9 @@ def main():
                 and any(str(p_.get("holds") or "").strip().lower() not in ("", "nothing", "none")
                         for p_ in sh.get("people") or [] if names.get(p_.get("name")) == subj):
             kind = "medium"
+        # a close on a creature built as a statue: framed as a medium. A close sizes a person's head; on a dog a metre
+        # tall it put the lens at its nose, and the keys were a blur of the mesh's fur (three of the fields', 12-02)
+        kind = statue_framing(kind, subj, cast)
         at_thing = (state.get(subj) or {}).get("at_thing") if kind != "close" else None
         # someone standing at a named thing of the set in an action shot, turned to it (the pass: the thing they
         # work at, not a cave a beast lies before): it is in the

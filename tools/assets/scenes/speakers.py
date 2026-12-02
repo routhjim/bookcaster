@@ -2001,6 +2001,13 @@ def showed_nothing(why: list) -> bool:
         any(int(x) >= 50 for w in why for x in re.findall(r"foreground covers (\d+)%", w))
 
 
+def subject_missing(c: dict, why: list) -> bool:
+    """A try the shot's own subject (whom it is about, else its speaker) is not in at all: no key of that shot. Kept
+    as the least bad, ten keys of the stable were the planks of a door frame with the baby behind them (12-02)."""
+    who = c.get("subject") or c.get("speaker")
+    return bool(who) and f"{who} (named for the shot) is not in the picture" in why
+
+
 def fallback_people(c: dict, subjects: dict) -> list:
     """The people a shot's last resort wide holds, whom it is about first: the plan's list for it, else its speaker
     and listener, else everyone."""
@@ -2497,7 +2504,7 @@ def main():
         shots[n_]["least_bad"] = {"round": (best or {}).get("round"), "misses": why}
         shots[n_]["tried_stills"] = sorted(str(p_) for p_ in tries_dir.glob(f"{n_}_r*.png"))
         cam_b = (best or {}).get("camera") or shots[n_]["camera"]
-        walled = showed_nothing(why) or any(TOO_NEAR in w for w in why)
+        walled = showed_nothing(why) or any(TOO_NEAR in w for w in why) or subject_missing(c, why)
         fb_for = os.environ.get("SPEAKERS_FALLBACK_ALL") or ""
         if not in_room(cam_b["position"], room) or walled or fb_for == "1" or \
                 (c.get("plan_id") and c["plan_id"] in fb_for.split(",")):
