@@ -142,6 +142,17 @@ def pose(a, f):
     c.set_position(float(f.get("t", 0.0)), False)
 
 
+def beast_head(lo, hi, fx, fy):
+    """A creature built as a statue (no rig): its head at the front end of its length, its eyes near its top, its
+    head a third of its height; measured as a creature (scenes/speakers.py: cameras at its own eye height, and no
+    view steeper than a creature's). -> (head_xy, eye_z, chin_z, {"creature": True})"""
+    top, feet = max(lo[2], hi[2]), min(lo[2], hi[2])
+    H = top - feet
+    cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
+    L = abs(hi[0] - lo[0]) * abs(fx) + abs(hi[1] - lo[1]) * abs(fy)       # its length along its facing
+    return [cx + fx * 0.4 * L, cy + fy * 0.4 * L], top - 0.15 * H, top - 0.4 * H, {"creature": True}
+
+
 def measure(a, f):
     o, e = a.get_actor_bounds(False)
     lo, hi = to_set(o - e), to_set(o + e)
@@ -169,9 +180,12 @@ def measure(a, f):
         if px * -cx + py * -cy < 0:
             px, py = -px, -py
         fx, fy = px, py
+    beast = {}
+    if f.get("beast"):
+        head_xy, eye_z, chin_z, beast = beast_head(lo, hi, fx, fy)
     out = {"feet_z": feet, "head_top_z": top, "eye_z": eye_z, "chin_z": chin_z, "waist_z": feet + 0.60 * H,
            "eye_xy": head_xy, "chest_xy": base[:2], "pelvis_xy": base[:2], "facing": [fx, fy],
-           "head_fwd_xy": [fx, fy], "height_m": H, "bounds_set": [lo, hi]}
+           "head_fwd_xy": [fx, fy], "height_m": H, "bounds_set": [lo, hi], **beast}
     return {k: ([round(x, 4) for x in v] if isinstance(v, list) and v and not isinstance(v[0], list) else
                 (round(v, 4) if isinstance(v, float) else v)) for k, v in out.items()}
 
