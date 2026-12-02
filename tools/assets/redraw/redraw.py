@@ -786,6 +786,10 @@ def people_words(ppl: list, with_body: bool = False, cast: dict | None = None, s
         w = ws[i]
         who = nm[k][0].upper() + nm[k][1:]
         placed = nm[k] != f"the {w['noun']}"           # the name already says where they are
+        if w.get("statue") == "lying":     # (a statue's scene gives it no pose: it is laid down by being one)
+            post = "lying"
+        elif w.get("statue") == "aloft":   # (a winged being staged high over the ground)
+            post = "high in the air above the ground, hovering, great wings spread wide"
         if w.get("noun") == "baby" and "lying" in post:
             # (a baby laid down is not a grown person on a made bed)
             post = "a tiny newborn lying on its back where it has been laid, small beside the grown people"
