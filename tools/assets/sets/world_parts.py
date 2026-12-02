@@ -805,6 +805,9 @@ def fence(o, p):
                      round(min(a[2], b[2]) + h, 3), round(yaw % 360, 2)])
 
 
+FLAMES = 6                 # the tongues of an open fire
+
+
 def fire(o, p):
     """An open fire on the ground: crossed logs, its glow, and the light it throws."""
     c = _at(p)
@@ -813,8 +816,19 @@ def fire(o, p):
         a = math.radians(60 * i)
         dx, dy = math.cos(a) * d / 2, math.sin(a) * d / 2
         o.pole(p["name"], [c[0] - dx, c[1] - dy, c[2] + 0.06], [c[0] + dx, c[1] + dy, c[2] + 0.14], 0.12, "timber")
-    o.ball(f"{p['name']}_glow", [c[0], c[1], c[2] + 0.22], round(d * 0.5, 3), "glow_fire")
-    o.ball(f"{p['name']}_glow", [c[0], c[1], c[2] + 0.5], round(d * 0.28, 3), "glow_fire")
+    # its glow: a low bed of embers and tongues of flame, each a cone leaning a little inward (two glowing balls one
+    # on the other were drawn as a white snowman by the fire in every key, 12-02)
+    o.ball(f"{p['name']}_glow", [c[0], c[1], c[2] + 0.1], round(d * 0.55, 3), "glow_fire",
+           size=[d * 0.55, d * 0.55, 0.1])
+    r = _rnd(p["name"])
+    for i in range(FLAMES):
+        a = 2 * math.pi * (i + 0.5 * r()) / FLAMES
+        off = d * (0.08 + 0.12 * r())
+        h = d * (0.45 + 0.35 * r()) if i else d * 0.85
+        bx, by = (c[0] + math.cos(a) * off, c[1] + math.sin(a) * off) if i else (c[0], c[1])
+        lean = 0.15 + 0.15 * r()
+        up = [-math.cos(a) * lean, -math.sin(a) * lean, 1.0] if i else [0.0, 0.0, 1.0]
+        o.cone(f"{p['name']}_glow", [bx, by, c[2] + 0.1], d * (0.14 + 0.08 * r()), h, "glow_fire", up=up)
     o.lights.append({"type": "point", "position": [round(c[0], 3), round(c[1], 3), round(c[2] + 0.5, 3)],
                      "lumens": p.get("lumens", 2500), "kelvin": p.get("kelvin", 1900),
                      "radius_m": p.get("radius_m", 16), "source_radius_m": 0.2, "shadows": bool(p.get("shadows", True))})
