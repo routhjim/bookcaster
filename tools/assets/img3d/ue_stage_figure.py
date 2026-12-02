@@ -108,7 +108,8 @@ def spawn(key, f):
     mesh = EAL.load_asset(f["mesh"])
     if mesh is None:
         raise RuntimeError(f"{key}: no asset {f['mesh']}")
-    rot = unreal.Rotator(0, 0, f["yaw"])
+    # (a lying figure is pitched flat, its long axis along its facing; reseated below on its place's top)
+    rot = unreal.Rotator(0, -90 if f.get("lie") else 0, f["yaw"])
     loc = unreal.Vector(*f["loc_cm"])
     if isinstance(mesh, unreal.SkeletalMesh):
         a = act.spawn_actor_from_class(unreal.SkeletalMeshActor, loc, rot)
@@ -118,6 +119,10 @@ def spawn(key, f):
                               unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES)
     else:
         a = act.spawn_actor_from_object(mesh, loc, rot)
+    if f.get("lie"):                   # (centred on its place, its underside on the top it lies on)
+        o, e = a.get_actor_bounds(False)
+        a.set_actor_location(unreal.Vector(loc.x + (loc.x - o.x), loc.y + (loc.y - o.y), loc.z + (loc.z - (o.z - e.z))),
+                             False, False)
     a.set_actor_label(f"stage_fig_{key}")
     return a
 

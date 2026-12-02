@@ -148,7 +148,10 @@ def resolve(spec, cams_wanted=None):
             aj = json.loads((lib / c["asset"] / "asset.json").read_text())
             figs[key] = {"mesh": aj["ue"]["path"], "loc_cm": layout.ue_pt(pos), "yaw": round(layout.yaw_from_facing(f), 3),
                          "facing": [f[0] / n, f[1] / n], "position": pos, "height_m": aj["size_m"][2],
-                         "id": c["asset"]}
+                         "id": c["asset"],
+                         # (a lying statue is laid flat: its picture was drawn from above, so its mesh stands up
+                         # as the picture did; standing in the manger it read as a robed figure, 12-02)
+                         **({"lie": True} if c.get("statue") == "lying" else {})}
             rg = creature.rig(lib, c["asset"]) if creature.is_id(c["asset"]) else None
             if rg:                     # a rigged creature: its skeletal mesh holding the named pose's frame of its clip
                 figs[key].update(mesh=rg["mesh"], anim=rg["anim"], t=creature.pose_time(rg, c.get("pose")),
