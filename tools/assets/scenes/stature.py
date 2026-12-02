@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import re
 
-SHARE = [(0, 0.29), (1, 0.44), (2, 0.51), (4, 0.60), (6, 0.68), (8, 0.75), (10, 0.81), (12, 0.88), (14, 0.95), (16, 1.0)]
+# (the median height at each age over a grown man's, 176 cm: CDC growth charts. The table before stood every child
+# 3-5% tall, a boy of 12 at 1.59 m beside men of 1.78 m, and he read as a short man, 12-02)
+SHARE = [(0, 0.29), (1, 0.43), (2, 0.49), (4, 0.58), (6, 0.66), (8, 0.73), (10, 0.78), (12, 0.845), (14, 0.93),
+         (16, 0.98), (18, 1.0)]
 
 
 def age_of(look: str | None) -> int | None:
