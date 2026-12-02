@@ -6577,10 +6577,15 @@ def loras_beside(book: Path, stem: str, log=print, es: list | None = None):
     sys.path.insert(0, str(HERE.parent))
     from tts_reader import animate, video as V
     cast = set(V.looks(json.loads((book / "work" / "video" / stem / "plan.json").read_text()))[0])
-    todo = flow3d.lora_todo(book, cast)
+    a_ = min((float(e["t"]) for e in es or []), default=0.0)
+    b_ = max((float(e["t"]) + float(e.get("dur") or 0) for e in es or []), default=float("inf"))
+    put_ = {RG.Book(book).person(n) or n for n in put_people(book, a_, b_)}
+    todo = flow3d.lora_todo(book, cast | put_)
     if not todo:
         return None
     rank = lora_rank(book, stem, es or [], todo)
+    for n in put_ & set(todo):                 # (put into the stretch by hand: in it, whatever its moments say)
+        rank[n] = max(rank.get(n, 0), 1)
     todo, later = stretch_todo(todo, rank)
     if later:
         log(f"LoRAs: {len(later)} of the chapter's cast are in none of this stretch's moments or lines and wait for "
@@ -6588,6 +6593,19 @@ def loras_beside(book: Path, stem: str, log=print, es: list | None = None):
     animate.igpu("strata", log)
     return _Loras(book, RG.Book(book), {n: w for n, w in todo.items() if w != flow3d.FAILED_BEFORE}, rank,
                   lambda landed: flow3d.ensure_loras(book, log, only=set(todo), rank=rank, landed=landed), log)
+
+
+def put_people(book: Path, a: float = 0.0, b: float = float("inf")) -> set:
+    """Who the book's own staging (put.json "put", `bookcaster put`) sets into the stretch a..b (seconds): someone the
+    director's plan never names is in it all the same (12-01: an angel put by hand into one shot had no LoRA, the
+    chapter's cast being the planner's, so it was never staged)."""
+    p = Path(book) / "put.json"
+    try:
+        rows = json.loads(p.read_text()).get("put") or [] if p.exists() else []
+    except (OSError, ValueError):
+        rows = []
+    return {str(r["who"]) for r in rows if r.get("who")
+            and (r.get("from") is None or float(r["from"]) < b) and (r.get("to") is None or float(r["to"]) >= a)}
 
 
 def stretch_todo(todo: dict, rank: dict) -> tuple:
