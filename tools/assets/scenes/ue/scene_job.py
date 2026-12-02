@@ -791,9 +791,13 @@ def _run(job, keep=False):
                 a = comps(key)[0]
                 under = float((spec.get("_lie") or {}).get("top_z_m")
                               or ((spec.get("body_pose") or {}).get("params") or {}).get("seat_z_m") or 0.0)
-                a.set_actor_scale3d(unreal.Vector(k_, k_, k_))
-                loc = a.get_actor_location()
-                a.set_actor_location(unreal.Vector(loc.x, loc.y, loc.z + under * (1.0 - k_) * 100.0), False, False)
+                # (and every actor that follows its pose: the clothed body seen in the frame is a follower of the hidden
+                # one, and a follower copies the bones, not the actor's scale. Only the hidden body was scaled: the
+                # boy was measured 1.39 m and drawn at a man's height, his head over every frame, 12-02)
+                for a_s in [a] + [fa for fa in CR.S.get("followers", {}).get(id(a), [])]:
+                    a_s.set_actor_scale3d(unreal.Vector(k_, k_, k_))
+                    loc = a_s.get_actor_location()
+                    a_s.set_actor_location(unreal.Vector(loc.x, loc.y, loc.z + under * (1.0 - k_) * 100.0), False, False)
         yield from frames(5)
         for key, spec in job["characters"].items():
             a, body, face = comps(key)
