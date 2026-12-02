@@ -11,6 +11,8 @@ from tts_reader import video as V  # noqa: E402
 class _R:
     def __init__(self, book, looks):
         self.book, self.L = book, looks
+        self.vd = book / "work" / "video"
+        self.vd.mkdir(parents=True, exist_ok=True)
 
     def person(self, name, default=None, narrator=True):
         return name if name in self.L else default
