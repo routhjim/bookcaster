@@ -1764,6 +1764,38 @@ def is_base_relation(spec: dict, r: dict, data: dict | None = None) -> bool:
     return not (rules.get(b.get("kind")) or {}).get("flat")
 
 
+# a part of the building itself, named as a loose thing: what a generic piece's name ends on (the stable's
+# "Doorframe" and "wooden door frame" stood as 2 m frames in the middle of the room, one on the manger's own spot
+# and one behind it, and every camera on the baby looked through their planks, 12-02)
+STRUCTURE_HEAD = re.compile(r"\b(door ?frame|door-frame|doorway|door|door ?post|lintel|threshold|archway|arch|"
+                            r"window ?frame|window|wall|beam|rafter)s?$", re.I)
+LOOSE_KINDS = ("work_piece",)
+
+
+def structure_name(p: dict) -> bool:
+    """Whether a generic piece is a part of the building: the name its look starts with (up to the first ':', ',' or
+    ';', without the period words) ends on a door, a doorframe, a window, a wall, a beam."""
+    if p.get("kind") not in LOOSE_KINDS:
+        return False
+    head = re.split(r"[:,;(]", str(p.get("look") or ""), maxsplit=1)[0].strip()
+    return bool(STRUCTURE_HEAD.search(head))
+
+
+def take_structure(spec: dict) -> tuple:
+    """(the spec without the pieces that are parts of the building, their ids). A plan phrase that named one names
+    the room's first door where it has one (a doorframe is the frame of a doorway), else the open floor; the
+    relations naming one go with it."""
+    gone = {p["id"] for p in spec.get("pieces") or [] if structure_name(p)}
+    if not gone:
+        return spec, []
+    door = next((o.get("id") for o in spec.get("openings") or [] if o.get("kind") == "door" and o.get("id")), None)
+    out = dict(spec, pieces=[p for p in spec["pieces"] if p["id"] not in gone],
+               relations=[r for r in spec.get("relations") or [] if not {r.get("a"), r.get("b"), r.get("c")} & gone],
+               named_places={ph: ((door or "floor") if v in gone else v)
+                             for ph, v in (spec.get("named_places") or {}).items()})
+    return out, sorted(gone)
+
+
 def take_bases(spec: dict, data: dict | None = None) -> tuple:
     """(the spec without its bases, {base id: {"id", "of": [ids of the pieces on it], "kind", "look", "phrases"}}).
     Each base piece leaves the pieces, its "on" relations leave the relations (as does any other relation naming
