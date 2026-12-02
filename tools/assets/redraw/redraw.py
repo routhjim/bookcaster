@@ -703,12 +703,19 @@ def names(ppl: list, cast: dict) -> dict:
     out = {}
     for p, n in zip(ppl, nouns):
         out[p[0]] = f"the {n}" if nouns.count(n) == 1 else f"the {n} {place_words(p[1]).split(',')[0]}"
-    ORD = ("first", "second", "third", "fourth")
+    ORD = ("first", "second", "third", "fourth", "fifth", "sixth")
     for n in set(nouns):                 # two of a noun on the same side: count them from the left instead
         ks = [p[0] for p, m in zip(ppl, nouns) if m == n]          # ppl is ordered left to right
         if len(ks) > 1 and len({out[k] for k in ks}) < len(ks):
             for i, k in enumerate(ks):
-                out[k] = f"the {ORD[min(i, 3)]} {n} from the left"
+                if len(ks) == len(ppl):
+                    out[k] = f"the {ORD[min(i, 5)]} {n} from the left"
+                else:
+                    # (counted among everyone in the frame, not among the men alone: the picture is read so. With a
+                    # boy left of two men, "the first man from the left" was painted where the boy stood, and the
+                    # boy where that man stood, 12-02)
+                    j = [p[0] for p in ppl].index(k)
+                    out[k] = f"the {n} {ORD[min(j, 5)]} from the left"
     return out
 
 

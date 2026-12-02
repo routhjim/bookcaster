@@ -149,3 +149,12 @@ def test_a_person_in_something_the_book_has_a_sheet_of_takes_that_sheet():
     assert redraw.worn_sheet(w, "helmet") == "/s/helmet.png"
     assert redraw.worn_sheet(w, "a long cape for the rain") == "/s/cape.png"
     assert redraw.worn_sheet(w, "gloves") is None and redraw.worn_sheet(w, None) is None
+
+
+def test_men_beside_a_boy_are_counted_among_everyone():
+    # (12-02: a dog, a boy, then two men: "the first man from the left" was painted where the boy stood)
+    ppl = [("d", [0.0, 0.7, 0.08, 1], 30.0, "standing", 30.0, None), ("c", [0.35, 0.2, 0.47, 1], 30.0, "standing", 30.0, None),
+           ("a", [0.57, 0.2, 0.68, 1], 110.0, "standing", 110.0, None), ("b", [0.6, 0.2, 0.7, 1], 30.0, "standing", 30.0, None)]
+    nm = redraw.names(ppl, {"d": {"noun": "dog"}, "c": {"noun": "boy"}, "a": {"noun": "man"}, "b": {"noun": "man"}})
+    assert nm["c"] == "the boy" and nm["d"] == "the dog"
+    assert nm["a"] == "the man third from the left" and nm["b"] == "the man fourth from the left"
