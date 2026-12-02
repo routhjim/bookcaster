@@ -1891,7 +1891,7 @@ def main():
                 # (aloft: that high over the ground; lying: on the top of the bed it is laid in, scenes/lying.py)
                 c = {"asset": cv["id"], "statue": cv["statue"], "facing": v["facing"], "facing_to": v.get("facing_to"),
                      "position": list(v["position"][:2]) + ([float(cv["aloft_m"])] if cv.get("aloft_m") else [])}
-                if v.get("pose") == "lying" or cv["statue"] == "lying":
+                if cv["statue"] == "lying":   # (a newborn; a statue animal "lying" stays on the ground)
                     c["lie_on"] = v.get("bed") or True
                 chars[k] = c
                 continue

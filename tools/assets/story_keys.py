@@ -780,6 +780,12 @@ WINGED = re.compile(r"\b(angel|angelic|archangel|seraph|cherub|winged|wings?)\b"
 STATUE_BABY_M = 0.55       # a swaddled newborn's length
 STATUE_WINGED_M = 3.0      # a winged being with its wings spread: its longest reach
 ALOFT_M = 2.4              # how high a winged being is staged above the ground (its lowest point)
+# a creature the library has no rigged model for (a dog: the rigged ones are dragons) is a statue too, standing on the
+# ground, as long as its kind is (else STATUE_BEAST_M); it was staged without them (Old Eli's Dog, every run to 12-01)
+STATUE_BEAST = ((r"\b(horse|pony|mule|donkey|ass|cow|ox|bull|camel|deer|stag)\b", 2.3),
+                (r"(dog|hound|wolf|sheep|lamb|goat|pig|boar)s?\b", 1.0),       # (a "sheepdog", a "wolfhound")
+                (r"\b(cat|fox|hare|rabbit)s?\b", 0.6), (r"\b(bird|hen|dove|raven|crow|owl)s?\b", 0.4))
+STATUE_BEAST_M = 1.2
 
 
 def person_noun(look: str) -> str:
@@ -989,10 +995,18 @@ class Story:
         return C.LIBRARY / "set" / self.places[place]["set"]
 
     # ------------------------------------------------------------ the cast's facts, from the book
-    def statue_of(self, name: str) -> dict | None:
-        """How this person is made when they are a statue (BABY / WINGED above): {"kind": "lying" | "aloft", "look":
-        the words drawn, "longest_m", "aloft_m"?}; None for a figure."""
+    def statue_of(self, name: str, beast: bool = False) -> dict | None:
+        """How this person is made when they are a statue (BABY / WINGED above; beast: a creature with no rigged
+        model, STATUE_BEAST): {"kind": "lying" | "aloft" | "standing", "look": the words drawn, "longest_m",
+        "aloft_m"?}; None for a figure."""
         look = str(self.look["characters"].get(name) or "")
+        if beast:
+            sys.path.insert(0, str(HERE / "sets"))
+            from place_build import no_likeness
+            m_ = next((m for rx, m in STATUE_BEAST if re.search(rx, look, re.I)), STATUE_BEAST_M)
+            return {"kind": "standing", "longest_m": m_,
+                    "look": no_likeness(look) + "; standing on all its feet, the whole animal seen from the side at "
+                    "three quarters" + ALONE}
         sys.path.insert(0, str(HERE / "sets"))
         from place_build import no_likeness
         if person_noun(look) == "baby":
@@ -1744,11 +1758,11 @@ class Story:
         p = self.work / "statues.json"
         return json.loads(p.read_text()) if p.exists() else {}
 
-    def _cast_statue(self, place, name) -> dict | None:
+    def _cast_statue(self, place, name, beast: bool = False) -> dict | None:
         """The person made once for the book as a plain-mesh figure from their own words (STATUE): a library prop
         (places/generate.py: drawn, shaped, baked, imported), made again when the words change. -> the statue's
         record, None when it could not be made."""
-        want = self.statue_of(name)
+        want = self.statue_of(name, beast)
         have = self.statues().get(name)
         if have and have.get("look") == want["look"] and (C.LIBRARY / "prop" / have["asset"] / "asset.json").exists():
             return have
@@ -1876,7 +1890,11 @@ class Story:
         phased = [] if I3.serve_build() else None             # (figures to draw and shape: made in phases below)
         for name in people:                                   # the figures
             if name in creat:                                 # (a creature: a library creature, not a figure)
-                self._cast_creature(place, name)
+                if not self._cast_creature(place, name):      # (none rigged for it: made as a statue)
+                    r_ = self._cast_statue(place, name, beast=True)
+                    stat_want.add(name)
+                    if r_:
+                        statue[name] = r_
                 continue
             if name in stat_want:                             # (a statue: made above, not a figure)
                 continue
