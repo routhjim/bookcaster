@@ -62,3 +62,21 @@ def test_a_try_without_the_shots_subject_is_no_key():
 def test_a_try_that_cuts_off_the_shots_subject_is_no_key():
     assert speakers.subject_missing({"subject": "c"}, ["c (the shot is about c) is cut by the frame's edge"])
     assert not speakers.subject_missing({"subject": "c"}, ["a (the shot is about a) is cut by the frame's edge"])
+
+
+def _kid_and_man(kid_y, man_y):
+    kid = {"eye_xy": [0.0, kid_y], "eye_z": 1.28, "head_top_z": 1.39, "chin_z": 1.15, "feet_z": 0.0,
+           "head_fwd_xy": [0.0, -1.0]}
+    man = {"eye_xy": [0.6, man_y], "eye_z": 1.66, "head_top_z": 1.78, "chin_z": 1.52, "feet_z": 0.0,
+           "head_fwd_xy": [0.0, -1.0]}
+    return {"c": {"measured": kid}, "a": {"measured": man}}
+
+
+def test_a_child_nearer_the_camera_than_a_man_reads_as_grown():
+    # (12-02, 0:56: the boy a metre nearer the camera than the shepherd looked as tall, and was drawn a man)
+    cam = {"position": [0.3, -2.0, 1.5], "target": [0.3, 1.0, 1.0], "focal_mm": 35}
+    facts = {"c": {"any_in": True, "head_any": True}, "a": {"any_in": True, "head_any": True}}
+    near = speakers.child_in_front_why(cam, _kid_and_man(0.0, 1.0), facts)
+    level = speakers.child_in_front_why(cam, _kid_and_man(1.0, 1.0), facts)
+    assert near and "as tall as a" in near[0]
+    assert level == []

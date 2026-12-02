@@ -370,6 +370,52 @@ def turned_away(cam, m):
     return plan_angle(m["head_fwd_xy"], m["eye_xy"], cam["position"]) > 100
 
 
+def is_child(m: dict) -> bool:
+    return not m.get("creature") and not m.get("lying") and SHORT_EYE_M > float(m.get("eye_z") or 9) > 0.3
+
+
+def child_in_front_why(cam, subjects, facts, res=(1152, 640)) -> list:
+    """A child who looks as tall in the frame as a grown person beside them (CHILD_LOOKS of their height, from
+    head top to feet as the camera sees them), or who stands nearer the camera with their back to it while a grown
+    person's face is seen: the drawing sizes people by how tall they look, makes the tall child a man and gives
+    the child's words ("a boy of about 12") to a smaller or seen face. At 0:00, 0:28 and 0:56 the boy stood nearer
+    the camera than the shepherds, and the drawing gave a shepherd the boy's face (12-02)."""
+    p = cam["position"]
+    out = []
+
+    def tall(m):
+        xy = m["eye_xy"]
+        a = framing.project(cam, [xy[0], xy[1], m["head_top_z"]], res)
+        b = framing.project(cam, [xy[0], xy[1], m.get("feet_z", 0.0)], res)
+        return abs(b[1] - a[1]) if a and b else None
+    for k, v in subjects.items():
+        m = v["measured"]
+        if not (facts.get(k) or {}).get("any_in") or not is_child(m):
+            continue
+        hk, dk, back = tall(m), math.dist(p[:2], m["eye_xy"]), turned_away(cam, m)
+        for a, u in subjects.items():
+            mu = u["measured"]
+            if a == k or mu.get("creature") or mu.get("lying") or is_child(mu) or "eye_z" not in mu:
+                continue
+            if not (facts.get(a) or {}).get("any_in"):
+                continue
+            ha = tall(mu)
+            if hk and ha and hk >= CHILD_LOOKS * ha:
+                out.append(f"{k}, a child, looks {hk / ha:.0%} as tall as {a} in the frame: the drawing makes the "
+                           f"child a man and gives another the child's face")
+                break
+            if back and (facts.get(a) or {}).get("head_any") and not turned_away(cam, mu) \
+                    and math.dist(p[:2], mu["eye_xy"]) > dk + CHILD_FRONT_M:
+                out.append(f"{k}, a child turned away, stands nearer the camera than {a}, whose face is seen: "
+                           f"the drawing gives {a} the child's face")
+                break
+    return out
+
+
+CHILD_LOOKS = 0.9          # a child at least this share of a grown person's height in the frame reads as grown
+CHILD_FRONT_M = 0.3
+
+
 def framing_why(cam, kind, speaker, listener, ots, show, subjects, res, shot=None, opts=None):
     """The framing rules' failures for one camera (empty: it passes), from the measured people; with a rendered
     shot, its own depth passes decide edge cuts and whether the listener is really seen.
@@ -453,6 +499,7 @@ def framing_why(cam, kind, speaker, listener, ots, show, subjects, res, shot=Non
                 continue                     # candidates (area_excess); the render's own mask decides (11-11)
             if ma > FG_AREA:
                 why.append(f"{k}, turned away, covers {ma:.0%} of the frame")
+    why += child_in_front_why(cam, subjects, facts, res)
     sj = opts.get("subject")
     if not lead and sj in subjects and facts[sj]["any_in"] and not subjects[sj]["measured"].get("creature") \
             and turned_away(cam, subjects[sj]["measured"]):
