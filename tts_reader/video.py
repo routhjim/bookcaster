@@ -1227,6 +1227,22 @@ def sheet_prompt(desc: str, style: str, photos: bool = False) -> str:
             f"{style}. No text, no lettering, no signature.")
 
 
+def put_people(R) -> list:
+    """The book's people that its own staging puts somewhere (put.json "put"): their names as the registry has
+    them, those it knows and has a look for."""
+    try:
+        p = Path(R.book) / "put.json"
+        rows = (json.loads(p.read_text()).get("put") or []) if p.exists() else []
+    except (OSError, ValueError, AttributeError, TypeError):
+        return []
+    out = []
+    for r in rows:
+        k = R.person(str(r.get("who") or ""), narrator=False)
+        if k and R.look(k) and k not in out:
+            out.append(k)
+    return out
+
+
 def ref_prompts(plan: dict, style: str | None, R=None) -> dict[str, tuple[str, list[int]]]:
     """name -> (prompt, [w, h]) for every reference the plan's scenes use. With the book's registry *R* every
     look, place description and (when *style* is None) the style are the registry's (10-27: a sheet, its LoRA's
@@ -1243,6 +1259,13 @@ def ref_prompts(plan: dict, style: str | None, R=None) -> dict[str, tuple[str, l
             used.update(p["who"] + ([p["where"]] if p.get("where") else []))
         else:
             used.update(mentions(p["prompt"], {**chars, **places}))
+    if R is not None:                    # someone the book's own staging puts in (put.json, `bookcaster put`) has a
+        # sheet whatever the planner's cast: their LoRA and figure are made from it (12-01: an angel put into one
+        # shot was in no plan's cast, got no sheet, and its LoRA failed "no reference sheet")
+        for w in put_people(R):
+            if not any(R.same(w, n) for n in chars):
+                chars[w] = R.look(w)
+            used.add(w)
     if R is not None:                    # a sheet_cast / who spelling of the same person or place counts
         used |= {n for n in chars if any(R.same(n, u) for u in used)}
         used |= {n for n in places if any(_rg().place_key(n) == _rg().place_key(u) for u in used)}
