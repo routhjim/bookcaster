@@ -391,6 +391,20 @@ FIRE_REGION = {"name": "fire", "material": "emit", "hsv": [[0.0, 0.14], [0.5, 1]
 FINE_FROM_M = 2.5                # a thing of the open this long or longer is shaped at the finer setting
 
 
+# a carried pole, by the noun its look names first: how thick its shaft is. The picture-to-3D model makes a thin
+# thing a few of its voxels across, and a shepherd's crook 1.5 m long came out 11.7 cm thick (12-02)
+POLE_THIN_M = ((r"\b(wand|baton|switch)\b", 0.015),
+               (r"\b(staff|crook|crozier|stick|cane|rod|spear|lance|pike|javelin|pole|sceptre|scepter|goad|"
+                r"shaft|quarterstaff)\b", 0.035))
+
+
+def pole_thin_m(look: str):
+    """The shaft thickness of a pole-like carried thing from its look's own first words (up to the first ':', ',' or
+    ';'), or None."""
+    head = re.split(r"[:,;(]", str(look or ""), maxsplit=1)[0].lower()
+    return next((t for rx, t in POLE_THIN_M if re.search(rx, head)), None)
+
+
 def generation_request(piece, K=None, python="python", tools=None, work=None):
     """The dry-run request for a piece the library lacks: {kind, look, size_m, needs} and, under "plan", the jobs
     the existing prop route runs for it, in order. Nothing is started here."""
@@ -398,8 +412,10 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     kind, look = piece["kind"], piece.get("look", "").strip()
     d = K[kind]
     lit = piece.get("gives_light") is True           # (the director's: it burns or glows)
+    thin_m = pole_thin_m(look) if d.get("sized_by") == "longest" else None
     aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem if piece.get("source") else "")
-                    + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else ""))
+                    + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else "")
+                    + (f" thin {thin_m}" if thin_m else ""))
     tools = Path(tools or HERE.parent)
     work = Path(work or (C.UE_HOME / "lab" / "img3d_props"))
     name = kind.replace("_", " ")
@@ -435,6 +451,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
         # ... and it keeps the generator's own front (-Y): the rule that takes a piece's flat end for its back is
         # for furniture, and turned a helmet back to front on the head
         spec.update(longest_m=size[0], size_tolerance=1.0, shape_res=512, yaw_deg=0)
+        if thin_m:                           # (a pole is drawn in to its own thickness after shaping: img3d/thin_glb.py)
+            spec["thin_m"] = thin_m
         if d.get("front") == "auto":
             # (a thing that stands on the ground with a front, a building: shaped at the finer setting, and its
             # front found as furniture's is. Kept as the generator turned it, a forge's front wall stood end on to
