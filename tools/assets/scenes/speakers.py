@@ -630,6 +630,19 @@ def framing_why(cam, kind, speaker, listener, ots, show, subjects, res, shot=Non
         hs = head_share(cam, subjects[k]["measured"], res) if k in subjects else None
         if k in facts and (not in_picture(facts[k]) or (hs is not None and hs < SLIVER)):
             why.append(f"{k} (named for the shot) is not in the picture")
+    # someone the shot is not about, filling the frame before it (the head may be out of the frame: a robe and two
+    # legs were half of two keys of a dog, and nothing held them, 12-02); and the one the shot is about, more than a
+    # speck of it in view (a dog behind a man's legs passed as "in the picture")
+    allowed = set(show or ()) | set(listed or ()) | {speaker, listener}
+    for k, f_ in (facts.items() if (show or listed) else ()):
+        ma_ = (f_.get("mask") or {}).get("area")
+        if k in subjects and k not in allowed and ma_ is not None and ma_ > OTHER_AREA:
+            why.append(f"{k}, not in the shot, covers {ma_:.0%} of the frame")
+    sj_ = (opts or {}).get("subject")
+    if sj_ in facts and sj_ in (show or ()) and not speaker:
+        ma_ = (facts[sj_].get("mask") or {}).get("area")
+        if ma_ is not None and ma_ < SUBJECT_AREA.get(kind, 0.0):
+            why.append(f"{sj_} (the shot is about {sj_}) is only {ma_:.1%} of the frame")
     if kind in ("full", "wide") and len([k for k in show or [] if k in subjects]) > 1:
         # a full shot of several people holds them at sizes of one picture: from behind one's shoulder that one's
         # back was a third of the frame, the seated one at its edge and the third a speck (11-20)
@@ -761,6 +774,8 @@ def in_picture(f: dict) -> bool:
     return bool(head) and ((ma >= 0.002) if ma is not None else bool(f.get("any_in")))
 
 
+OTHER_AREA = 0.2              # someone the shot is not about may cover at most this share of the frame
+SUBJECT_AREA = {"close": 0.08, "medium": 0.04, "full": 0.01}   # the one it is about at least this share of it
 MIDDLE = (0.25, 0.75)        # a shot with no speaker and two or more people: some head across this middle half
 MOVER_AREA = 0.01            # the mover's own visible share of the frame at least
 SLIVER = 0.35                # a face with less than this share of its width inside the frame (and some of it in)
