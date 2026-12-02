@@ -151,7 +151,10 @@ def resolve(spec, cams_wanted=None):
                          "id": c["asset"],
                          # (a lying statue is laid flat: its picture was drawn from above, so its mesh stands up
                          # as the picture did; standing in the manger it read as a robed figure, 12-02)
-                         **({"lie": True} if c.get("statue") == "lying" else {})}
+                         **({"lie": True} if c.get("statue") == "lying" else {}),
+                         # (a creature built as a statue is measured as a creature: its head at its front end, the
+                         # cameras at its own eye height; from a man's eye height a dog was the ground, 12-02)
+                         **({"beast": True} if c.get("statue") == "standing" else {})}
             rg = creature.rig(lib, c["asset"]) if creature.is_id(c["asset"]) else None
             if rg:                     # a rigged creature: its skeletal mesh holding the named pose's frame of its clip
                 figs[key].update(mesh=rg["mesh"], anim=rg["anim"], t=creature.pose_time(rg, c.get("pose")),
