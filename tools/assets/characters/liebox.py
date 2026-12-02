@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 CELL = 0.02
-LIE_V = 2                 # the measure's version, kept with the box: a box of an older one is measured again
+LIE_V = 3                 # the measure's version, kept with the box: a box of an older one is measured again
 LIE_TOL = 0.05           # cells within this of the lying surface belong to it (a counterpane's creases)
 PILLOW_MIN = 0.04        # a pillow stands at least this above the surface
 
@@ -122,6 +122,22 @@ def under_canopy(P: np.ndarray) -> float | None:
     return float(zs[i])
 
 
+MIN_LIE_W = 0.25          # a lying surface narrower than this is a rail or a board's edge, not a bed
+DENSE_TOL = 0.08          # ... the bed is then read under the level where the middle holds most of its vertices
+
+
+def dense_level(P: np.ndarray) -> float | None:
+    """The height at which the middle of the footprint holds most of its vertices (the hay or the mattress)."""
+    x, y, z = P[:, 0], P[:, 1], P[:, 2]
+    mx, my = (x.min() + x.max()) / 2, (y.min() + y.max()) / 2
+    mid = (np.abs(x - mx) < (x.max() - x.min()) * 0.3) & (np.abs(y - my) < (y.max() - y.min()) * 0.3)
+    zs = z[mid]
+    if len(zs) < 50:
+        return None
+    hist, edges = np.histogram(zs, bins=np.arange(zs.min(), zs.max() + 0.04, 0.02))
+    return float(edges[int(np.argmax(hist))] + 0.01)
+
+
 def lie_box(P: np.ndarray, whole: bool = True) -> dict:
     if whole:
         cut = under_canopy(P)
@@ -130,6 +146,19 @@ def lie_box(P: np.ndarray, whole: bool = True) -> dict:
             low["headroom_m"] = round(float(P[:, 2].max()) - low["box"]["top_z_m"], 3)
             low["canopy"] = True
             return low
+        box = lie_box(P, whole=False) if not tiers(P)[1:] else None
+        if box is not None and box["width_m"] < MIN_LIE_W:
+            # a strip a hand wide: the top edge of a board leaning over the bed (a manger's tall back board, its hay
+            # half a metre under it, 12-02). Read again under the level its middle is made of
+            lz = dense_level(P)
+            if lz is not None:
+                low = lie_box(P[P[:, 2] <= lz + DENSE_TOL], whole=False)
+                if low["width_m"] >= MIN_LIE_W:
+                    low["headroom_m"] = round(float(P[:, 2].max()) - low["box"]["top_z_m"], 3)
+                    low["under_board"] = True
+                    return low
+        if box is not None:
+            return box
     # a bunk: the lying surface people use is the lowest one, measured with what stands over it taken away
     tz = tiers(P) if whole else []
     if len(tz) >= 2:

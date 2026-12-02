@@ -43,3 +43,17 @@ def test_an_old_box_is_stale(tmp_path, monkeypatch):
     assert G.lie_stale("bed_x", tmp_path)
     (d / "asset.json").write_text(json.dumps({"supports": [{"posture": "lying", "v": LB.LIE_V}]}))
     assert not G.lie_stale("bed_x", tmp_path)
+
+
+def test_a_board_leaning_over_the_hay_is_not_the_bed():
+    # (12-02: a manger's tall back board leaned over its hay; the lie box was its top edge, 0.12 m wide)
+    g = np.linspace(-0.3, 0.3, 40)
+    xx, yy = np.meshgrid(g, g)
+    hay = np.concatenate([np.stack([xx.ravel(), yy.ravel(), np.full(xx.size, 0.45 + 0.005 * k)], 1) for k in range(6)])
+    bx = np.linspace(-0.05, 0.05, 6)
+    bxx, byy = np.meshgrid(bx, g)
+    board = np.stack([bxx.ravel(), byy.ravel(), np.full(bxx.size, 0.84)], 1)
+    feet = _box(0.0, 0.32, 10)
+    P = np.concatenate([hay, board, feet]).astype(np.float32)
+    box = LB.lie_box(P)
+    assert box["width_m"] >= LB.MIN_LIE_W and abs(box["box"]["top_z_m"] - 0.47) < 0.05
