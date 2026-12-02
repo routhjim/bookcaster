@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 CELL = 0.02
+LIE_V = 2                 # the measure's version, kept with the box: a box of an older one is measured again
 LIE_TOL = 0.05           # cells within this of the lying surface belong to it (a counterpane's creases)
 PILLOW_MIN = 0.04        # a pillow stands at least this above the surface
 
@@ -100,7 +101,35 @@ def tiers(P: np.ndarray) -> list:
     return sorted(out)
 
 
+CANOPY_GAP_M = 0.2        # an empty band of heights this deep over the bed's middle: what is above it is a canopy
+CANOPY_UNDER = 0.5        # ... when at least this share of the middle's vertices lies under it
+
+
+def under_canopy(P: np.ndarray) -> float | None:
+    """The height of the empty band's bottom over the middle of the bed's footprint, when a roof or canopy stands
+    over its lying surface with nothing between (a manger with a little pitched roof on four posts: its lie box was
+    read off the roof, and the baby was laid on top of it, 12-02); else None."""
+    x, y, z = P[:, 0], P[:, 1], P[:, 2]
+    mx, my = (x.min() + x.max()) / 2, (y.min() + y.max()) / 2
+    mid = (np.abs(x - mx) < (x.max() - x.min()) * 0.3) & (np.abs(y - my) < (y.max() - y.min()) * 0.3)
+    zs = np.sort(z[mid])
+    if len(zs) < 50:
+        return None
+    gaps = np.diff(zs)
+    i = int(np.argmax(gaps))
+    if gaps[i] < CANOPY_GAP_M or (i + 1) / len(zs) < CANOPY_UNDER:
+        return None
+    return float(zs[i])
+
+
 def lie_box(P: np.ndarray, whole: bool = True) -> dict:
+    if whole:
+        cut = under_canopy(P)
+        if cut is not None:                 # measured with the canopy taken away; how high it stands is kept
+            low = lie_box(P[P[:, 2] <= cut + 0.02], whole=False)
+            low["headroom_m"] = round(float(P[:, 2].max()) - low["box"]["top_z_m"], 3)
+            low["canopy"] = True
+            return low
     # a bunk: the lying surface people use is the lowest one, measured with what stands over it taken away
     tz = tiers(P) if whole else []
     if len(tz) >= 2:
@@ -211,7 +240,7 @@ def lie_box(P: np.ndarray, whole: bool = True) -> dict:
             "head": head, "pillow_z_m": None if pz is None else round(pz, 3), "pillow_y_m": py,
             "cover_z_m": round(surf, 3), "front_asset": [0.0, -1.0] if head == "+y" else [0.0, 1.0],
             "length_m": round(by[1] - by[0], 3), "width_m": round(bx[1] - bx[0], 3),
-            "source": "characters/liebox.py from the exported mesh"}
+            "source": "characters/liebox.py from the exported mesh", "v": LIE_V}
 
 
 def main():

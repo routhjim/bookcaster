@@ -91,6 +91,25 @@ def _clear(did: str, aid: str, library: Path, refs: tuple = ()) -> None:
             f.unlink() if f.is_file() else shutil.rmtree(f, ignore_errors=True)
 
 
+def lie_stale(aid: str, library: Path) -> bool:
+    """The bed's lying support was measured by an older lie box (characters/liebox.py LIE_V)."""
+    sys.path.insert(0, str(HERE.parent / "characters"))
+    import liebox as LB
+    rp = record(aid, library)
+    sup = next((x for x in json.loads(rp.read_text()).get("supports") or [] if x.get("posture") == "lying"), None) \
+        if rp else None
+    return bool(sup) and int(sup.get("v") or 1) < LB.LIE_V
+
+
+def remeasure_lie(aid: str, library: Path) -> bool:
+    """A bed's lie box measured again when it is stale; True when it was."""
+    if not lie_stale(aid, library):
+        return False
+    rc = subprocess.run(MEASURE["lie"] + [str(library / "prop" / aid), "--write"]).returncode
+    log(f"{aid}: lie box measured again" + ("" if rc == 0 else f" (failed, rc {rc})"))
+    return rc == 0
+
+
 def tiered(aid: str, library: Path) -> bool:
     """The made bed has a tier above its mattress (its measured lying support says so)."""
     rp = record(aid, library)
@@ -866,6 +885,12 @@ def main():
                 stale_world(P.generation_request(p), library)
     res = P.resolve(spec.get("pieces") or [], P.period_records(spec, P.load_records(library)))
     todo = [p for p in res["pieces"] if p["status"] == "generate" and (not only or p["kind"] in only)]
+    # a bed of the library measured by an older lie box: measured again (a manger's lie box read off its little
+    # roof, and the baby lay on top of it, 12-02)
+    if "--dry" not in a:
+        for p in res["pieces"]:
+            if p["status"] == "library" and (P.kinds().get(p["kind"]) or {}).get("needs") == "lie":
+                remeasure_lie(p["asset_id"], library)
     # a bed of the library that has a tier above its mattress is made again as the one asked for
     by_id = {p["id"]: p for p in spec.get("pieces") or []}
     for p in res["pieces"]:
