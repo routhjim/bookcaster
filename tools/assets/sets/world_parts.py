@@ -533,7 +533,9 @@ def land_z(o, x, y):
 
 # what grows or lies, by its form, as the things of one 4 m tile when it stands thick: (how many, each one's width
 # least and most, its height least and most, a low bed under them as a share of the tile or None)
-TILES = {"crop": (7, (0.5, 0.9), (0.9, 1.3), 0.55), "grass": (10, (0.4, 0.8), (0.35, 0.7), None),
+# (no form stands on a bed: the crop's 0.55 m boxes under pegs a hand thick read as blocks and pegs, never a field,
+# 12-02; tools/tests/test_cover_shapes_1202.py holds every form to thin things and no bed)
+TILES = {"crop": (6, (0.5, 0.9), (0.9, 1.3), None), "grass": (10, (0.4, 0.8), (0.35, 0.7), None),
          "straw": (5, (0.9, 1.7), (0.05, 0.09), None), "bush": (2, (0.8, 1.6), (0.5, 1.1), None),
          "stones": (3, (0.3, 0.9), (0.2, 0.5), None)}
 TILE_KINDS = 3             # how many different tiles of a form are made; each clone is one of them, turned
@@ -542,6 +544,7 @@ THIN = 0.45                # of a thick cover's clones, the share a thin one kee
 COVER_MOST = 900           # the clones one cover may hold
 BLADES = 5                 # the blades of one tuft of grass, fanned from its root
 BLADE_M = 0.05             # a blade's width on a 4 m tile
+CROP_STALKS = 5            # the stalks of one clump of a standing crop
 STALKS = 6                 # the cut stalks lying by one patch of straw
 
 
@@ -568,12 +571,18 @@ def _thing(form, r, x, y, w, h, wide):
             cx, cy = x + (r() - 0.5) * w, y + (r() - 0.5) * w
             dx, dy = math.cos(a) * ln / 2, math.sin(a) * ln / 2
             out.append(("pole", [cx - dx, cy - dy, 0.03], [cx + dx, cy + dy, 0.05 + 0.06 * r()], 0.05 * wide))
-    elif form == "crop":           # a standing stalk with its ear: a blade, upright, nodding a little
-        u = [(r() - 0.5) * 0.25, (r() - 0.5) * 0.25, 1.0]
-        k = math.sqrt(sum(v * v for v in u))
-        u = [v / k for v in u]
-        out.append(("ball", [x + u[0] * h / 2, y + u[1] * h / 2, u[2] * h / 2], [w * 0.3, w * 0.3, h], u))
-        out.append(("ball", [x + u[0] * h * 0.95, y + u[1] * h * 0.95, u[2] * h * 0.95], [w * 0.35, w * 0.35, h * 0.3], u))
+    elif form == "crop":           # a clump of standing stalks, each with its ear: thin, upright, nodding a little
+        # (one stalk a fifth of a metre thick under a ball for its ear stood as a peg with a knob, 12-02)
+        for _ in range(CROP_STALKS):
+            cx, cy = x + (r() - 0.5) * w * 0.6, y + (r() - 0.5) * w * 0.6
+            u = [(r() - 0.5) * 0.25, (r() - 0.5) * 0.25, 1.0]
+            k = math.sqrt(sum(v * v for v in u))
+            u = [v / k for v in u]
+            ln = h * (0.8 + 0.3 * r())
+            out.append(("ball", [cx + u[0] * ln / 2, cy + u[1] * ln / 2, u[2] * ln / 2],
+                        [BLADE_M * 0.6 * wide, BLADE_M * 0.6 * wide, ln], u))
+            out.append(("ball", [cx + u[0] * ln * 0.93, cy + u[1] * ln * 0.93, u[2] * ln * 0.93],
+                        [BLADE_M * 1.2 * wide, BLADE_M * 1.2 * wide, ln * 0.16], u))
     elif form == "bush":           # a low bush: a few rounded masses grown into one
         out.append(("ball", [x, y, h * 0.4], [w, w, h], None))
         for i in range(2):
