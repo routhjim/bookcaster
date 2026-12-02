@@ -157,12 +157,18 @@ def measure(a, f):
             hp = to_set(c.get_socket_location("head"))
             head_xy = [hp[0] + fx * 0.08, hp[1] + fy * 0.08]
     if f.get("lie"):                   # a lying figure is framed by its length (its height is a newborn's depth: the
-        # cameras stood a hand from its face, 12-02): a figure as tall as it is long, its head at the end it faces
+        # cameras stood a hand from its face, 12-02): a figure as tall as it is long
         L = max(abs(hi[0] - lo[0]), abs(hi[1] - lo[1]))
         H, feet = L, top - L
         cx, cy = (lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2
-        head_xy = [cx + fx * 0.38 * L, cy + fy * 0.38 * L]
+        # (pitched flat, its head lies at the end away from its facing: the cameras saw its feet first, 12-02)
+        head_xy = [cx - fx * 0.38 * L, cy - fy * 0.38 * L]
         eye_z, chin_z = top - 0.03, top - 0.13 * L
+        # its face is up: it is seen from its side, the side toward the room's middle (the cameras stood at its feet)
+        px, py = -fy, fx
+        if px * -cx + py * -cy < 0:
+            px, py = -px, -py
+        fx, fy = px, py
     out = {"feet_z": feet, "head_top_z": top, "eye_z": eye_z, "chin_z": chin_z, "waist_z": feet + 0.60 * H,
            "eye_xy": head_xy, "chest_xy": base[:2], "pelvis_xy": base[:2], "facing": [fx, fy],
            "head_fwd_xy": [fx, fy], "height_m": H, "bounds_set": [lo, hi]}
