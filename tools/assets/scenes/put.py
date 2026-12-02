@@ -148,6 +148,8 @@ def apply(plan: dict, puts: list) -> int:
         held = re.compile(HELD.format(who=re.escape(who)), re.I)
         arms = re.compile(IN_ARMS.format(who=re.escape(who)))
         prev = None
+        timed = put.get("from") is not None or put.get("to") is not None
+        entered = set()                                # (places this timed put has entered someone into)
         for i in ids:
             sh = plan[i][0]
             place = str(sh.get("place") or "")
@@ -161,6 +163,11 @@ def apply(plan: dict, puts: list) -> int:
                 continue
             people = sh.get("people") if isinstance(sh.get("people"), list) else None
             mine = next((q for q in people or [] if isinstance(q, dict) and q.get("name") == who), None)
+            # a put for a stretch of time enters them at the first shot of it, wherever the visit began (an angel put
+            # into 0:24-0:26 of a visit that began at 0:00 was never in any shot, 12-01)
+            if timed and place not in entered:
+                first = True
+            entered.add(place)
             if mine is None and not first:
                 named = False
             else:
