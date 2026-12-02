@@ -15,6 +15,7 @@ lies behind that camera is not in the picture: it is laid as what lies before it
 import hashlib
 import math
 import random
+import re
 
 COLS = ("left", "centre", "right")
 ROWS = ("near", "middle", "far")
@@ -227,8 +228,27 @@ def _sector(col: str, back: bool):
     return (-a1, -a0) if back else (a0, a1)
 
 
-def lay(plan: dict, read: dict, cols: dict = None) -> dict:
+# what the place's own words say covers its ground, as one of the sheet's covers (concept.LAND_COVERS): first match
+SAID_COVERS = (("grain", r"\b(barley|wheat|grain|corn|crops?|harvest)\b"), ("tall grass", r"\btall grass"),
+               ("dry grass", r"\b(dry|dried|parched) grass"), ("straw", r"\b(straw|stubble)\b"),
+               ("short grass", r"\b(grass|meadow|pasture|lawn)\b"))
+
+
+def said_cover(words: str):
+    """The ground cover the place's own words name (its room line, its fixtures), or None."""
+    low = str(words or "").lower()
+    return next((k for k, rx in SAID_COVERS if re.search(rx, low)), None)
+
+
+def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
+    """The plan with the land of its sheet laid round its stage. `said`: the place's own words for it; a near or
+    middle part the sheet shows as bare earth is covered with what they name (the fields' "dry barley and wheat
+    stalks covering the ground" were drawn as a bare yard, and built bare, 12-02)."""
     land = {(c.get("row"), c.get("col")): c for c in (read or {}).get("land") or [] if isinstance(c, dict)}
+    told = said_cover(said)
+    if told:
+        land = {k: (dict(c, cover=told, thick="thick", _said=True)
+                    if k[0] != "far" and c.get("cover") in (None, "bare earth") else c) for k, c in land.items()}
     if len(land) < 6:
         return plan
     if cols is None:
