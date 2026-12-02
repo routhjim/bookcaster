@@ -107,6 +107,19 @@ def plan(spec: dict, library: Path) -> dict:
     LIE_W_M each (a child their height's share of it), a fifth less when they lie close, laid side by side across
     it in the plan's order. Returns {key: bed name}; edits spec."""
     B = beds(library, library / "set" / spec["set"])
+    # a statue laid on a bed (story_keys STATUE: a plain-mesh newborn): at its lie box's middle, on its top, lying
+    # head to foot as the bed's people do (from_plan: "lie_on": the bed, or true: the nearest)
+    for k, c in spec["characters"].items():
+        if not (c.get("asset") and c.get("lie_on")) or not B:
+            continue
+        n = c["lie_on"] if c["lie_on"] in B else \
+            min(B, key=lambda b_: math.dist(B[b_]["pos"], (c.get("position") or [0, 0])[:2]))
+        fr = B[n]["frame"]
+        c["position"] = [round(fr["centre_xy"][0], 3), round(fr["centre_xy"][1], 3),
+                         round(float(B[n]["sup"]["box"]["top_z_m"]), 3)]
+        c["facing"] = [round(fr["facing"][0], 4), round(fr["facing"][1], 4)]
+        c.pop("lie_on", None)
+        c["_lie"] = {"bed": n, "top_z_m": B[n]["sup"]["box"]["top_z_m"]}
     wid = {n: b["sup"]["box"]["x_m"][1] - b["sup"]["box"]["x_m"][0] for n, b in B.items()}
     need = lambda k: LIE_W_M * float(spec["characters"][k].get("scale") or 1.0)        # noqa: E731
     taken, cjs = {}, {}

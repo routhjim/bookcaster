@@ -1887,6 +1887,14 @@ def main():
                             "facing": v["facing"], "facing_to": v.get("facing_to"),
                             "pose": pz if pz in crt[k]["poses"] else crt[k]["poses"][0]}
                 continue
+            if cv.get("statue"):         # a statue (story_keys STATUE): its plain mesh placed where the pass puts them
+                # (aloft: that high over the ground; lying: on the top of the bed it is laid in, scenes/lying.py)
+                c = {"asset": cv["id"], "statue": cv["statue"], "facing": v["facing"], "facing_to": v.get("facing_to"),
+                     "position": list(v["position"][:2]) + ([float(cv["aloft_m"])] if cv.get("aloft_m") else [])}
+                if v.get("pose") == "lying" or cv["statue"] == "lying":
+                    c["lie_on"] = v.get("bed") or True
+                chars[k] = c
+                continue
             # a wardrobe variant built as its own figure (its own stances made from it): staged from that figure
             vfig = own_variant(library, cv.get("base") or cv["id"], var)
             if var and ((cv.get("worn") or {}).get(var) or {}).get("head_on"):

@@ -772,6 +772,14 @@ OPEN_ROUND_WORDS = {
 
 
 BABY_UNDER = 2             # years: younger, a person is said to the keys as a baby
+# A STATUE (12-01): someone a rigged grown body cannot be -- a newborn (a grown MetaHuman scaled to 0.29 came out a
+# small adult, too big in the manger), or a winged being (no rig has wings) -- is made as a plain-mesh figure from
+# their own words (a library prop through places/generate.py, picture -> TRELLIS) and staged as one: scene.py's
+# "asset" figures get their own depth pass, so the redraw still gives them their own region and LoRA.
+WINGED = re.compile(r"\b(angel|angelic|archangel|seraph|cherub|winged|wings?)\b", re.I)
+STATUE_BABY_M = 0.55       # a swaddled newborn's length
+STATUE_WINGED_M = 3.0      # a winged being with its wings spread: its longest reach
+ALOFT_M = 2.4              # how high a winged being is staged above the ground (its lowest point)
 
 
 def person_noun(look: str) -> str:
@@ -981,6 +989,22 @@ class Story:
         return C.LIBRARY / "set" / self.places[place]["set"]
 
     # ------------------------------------------------------------ the cast's facts, from the book
+    def statue_of(self, name: str) -> dict | None:
+        """How this person is made when they are a statue (BABY / WINGED above): {"kind": "lying" | "aloft", "look":
+        the words drawn, "longest_m", "aloft_m"?}; None for a figure."""
+        look = str(self.look["characters"].get(name) or "")
+        sys.path.insert(0, str(HERE / "sets"))
+        from place_build import no_likeness
+        if person_noun(look) == "baby":
+            return {"kind": "lying", "longest_m": STATUE_BABY_M,
+                    "look": "a tiny newborn baby lying on its back, asleep, eyes closed, " + no_likeness(look)
+                    + "; the whole baby seen from above at three quarters, its face up" + ALONE}
+        if WINGED.search(look):
+            return {"kind": "aloft", "longest_m": STATUE_WINGED_M, "aloft_m": ALOFT_M,
+                    "look": no_likeness(look) + "; standing upright, arms open, great feathered wings spread wide "
+                    "to each side, the whole figure from head to feet seen from the front" + ALONE}
+        return None
+
     def person(self, name: str) -> dict:
         """A person's build facts from the book: look line, sheet, LoRA, trigger, and the redraw's words."""
         sl = slug_of(name)
@@ -1007,11 +1031,12 @@ class Story:
                     "words": {"noun": noun, "trigger": b["trigger"], "lora": b["lora"], "pos": "its", "subj": "it",
                               "sheet": str(sheets[0]) if sheets else b["sheet"], "wear": "", "worn_sheets": {},
                               "wear_back": f"the back of the {noun}", "back_detail": "", "creature": True}}
+        st_ = self.statue_of(name)
         return {"look": look, "sheet": str(sheets[0]) if sheets else b["sheet"], "lora": b["lora"],
                 "trigger": b["trigger"], "noun": noun, "slug": sl,
                 "words": {"noun": noun, "trigger": b["trigger"], "lora": b["lora"],
                           "sheet": str(sheets[0]) if sheets else b["sheet"], "wear": wear, "worn_sheets": worn,
-                          "as": look_person(look),
+                          "as": look_person(look), **({"statue": st_["kind"]} if st_ else {}),
                           "wear_back": f"the back of {pos} {short} and the back of {pos} head",
                           "back_detail": f"the back of {pos} {short}"}}
 
@@ -1714,6 +1739,39 @@ class Story:
             (C.LIBRARY / "character" / self.cast[name] / "character.json").write_text(json.dumps(rec, indent=1))
         return rec["clothed"].get("clothed") is False
 
+    def statues(self) -> dict:
+        """{name: {"asset", "look", "kind", "aloft_m"?}}: the people made as statues (work/video/engine/statues.json)."""
+        p = self.work / "statues.json"
+        return json.loads(p.read_text()) if p.exists() else {}
+
+    def _cast_statue(self, place, name) -> dict | None:
+        """The person made once for the book as a plain-mesh figure from their own words (STATUE): a library prop
+        (places/generate.py: drawn, shaped, baked, imported), made again when the words change. -> the statue's
+        record, None when it could not be made."""
+        want = self.statue_of(name)
+        have = self.statues().get(name)
+        if have and have.get("look") == want["look"] and (C.LIBRARY / "prop" / have["asset"] / "asset.json").exists():
+            return have
+        pr = self.person(name)
+        w = self.work / "cast" / pr["slug"] / "statue"
+        w.mkdir(parents=True, exist_ok=True)
+        pcs = [{"id": "s1", "kind": "hand_thing", "longest_m": want["longest_m"], "look": want["look"]}]
+        (w / "spec.json").write_text(json.dumps({"pieces": pcs}, indent=1))
+        sh([PY, HERE / "places" / "generate.py", w / "spec.json"], w / "generate.log")
+        sys.path.insert(0, str(HERE / "places"))
+        import pieces as P
+        r = P.resolve(pcs, P.load_records(C.LIBRARY))["pieces"][0]
+        if r["status"] != "library":
+            log(f"{place}: {name}'s statue could not be made (see {w / 'generate.log'})")
+            return None
+        rec = {"asset": r["asset_id"], "look": want["look"], "kind": want["kind"],
+               **({"aloft_m": want["aloft_m"]} if want.get("aloft_m") else {})}
+        allr = self.statues()
+        allr[name] = rec
+        (self.work / "statues.json").write_text(json.dumps(allr, indent=1))
+        log(f"{place}: {name} is made as a statue ({want['kind']}): {r['asset_id']}")
+        return rec
+
     def _cast_creature(self, place, name) -> bool:
         """A creature of the book is the library's rigged creature made for its look: the directing model picks it
         among the rigged creatures from the look line and their own descriptions (characters/creature_cast.py); the
@@ -1808,14 +1866,19 @@ class Story:
                 if p["name"] in poses:
                     poses[p["name"]].add(str(p.get("pose") or ""))
         creat = {n for n in people if self.person(n).get("creature")}
+        statue = {n: r for n in people if n not in creat and self.statue_of(n) and (r := self._cast_statue(place, n))}
+        stat_want = {n for n in people if n not in creat and self.statue_of(n)}     # (made or not: never a figure)
         sys.path.insert(0, str(HERE / "img3d")) if str(HERE / "img3d") not in sys.path else None
         import cast_char as CC
-        shared = CC.shared_assets(C.LIBRARY, [self.cast[n] for n in people if n in self.cast and n not in creat])
+        shared = CC.shared_assets(C.LIBRARY, [self.cast[n] for n in people if n in self.cast and n not in creat
+                                              and n not in stat_want])
         import img3d as I3
         phased = [] if I3.serve_build() else None             # (figures to draw and shape: made in phases below)
         for name in people:                                   # the figures
             if name in creat:                                 # (a creature: a library creature, not a figure)
                 self._cast_creature(place, name)
+                continue
+            if name in stat_want:                             # (a statue: made above, not a figure)
                 continue
             fid, w, base = self._cast_cmd(name)
             if fid in shared:
@@ -1887,10 +1950,17 @@ class Story:
         # redraw draws them from their own sheet and words, so only the pose and the place are the stand-in's
         fem = lambda n: self.person(n)["noun"] in ("woman", "girl")                  # noqa: E731
         # (a creature stands in for nobody and has no stand-in)
-        built = sorted((n for n in self.cast if self._built(n) and not CRE.is_id(self.cast[n])),
+        built = sorted((n for n in self.cast if n not in stat_want and self._built(n) and not CRE.is_id(self.cast[n])),
                        key=lambda m: m not in people)
         out, need = {}, {}
         for k, n in enumerate(people):
+            if n in stat_want:                                # a statue stands in for nobody and has no stand-in
+                if n in statue:
+                    out[n] = {"key": "abcdefgh"[k], "id": statue[n]["asset"], "statue": statue[n]["kind"],
+                              **({"aloft_m": statue[n]["aloft_m"]} if statue[n].get("aloft_m") else {})}
+                else:
+                    log(f"{place}: {n} (a statue) could not be made; staged without them")
+                continue
             own = n if self._built(n) else None if n in creat else next((m for m in built if fem(m) == fem(n)), None)
             if not own:
                 log(f"{place}: {n} has no figure and no stand-in; staged without them")
@@ -1918,7 +1988,7 @@ class Story:
         # the book's change of clothes: each outfit worn here as its own figure (a variant of the person's), the
         # wardrobe on the chapter's clock for the staging pass, and each outfit's words and sheet for the redraw
         for n in people:
-            if n in creat or n not in out or out[n].get("stand_in") or not self.wardrobe(n):
+            if n in creat or n in stat_want or n not in out or out[n].get("stand_in") or not self.wardrobe(n):
                 continue
             vs = self._cast_variants(place, n)
             out[n]["wardrobe"] = [{k: r[k] for k in ("t", "variant", "id", "dress")} for r in self.wardrobe(n)]
