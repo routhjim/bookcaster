@@ -54,6 +54,8 @@ MEAN = torch.tensor([123.675, 116.28, 103.53]).view(3, 1, 1)
 STD = torch.tensor([58.395, 57.12, 57.375]).view(3, 1, 1)
 SCORE = 0.35             # a confident key point (RTMW SimCC score)
 ARM_TOL = 0.09           # of the person's height in frame
+LETTERS_Q = ("Are there any written words, letters or captions painted into this picture, as text over it or on a "
+             "sign? Answer yes or no.")
 UNCLOTHED_Q = ("Is any person in this picture naked, or shown with a bare chest, bare belly or bare hips? "
                "Answer yes or no.")
 NECK_TOL = 1.2           # longer than a reference by more than this factor fails
@@ -370,6 +372,9 @@ def check_list(cfg, pose, det, judge, dev, t0):
             # asked once, as the figure drawings are (a shepherd's figure was shaped naked, 12-01)
             a_ = judge.ask(Image.open(it["redraw"]).convert("RGB"), UNCLOTHED_Q, 3).strip().lower()
             r["unclothed"] = a_.startswith("yes")
+        if judge is not None:
+            # never a key with words painted into it (a LoRA's trigger word was drawn as a sign over the room, 12-02)
+            r["lettered"] = judge.ask(Image.open(it["redraw"]).convert("RGB"), LETTERS_Q, 3).strip().lower().startswith("yes")
         imgs = {"redraw": load(it["redraw"], dev)}
         for kk in ("engine", "depth"):
             if it.get(kk):

@@ -62,3 +62,14 @@ def test_a_key_with_someone_unclothed_is_never_kept(tmp_path):
     row = AC.pick_one("k1", f0, None, tmp_path, {})
     assert row["path"] is None and "unclothed" in row["no_key"]
     assert AC.pick_one("k1", AC.item_fails({"people": {}, "unclothed": False}), None, tmp_path, {})["path"]
+
+
+def test_a_key_with_words_painted_into_it_is_never_kept(tmp_path):
+    # (12-02: a LoRA's trigger word was drawn as a sign over the stable's back wall)
+    sys.path.insert(0, str(A / "redraw"))
+    import accept as AC
+    f0 = AC.item_fails({"people": {}, "lettered": True})
+    assert f0 == {"picture": ["lettered"]}
+    row = AC.pick_one("k1", f0, None, tmp_path, {})
+    assert row["path"] is None and "words painted" in row["no_key"]
+    assert AC.pick_one("k1", AC.item_fails({"people": {}, "lettered": False}), None, tmp_path, {})["path"]
