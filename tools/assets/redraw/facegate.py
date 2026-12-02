@@ -29,7 +29,7 @@ HUMAN_Q = ("The picture shows the head of one character in a film frame. What is
 HUMAN_YES = ("human",)
 HUMAN_NO = ("creature", "statue", "mask", "none")
 
-BLOCKING = ("human face", "unclothed")   # accept.py failures(): a try with one of these is never a key
+BLOCKING = ("human face", "unclothed", "lettered")   # accept.py failures(): a try with one of these is never a key
 NO_KEY_WHY = "no try drew {who} with a human face"
 
 
