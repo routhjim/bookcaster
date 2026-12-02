@@ -2289,6 +2289,9 @@ def main():
             (odir / "staged.json").write_text(Path(prev).read_text())
         return rc
     prev = json.loads(Path(a.prev).read_text()).get("positions") if a.prev and Path(a.prev).exists() else None
+    # (plan points: a statue's staged position carries its height, and a 3-number point failed the distance checks
+    # against the 2-number marks, 12-01)
+    prev = {k: list(v[:2]) for k, v in prev.items() if isinstance(v, (list, tuple))} if prev else prev
     relook = list(groups)[0] if len(groups) == 1 else None
     if relook:
         look_at(spec, relook)
