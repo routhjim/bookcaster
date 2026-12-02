@@ -57,3 +57,8 @@ def test_a_try_without_the_shots_subject_is_no_key():
     assert speakers.subject_missing(c, ["a (named for the shot) is not in the picture"])
     assert not speakers.subject_missing(c, ["b (named for the shot) is not in the picture"])
     assert not speakers.subject_missing({"subject": None, "speaker": None}, ["a (named for the shot) is not in the picture"])
+
+
+def test_a_try_that_cuts_off_the_shots_subject_is_no_key():
+    assert speakers.subject_missing({"subject": "c"}, ["c (the shot is about c) is cut by the frame's edge"])
+    assert not speakers.subject_missing({"subject": "c"}, ["a (the shot is about a) is cut by the frame's edge"])

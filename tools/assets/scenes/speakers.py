@@ -1383,6 +1383,10 @@ def two_shot_candidates(c, shot, spk, lis, subjects, res, room, line, est_side, 
         cm = (subjects.get(k) or {}).get("measured") or {}
         if cm.get("creature") and "eye_z" in cm:   # a creature's head from its own height and from over it (a rock
             zs |= {round(cm["eye_z"], 2), round(cm["eye_z"] + head_size(cm), 2)}   # before it, a man under it)
+        elif "eye_z" in cm and not cm.get("lying") and SHORT_EYE_M > cm["eye_z"] > 0.3:
+            # someone shorter than the grown (a child): from their own eye height too. From a man's eye height a
+            # metre off, every close of a boy of 1.37 m cut off his head, and no key had his face (12-02)
+            zs |= {round(cm["eye_z"] + 0.05, 2)}
     # the standpoints, aims and lenses to try, in the order they are tried ...
     cells = []
     for x in xr:
@@ -1587,6 +1591,9 @@ FILL_MAX = 0.95              # a person or creature whose own pixels cover this 
 STILL_DARK = 10.0            # a still's mean brightness (of 255) under this: nearly black (story_keys.KEY_DARK)
 BACK_FACTOR = 1.5            # a still that failed for either is re-framed at least this much farther from its subject
 TOO_NEAR = "the camera is too near"    # (the words story_keys.keyless reads as an unreadable staging)
+
+
+SHORT_EYE_M = 1.4          # eyes lower than this: a child (a grown figure's are at about 1.55-1.7 m)
 
 
 def head_size(m) -> float:
@@ -1948,7 +1955,8 @@ def fallback_camera(ms: list, room, tried=(), _fore=(), _arc: float | None = Non
     r0 = max(1.5, 1.15 * spread / math.tan(half_fov))
     # (a creature among them is seen from its head's height too and from as far as its head's size asks
     # (creature_view_why): from 1.6 m, 3 m off, the wide was under a beast's head, black, 11-17)
-    zs = [1.6] + sorted({round(m["eye_z"], 2) for m in ms if m.get("creature")} - {1.6})
+    zs = [1.6] + sorted({round(m["eye_z"], 2) for m in ms if m.get("creature")
+                         or (not m.get("lying") and SHORT_EYE_M > m.get("eye_z", 9) > 0.3)} - {1.6})
     # from before the first one's face round to behind them (the first clear standpoint of a plain sweep stood a
     # pace behind the listener: her back was 71% of the frame, the speaker unseen, and the shot had no key, 11-19),
     # and never with another of them standing in the line to the first one's eyes
@@ -2005,7 +2013,10 @@ def subject_missing(c: dict, why: list) -> bool:
     """A try the shot's own subject (whom it is about, else its speaker) is not in at all: no key of that shot. Kept
     as the least bad, ten keys of the stable were the planks of a door frame with the baby behind them (12-02)."""
     who = c.get("subject") or c.get("speaker")
-    return bool(who) and f"{who} (named for the shot) is not in the picture" in why
+    # (... or cut by the frame: a boy's head out of the top of every try, his face nowhere, and every key of him was
+    # thrown away for want of a face, 12-02)
+    return bool(who) and (f"{who} (named for the shot) is not in the picture" in why
+                          or f"{who} (the shot is about {who}) is cut by the frame's edge" in why)
 
 
 def fallback_people(c: dict, subjects: dict) -> list:
