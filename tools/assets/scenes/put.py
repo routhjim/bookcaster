@@ -176,7 +176,8 @@ def apply(plan: dict, puts: list) -> int:
                     # a shot that listed nobody (it carries the people of the shot before) lists its own first: a
                     # list of the put one alone made a talk shot of the put baby, its singer never staged (12-02:
                     # four of the Shepherd's lines framed the manger and were dropped)
-                    if people is None:
+                    # (an empty list is the same: 12-03, three talk shots with "people": [] still lost the Shepherd)
+                    if not people:
                         sh["people"] = [{"name": n} for n in sh.get("who") or [] if isinstance(n, str) and n != who]
                     sh["people"].append(mine)
                 named = True
