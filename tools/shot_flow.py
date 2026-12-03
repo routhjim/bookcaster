@@ -7185,11 +7185,19 @@ def supplied_keys(book: Path, stem: str, plan: Path, keys: Path, ids: list, log=
             e = byid.get(s["id"].rsplit("_s", 1)[0]) or {}
             spk = R_.person(e.get("speaker")) or MF._cast_name(e.get("speaker"), listed, []) or e.get("speaker")
             if spk not in vis:
-                STOPPED[s["id"]] = (f"its line is spoken by {spk!r}, who is not in its key: the key shows {vis} "
-                                    f"(the plan listed {listed})")
-                log(f"!!! {s['id']}: NOT RENDERED: {STOPPED[s['id']]}")
-                continue
-            s["key_speaker"] = spk
+                # a shot with its own action words (one directed by hand: "Mary, close: she bends over the manger")
+                # is a cutaway, the line heard over it: an action clip of its key (12-02: 2:46 was dropped and the
+                # shot before held, as for a key that lost its speaker)
+                if vis and str(s.get("action") or "").strip():
+                    s["kind"], s["cutaway"] = "action", True
+                    log(f"{s['id']}: a cutaway: {spk!r}'s line over its key of {vis} (its own action)")
+                else:
+                    STOPPED[s["id"]] = (f"its line is spoken by {spk!r}, who is not in its key: the key shows {vis} "
+                                        f"(the plan listed {listed})")
+                    log(f"!!! {s['id']}: NOT RENDERED: {STOPPED[s['id']]}")
+                    continue
+            if s["kind"] == "talk":
+                s["key_speaker"] = spk
             if s.get("ots") and (s["ots"] not in vis or len(vis) < 2):
                 log(f"!!! {s['id']}: the plan has it over the shoulder of {s['ots']!r}, the key shows {vis}: "
                     f"taken as the key shows it")

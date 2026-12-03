@@ -173,7 +173,12 @@ def apply(plan: dict, puts: list) -> int:
             else:
                 if mine is None:
                     mine = {"name": who}
-                    sh.setdefault("people", []).append(mine)
+                    # a shot that listed nobody (it carries the people of the shot before) lists its own first: a
+                    # list of the put one alone made a talk shot of the put baby, its singer never staged (12-02:
+                    # four of the Shepherd's lines framed the manger and were dropped)
+                    if people is None:
+                        sh["people"] = [{"name": n} for n in sh.get("who") or [] if isinstance(n, str) and n != who]
+                    sh["people"].append(mine)
                 named = True
                 if mine.get("at") != at or mine.get("pose") != pose:
                     changed.add(i)
