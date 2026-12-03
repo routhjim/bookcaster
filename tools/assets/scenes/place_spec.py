@@ -187,6 +187,10 @@ def prompt(place: str, phr: list, actions: list, psg: str, period: str = "") -> 
         'story\'s people carry; no weather or sky; nothing seen outside it>, '
         '"fixtures": [<2 to 5 short names of things built into this place a viewer must see in every wide picture>], '
         '"crowd": <the unnamed people always there, or "" when none>, '
+        '"beasts": [<the animals that stand in this place: each one the passage or a shot line puts here, and those '
+        'such a place keeps in that time and country (a stable its donkey and its sheep or ox, a byre its cows, a '
+        'stable yard its horses); one plain name per animal, as many times as there are of it (e.g. "donkey", '
+        '"sheep", "sheep"); never one of the story\'s named people or creatures; [] for a place that keeps none>], '
         '"outside": <one phrase: what is seen outside this place, through its windows or canopy, as the text and the '
         'shot lines tell it; "" when they say nothing of it>, '
         '"schema": "place_spec/1", "place": <the place name>, "kind": <one of ROOM_KINDS>, '
@@ -302,6 +306,9 @@ def validate(spec, phr: list) -> list:
         for p in spec.get("pieces") or []:
             if isinstance(p, dict) and p.get("against") not in ("free", NOT):
                 f.append(f'piece {p.get("id")}: a place of the kind "outdoors" has no walls: against must be "free"')
+    bs = spec.get("beasts", [])
+    if not (isinstance(bs, list) and all(isinstance(b, str) and 0 < len(b.split()) <= 3 for b in bs)) or len(bs) > 8:
+        f.append('"beasts" must be a list of at most 8 plain animal names, one per animal ([] when none)')
     lp = spec.get("land_places", {})
     if not isinstance(lp, dict) or not all(isinstance(v, str) and v.strip() for v in lp.values()):
         f.append('"land_places" must be an object {phrase: a few words for that part of the land}')

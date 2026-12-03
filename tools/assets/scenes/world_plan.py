@@ -230,7 +230,42 @@ def spot_ids(spec: dict) -> list:
     return [p["id"] for p in s.get("pieces") or [] if p.get("id")]
 
 
+def beasts_of(spec: dict) -> dict:
+    """{animal: how many} that stand in the place, as its spec says (12-02: a stable had none, though its song's
+    sheep made a chorus there: the plan was only told that a place has "the beasts that live there")."""
+    out = {}
+    for b in spec.get("sheet", spec).get("beasts") or []:
+        if isinstance(b, str) and b.strip():
+            k = b.strip().lower()
+            out[k] = out.get(k, 0) + 1
+    return out
+
+
+def beast_word(name: str) -> str:
+    """An animal's name as one plain word for matching ("a grey donkey" -> "donkey", "sheep" -> "sheep")."""
+    ws = re.findall(r"[a-z]+", str(name).lower())
+    w = ws[-1] if ws else ""
+    return w[:-1] if w.endswith("s") and not w.endswith("ss") and len(w) > 3 else w
+
+
+def beasts_missing(plan: dict, spec: dict) -> list:
+    """[(animal, how many more)] the place's animals the plan's beast parts lack."""
+    have = {}
+    for p in plan.get("parts") or []:
+        if isinstance(p, dict) and p.get("kind") == "beast":
+            w = beast_word(p.get("name") or "")
+            have[w] = have.get(w, 0) + 1
+    return [(b, n - have.get(beast_word(b), 0)) for b, n in beasts_of(spec).items() if have.get(beast_word(b), 0) < n]
+
+
 def prompt(spec: dict, concept: dict | None, time: str, mood: str = "", period: str = "") -> str:
+    return _prompt(spec, concept, time, mood, period) + (
+        "The animals that stand in this place, each its own \"beast\" part (named for the animal, at the side or "
+        "back of the place, clear of the spots where people stand): "
+        + ", ".join(f"{n} {b}" for b, n in beasts_of(spec).items()) + ".\n" if beasts_of(spec) else "")
+
+
+def _prompt(spec: dict, concept: dict | None, time: str, mood: str = "", period: str = "") -> str:
     s = spec.get("sheet", spec)
     seen = ""
     if concept and concept.get("shows"):
@@ -871,7 +906,10 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             fl = [f"the answer was too long and was cut off before its end: write far fewer parts (at most "
                   f"{MAX_DRESSING} dressing parts, the large masses as few big parts), the whole plan complete"]
         if not fl:
-            bare = thin(plan, drawn)
+            # (a place's animals left out are asked for as what it lacks, never a fault that loses the world)
+            bare = thin(plan, drawn) + [f'the place has {k} more {b} than the plan builds: each a "beast" part named '
+                                        f'"{b}", standing at the side or back of the place, clear of the spots'
+                                        for b, k in beasts_missing(plan, spec)]
             if not bare:
                 return plan, [], n + 1
             good, fl = (plan, bare), bare          # (kept: a later answer may add things and break a rule)
