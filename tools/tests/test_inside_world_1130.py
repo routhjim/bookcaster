@@ -302,7 +302,7 @@ def test_the_things_of_a_world_are_real_props_made_a_few_at_a_time_their_solids_
     pieces2, less2 = PB.world_props(spec, plan, records=have)
     assert "rack" not in [q["name"] for q in less2["parts"]] and len(less2["parts"]) == len(plan["parts"]) - 1
     assert rack["at_xy"] == [-3.0, 2.0] and any(p["look"] == rack["look"] for p in pieces2)
-    assert "nothing built over it" in json.dumps(P.generation_request({"id": "p1", "kind": "cradle", "look": "a cot of withies"}, K))
+    assert "nothing over it" in json.dumps(P.generation_request({"id": "p1", "kind": "cradle", "look": "a cot of withies"}, K))
 
 
 def test_a_prop_is_shaped_from_its_own_picture_in_the_places_sheet(tmp_path):
