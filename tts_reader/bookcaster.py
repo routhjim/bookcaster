@@ -2181,7 +2181,10 @@ def run_mannequin_job(book: Path, chapter: str | None, span: str | None, keys_on
         return 0
     except (Exception, SystemExit) as exc:                    # noqa: BLE001 - said in the status, not lost
         # (10-25: the LTX memory floor's sys.exit left the status "stopped", the reason only in the journal)
-        log(f"{flow} flow failed: {exc}")
+        log(f"{flow} flow failed: {exc!r}")
+        import traceback                                       # (12-02: a bare KeyError 'lying' said nothing of where)
+        for ln in traceback.format_exc().rstrip().splitlines()[-14:]:
+            log(f"  {ln}")
         _set_status(book, state="failed", step=f"{flow} flow: {exc}"[:300])
         return 1
     finally:
