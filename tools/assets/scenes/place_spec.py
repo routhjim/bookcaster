@@ -881,6 +881,35 @@ def time_of_day(plan: dict, all_ids: list, timeline: list, place: str, url: str,
     return next((t for t in TIMES if re.search(rf"\b{t}\b", w)), "")
 
 
+# the beasts a place of this name always keeps (12-03: the spec model left a stable without its donkey though the
+# prompt named it as the example)
+PLACE_KEEPS = [(r"\b(stable|barn)s?\b(?!\s+yard)", "donkey"), (r"\b(byre|cowshed|cow ?barn)s?\b", "cow")]
+
+
+def _bword(name) -> str:
+    ws = re.findall(r"[a-z]+", str(name).lower())
+    w = ws[-1] if ws else ""
+    return w[:-1] if w.endswith("s") and not w.endswith("ss") and len(w) > 3 else w
+
+
+def settle_beasts(beasts, place: str, shots: list, names) -> list:
+    """The spec's animals made sure: one per cast creature the place's shots name is dropped (12-03: "dog" beside
+    Old Eli's Dog gave the stable two dogs), and the animal a place of its name keeps is added when missing."""
+    out = [b.strip() for b in beasts or [] if isinstance(b, str) and b.strip()]
+    text = json.dumps(shots).lower()
+    for n in names or ():
+        w = _bword(n)
+        if not w or str(n).lower() not in text:
+            continue
+        i = next((k for k, b in enumerate(out) if _bword(b) == w), None)
+        if i is not None:
+            out.pop(i)
+    for pat, keep in PLACE_KEEPS:
+        if re.search(pat, str(place).lower()) and not any(_bword(b) == keep for b in out):
+            out.insert(0, keep)
+    return out[:8]
+
+
 def write(plan: dict, all_ids: list, timeline: list, place: str, url: str, cache: Path, period: str = "") -> dict:
     ids = place_shots(plan, all_ids, place)
     names = {p["name"] for s in all_ids for p in plan[s][0].get("people") or []}
@@ -905,6 +934,8 @@ def write(plan: dict, all_ids: list, timeline: list, place: str, url: str, cache
             advised = True
             text += ("A room of this kind usually also has: " + ", ".join(usual) + ". Add those that suit this place "
                      "(as pieces with a look and against, no phrases needed) and write the whole JSON again.\n")
+    if isinstance(spec, dict):
+        spec["beasts"] = settle_beasts(spec.get("beasts"), place, [plan[i][0] for i in ids], names)
     if isinstance(spec, dict) and not faults:
         fl = open_floor(spec, phr, acts, url, cache)
         if fl:
