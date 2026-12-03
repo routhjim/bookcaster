@@ -596,7 +596,8 @@ def _pose_hold(cx, s: dict) -> str:
     standing and does not change in this shot (the video model's words: a plain description, never a name)."""
     out = []
     for w, c in (s.get("pose_held") or {}).items():
-        if c == "stand" or (s.get("pose_after") or {}).get(w, c) != c:
+        c, ca = pose_cat(c) or c, (s.get("pose_after") or {}).get(w)
+        if c == "stand" or c not in POSE_WORDS or (ca and (pose_cat(ca) or ca) != c):
             continue
         first = describe(RG.Book(cx.book), w, _shot_dress(cx, s)) + _side(s, w)
         out.append(f" {first[0].upper() + first[1:]} stays {POSE_WORDS[c]} throughout.")
@@ -7197,7 +7198,9 @@ def supplied_keys(book: Path, stem: str, plan: Path, keys: Path, ids: list, log=
         s["who"], s["others"] = vis, []
         for k in ("pose_held", "pose_after", "pose_end"):
             if isinstance(s.get(k), dict):
-                s[k] = {w: c for w, c in s[k].items() if w in vis}
+                # (as the short pose names: 12-02 a hand-put "Baby Jesus in the manger" came as "lying" and the
+                # video step's POSE_WORDS["lying"] failed the whole video)
+                s[k] = {w: pose_cat(c) or c for w, c in s[k].items() if w in vis}
         KEY_PEOPLE[s["id"]] = len(vis)
         KEY_SIDES[s["id"]] = key_sides(vis, bx)
         if bx:
