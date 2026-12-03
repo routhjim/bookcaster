@@ -40,6 +40,7 @@ import random
 import re
 import shutil
 import subprocess
+import tempfile
 import sys
 import time
 from pathlib import Path
@@ -775,21 +776,52 @@ def gen_jobs_mesh(c: Char, model: str | None, motions: list[str], n: int, main_o
     return jobs
 
 
-def draw(jobs: list[dict], out_dir: Path) -> None:
-    todo = [j for j in jobs if not Path(j["path"]).exists()]
-    if not todo:
+DRAW_STALL_S = 900      # (12-03: a GPU wedge left qwen_image at 100% busy for 6.5 h after its 1st picture)
+DRAW_TRIES = 3
+
+
+def _run_draw(jf: Path, out_dir: Path, paths: list[Path], stall_s: float, cmd=None) -> tuple[int | None, str]:
+    """Run the drawer; kill it when no new picture lands for *stall_s* (model load included). Returns
+    (rc, output); rc None = killed as stalled."""
+    cmd = cmd or [sys.executable, "-I", str(HERE / "qwen_image.py"), str(jf), str(out_dir)]
+    with tempfile.TemporaryFile("w+") as fo:
+        p = subprocess.Popen(cmd, env=gpu_env(), stdout=fo, stderr=subprocess.STDOUT, text=True)
+        seen, last = sum(q.exists() for q in paths), time.time()
+        while p.poll() is None:
+            time.sleep(min(10.0, stall_s / 4))
+            n = sum(q.exists() for q in paths)
+            if n > seen:
+                seen, last = n, time.time()
+            elif time.time() - last > stall_s:
+                p.kill()
+                p.wait()
+                fo.seek(0)
+                return None, fo.read()
+        fo.seek(0)
+        return p.returncode, fo.read()
+
+
+def draw(jobs: list[dict], out_dir: Path, stall_s: float = DRAW_STALL_S, cmd=None) -> None:
+    for attempt in range(1, DRAW_TRIES + 1):
+        todo = [j for j in jobs if not Path(j["path"]).exists()]
+        if not todo:
+            return
+        need_mem(15)
+        jf = out_dir / f"jobs_{int(time.time())}.json"
+        jf.write_text(json.dumps(todo, indent=1))
+        t = time.time()
+        rc, out = _run_draw(jf, out_dir, [Path(j["path"]) for j in todo], stall_s, cmd)
+        (out_dir / "draw.log").open("a").write(out[-20000:])
+        if rc is None:
+            log(f"!!! the drawer made no picture in {stall_s:.0f} s: killed (try {attempt}/{DRAW_TRIES})")
+            continue
+        if rc:
+            sys.stderr.write(out[-3000:])
+            sys.exit("qwen_image failed")
+        log(f"drew {len(todo)} pictures in {time.time() - t:.0f} s")
         return
-    need_mem(15)
-    jf = out_dir / f"jobs_{int(time.time())}.json"
-    jf.write_text(json.dumps(todo, indent=1))
-    t = time.time()
-    r = subprocess.run([sys.executable, "-I", str(HERE / "qwen_image.py"), str(jf), str(out_dir)],
-                       env=gpu_env(), capture_output=True, text=True)
-    (out_dir / "draw.log").open("a").write(r.stderr[-20000:] + r.stdout)
-    if r.returncode:
-        sys.stderr.write(r.stderr[-3000:])
-        sys.exit("qwen_image failed")
-    log(f"drew {len(todo)} pictures in {time.time() - t:.0f} s")
+    if any(not Path(j["path"]).exists() for j in jobs):
+        sys.exit(f"qwen_image stalled {DRAW_TRIES} times")
 
 
 # --- judging ------------------------------------------------------------------------------------------
