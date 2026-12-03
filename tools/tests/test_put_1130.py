@@ -38,6 +38,11 @@ def test_a_put_into_a_shot_that_listed_nobody_keeps_the_shots_own_people():
     plan = json.loads(json.dumps(PLAN))
     PUT.apply(plan, [{"who": "Tam", "at": "in the cot", "pose": "lying", "place": "byre"}])
     assert [q["name"] for q in plan["talk-00m20s-000200"][0]["people"]] == ["Ann", "Tam"]
+    # 12-03: "people": [] is the same as no list (three of the Shepherd's lines still lost him)
+    plan = json.loads(json.dumps(PLAN))
+    plan["talk-00m20s-000200"][0]["people"] = []
+    PUT.apply(plan, [{"who": "Tam", "at": "in the cot", "pose": "lying", "place": "byre"}])
+    assert [q["name"] for q in plan["talk-00m20s-000200"][0]["people"]] == ["Ann", "Tam"]
 
 
 def test_a_put_with_no_place_is_for_where_the_thing_is_and_a_time_bounds_it():
