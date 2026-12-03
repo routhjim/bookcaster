@@ -32,6 +32,14 @@ def test_a_person_put_by_hand_is_there_in_every_visit_and_nobody_holds_them():
     assert [q for q in named["people"] if q["name"] == "Ann"][0]["at"] == "near the cot"
 
 
+def test_a_put_into_a_shot_that_listed_nobody_keeps_the_shots_own_people():
+    """12-02: a talk shot carrying the people of the shot before got a list of the put one alone, so its speaker was
+    never staged and the key framed the cot."""
+    plan = json.loads(json.dumps(PLAN))
+    PUT.apply(plan, [{"who": "Tam", "at": "in the cot", "pose": "lying", "place": "byre"}])
+    assert [q["name"] for q in plan["talk-00m20s-000200"][0]["people"]] == ["Ann", "Tam"]
+
+
 def test_a_put_with_no_place_is_for_where_the_thing_is_and_a_time_bounds_it():
     plan = json.loads(json.dumps(PLAN))
     PUT.apply(plan, [{"who": "Tam", "at": "in the cot", "pose": "lying", "place": "", "from": 25.0, "to": 45.0}])

@@ -246,6 +246,13 @@ why = S.STOPPED.get(TALK["id"], "")
 check("... and the message names the speaker, the key's people and the plan's", A in why and B in why and
       "the plan listed" in why and any("NOT RENDERED" in x and TALK["id"] in x for x in logs), why)
 check("... no key was put in place for it", not (b / "work" / "video" / STEM / "shots" / "talk-000100").exists())
+ran.clear(); logs.clear()
+CUT = dict(TALK, action="B bends over the cot and smiles.")
+k = make_keys([TALK["id"]], {TALK["id"]: vis(B)})
+S.supplied_keys(b, STEM, make_plan([CUT], ES), k, [TALK["id"]], log=log, key_people_=True)
+check("12-02: a talk shot with its own action words and no speaker in its key: a cutaway action clip, the line over it",
+      [s["id"] for s in ran[-1][1]] == [TALK["id"]] and ran[-1][1][0]["kind"] == "action"
+      and TALK["id"] not in S.STOPPED and any("cutaway" in x for x in logs), logs)
 OTS = dict(TALK, ots=B)
 ran.clear(); logs.clear()
 k = make_keys([TALK["id"]], {TALK["id"]: vis(A)})
