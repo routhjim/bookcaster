@@ -755,7 +755,8 @@ SHEET_SIZE = (1344, 768)
 FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: the whole of it filling the picture "
               "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
 FLAT_K = 0.25
-SHEET_CUT_REV = 3          # 2: a cut holding another of the place's things is not used; 3: nor one overlapping it (12-04)
+SHEET_CUT_REV = 4          # 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
+#                            4: every box kept, for the sheet to be measured (12-04)
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
 OPEN_WORDS = ("{room} Part of it: {inside} A wide view of the whole place from well back, at eye level: open ground in "
@@ -1473,8 +1474,10 @@ class Story:
         # the place's pieces built from plain solids (solid_pieces): each carries its shape into every build
         sol = ["--solid-pieces", d / "solid_pieces.json"] if (d / "solid_pieces.json").exists() else []
         # each piece's own picture cut from the place's sheet (sheet_props): what its shape is made from
-        srp = ["--sheet-props", d / "world_sheet_props.json"] if (d / "world_sheet_props.json").exists() \
-            and "--world-plan" in [str(x) for x in con] else []
+        srp = (["--sheet-props", d / "world_sheet_props.json"] if (d / "world_sheet_props.json").exists()
+               and "--world-plan" in [str(x) for x in con] else []) + \
+            (["--sheet-depth", d / "world_sheet_depth.json"] if (d / "world_sheet_depth.json").exists()
+             and "--world-plan" in [str(x) for x in con] else [])
         return sh([PY, HERE / "sets" / "place_build.py", d / "place_spec.json", self.places[place]["set"]] + con
                   + drs + sty + sol + srp + list(extra), d / "place_build.log")
 
@@ -1567,6 +1570,33 @@ class Story:
         if kept.exists():
             shutil.copy2(kept, out)
             log(f"{place}: {len(json.loads(out.read_text()))} piece(s) are shaped from their own picture in its sheet")
+        self.sheet_depth(place, kept.with_suffix("") / "boxes.json")
+
+    def sheet_depth(self, place, boxes) -> None:
+        """A room's world sheet measured (img3d/concept_depth.py, the depth model at the image station): the room's
+        width, depth and height and where each thing stands and how big it is, as the drawing has them, into
+        world_sheet_depth.json, which the set builder lays the room out by (sets/place_build.py with_world). The
+        language model's plan guessed them from words: the study was 8 m by 6.5, its bookcases on the side walls
+        and its fireplace small and far, its drawing's room half that, 12-04. Measured once per sheet and its
+        boxes; a sheet that cannot be measured is laid out from its plan, as before."""
+        d = self.d(place)
+        out = d / "world_sheet_depth.json"
+        s = json.loads((d / "place_spec.json").read_text())
+        if str(s.get("kind") or "") in ("", "outdoors") or not Path(boxes).exists():
+            out.unlink(missing_ok=True)
+            return
+        kept = Path(boxes).with_name("depth.json")
+        if not kept.exists():
+            py = os.environ.get("ASSETS_SHELL_PY") or PY
+            line(C.IMAGE_STATION, "shape", f"sheet_depth_{self.places[place]['slug']}", d / "world_sheet_depth.log",
+                 [py, HERE / "img3d" / "concept_depth.py", d / "world_sheet.png", boxes, kept])
+        if kept.exists():
+            shutil.copy2(kept, out)
+            dp = json.loads(out.read_text())
+            log(f"{place}: its sheet measured: room {dp.get('room_m')}, {len(dp.get('things') or {})} thing(s) placed")
+        else:
+            out.unlink(missing_ok=True)
+            log(f"{place}: its sheet could not be measured (world_sheet_depth.log); laid out from its plan")
 
     def step_pieces(self, place):
         d = self.d(place)
