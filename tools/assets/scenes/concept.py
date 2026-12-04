@@ -642,6 +642,32 @@ def read_bare(picture: Path, ask) -> dict:
     return out
 
 
+SET_SEEN_ASK = "Is there a {n} in this picture? Answer yes or no."
+
+
+def sheet_things(shows: list) -> list:
+    """The things a sheet was read to show ("desk; 1; centre; 1.5; wood" -> "desk"), each once, in order."""
+    out = []
+    for ln in shows or []:
+        n = re.sub(r"\s+", " ", str(ln).split(";")[0]).strip().lower()
+        if n and n not in out and len(n) < 40:
+            out.append(n)
+    return out
+
+
+def set_seen(pictures: list, things: list, ask) -> dict:
+    """{"missing": [thing], "seen": {thing: how many of the pictures show it}}: the things a place's drawing shows
+    looked for in its built set's wide pictures; a thing none of them shows is missing (12-04: the study was built
+    with its rug 3 cm across and nothing said so; the user saw it before any check did)."""
+    asks = [{"id": f"{i}|{j}", "image": str(p), "max_new_tokens": 4, "ask": {"seen": SET_SEEN_ASK.format(n=t)}}
+            for i, t in enumerate(things) for j, p in enumerate(pictures)]
+    a = ask(asks) if asks else {}
+    seen = {t: sum(1 for j in range(len(pictures))
+                   if str((a.get(f"{i}|{j}") or {}).get("seen") or "").strip().lower().startswith("y"))
+            for i, t in enumerate(things)}
+    return {"missing": [t for t in things if not seen[t]], "seen": seen}
+
+
 def read_land(picture: Path, ask, horizon: float) -> list:
     import world_land as WL
     if not Path(picture).exists():           # (no picture to cut: no land read, and the world is planned without)
@@ -681,6 +707,16 @@ def main():
         Path(sys.argv[3]).write_text(json.dumps(res, indent=1))
         print(json.dumps({"shows": len(res["shows"])}))
         sys.exit(0 if res["shows"] else 1)
+    if sys.argv[1] == "--set-seen":          # concept.py --set-seen SET_UE_DIR SHEET.json OUT.json: the drawing's
+        pics = sorted(Path(sys.argv[2]).glob("*_wide_*.png"))   # things looked for in the built set
+        things = sheet_things(json.loads(Path(sys.argv[3]).read_text()).get("shows"))
+        try:
+            res = set_seen(pics, things, CH.vl_ask)
+        finally:
+            CH.vl_close()
+        Path(sys.argv[4]).write_text(json.dumps(res, indent=1))
+        print(json.dumps(res))
+        sys.exit(0)
     if sys.argv[1] == "--bare":              # concept.py --bare SHEET SHEET.json: where a room's sheet shows its surfaces bare
         try:
             res = read_bare(Path(sys.argv[2]), CH.vl_ask)
