@@ -2188,6 +2188,7 @@ def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
                 _measured=True)
 
 
+FOLLOW_M = 2.5        # an unmeasured thing moves with a measured one the plan stood within this of it
 WORK_DEEP_K = 0.6     # a thing of the picture is no deeper than this share of its width (its depth is not seen)
 WALL_SIDE = {"north": (1, 1.0), "south": (1, -1.0), "east": (0, 1.0), "west": (0, -1.0)}   # (axis, way)
 
@@ -2230,6 +2231,7 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
     th = (depth or {}).get("things") or {}
     W, D = [float(v) for v in ((depth or {}).get("room_m") or [0, 0])[:2]]
     out = []
+    moved = {}                                     # (id: (where the plan had it, where the drawing has it))
     for p in pieces:
         t = th.get(f"spec:{p.get('id')}")
         if not t or not t.get("xy") or p.get("kind") == "terrain":
@@ -2247,19 +2249,45 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
             deep = min(sz[1], 1.0)                  # (its depth off the wall: a kind's ratio can make it deep)
             xy[ax] = round(sg * (half - deep / 2 - 0.02), 3)
         q = dict(p, at_xy=[round(v, 3) for v in xy])
+        if p.get("at_xy") and p.get("at_z") is None:
+            moved[p.get("id")] = (list(p["at_xy"][:2]), q["at_xy"])
         if t.get("facing"):
             q["facing_xy"] = [round(float(v), 3) for v in t["facing"][:2]]
         if t.get("size_m") and len(t["size_m"]) == 3:
             q["_seen_size_m"] = [round(float(v), 3) for v in t["size_m"]]
+            if isinstance(t.get("raised_m"), (int, float)) and \
+                    (L.PK.get(p.get("kind")) or {}).get("placement") == "floor":
+                # a thing that stands on the floor stands on it, its foot hidden behind what is before it: its height
+                # from the floor to its measured top (the study's bookcases, behind its armchair and desk, were
+                # measured standing 0.7 m up and 1.3 m tall; in its drawing they reach nearly to its ceiling, 12-04)
+                q["_seen_size_m"][2] = round(q["_seen_size_m"][2] + float(t["raised_m"]), 3)
             if p.get("kind") == "work_piece":
                 # (its depth is no measure, only its kind's ratio: no deeper than WORK_DEEP_K of its width)
                 q["_seen_size_m"][1] = round(min(q["_seen_size_m"][1], WORK_DEEP_K * q["_seen_size_m"][0]), 3)
                 q["longest_m"] = round(max(float(v) for v in t["size_m"]), 2)
         out.append(q)
+    # a thing the drawing was not measured for (its box shared, or not seen) moves with the measured thing the plan
+    # stood it nearest, as far as that one moved: the study's desk chair, its box the armchair's, stayed at the
+    # plan's spot out of the drawing's view while its desk moved to where the drawing has it (12-04)
+    fin = []
+    for p in out:
+        if p.get("id") in moved or not p.get("at_xy") or p.get("at_z") is not None or not moved:
+            fin.append(p)
+            continue
+        here = [float(v) for v in p["at_xy"][:2]]
+        d_, k_ = min((math.dist(here, a), k) for k, (a, _) in moved.items())
+        if d_ > FOLLOW_M:
+            fin.append(p)
+            continue
+        a, b = moved[k_]
+        fin.append(dict(p, at_xy=[round(here[0] + b[0] - a[0], 3), round(here[1] + b[1] - a[1], 3)]))
+    out = fin
     return out
 
 
-CURTAIN_OFF_M = 0.3      # a curtain hangs drawn back this far beside its window's edge (to its middle)
+CURTAIN_OFF_M = 0.05     # a curtain's middle this far out from its window's edge: it hangs over the frame's edge
+CURTAIN_OVER_M = 0.3     # ... and from a rod this far above the window's head, to the floor
+CURTAIN_W_M = 0.6        # a drawn-back curtain's width
 
 
 def curtains_at_windows(pieces: list, plan: dict) -> list:
@@ -2285,11 +2313,16 @@ def curtains_at_windows(pieces: list, plan: dict) -> list:
                 x = -W / 2 + 0.12 if w["side"] == "west" else W / 2 - 0.12
                 slots.append(([round(x, 3), round(a + sg * half, 3)], [1.0 if w["side"] == "west" else -1.0, 0.0]))
     first, out, n = cur[0], [p for p in pieces if p not in cur], 0
+    # (as tall as from the floor to a rod over the window's head, as wide as a drawn-back curtain: a pair
+    # framing it, the same curtain mirrored)
+    head = max(float(w.get("z_m") or 1.0) + float(w.get("height_m") or 1.5) for w in wins)
+    H = float(rooms[0]["size_m"][2]) if len(rooms[0]["size_m"]) > 2 else 3.0
+    tall = round(min(H - 0.05, head + CURTAIN_OVER_M), 3)
     for k, (xy, f_) in enumerate(slots):
         base = cur[k] if k < len(cur) else dict(first, id=f"{first['id']}x{k}", _twin_of=first["id"])
         out.append(dict(base, at_xy=xy, facing_xy=f_, look=first.get("look"),
                         **({"source": first["source"]} if first.get("source") else {}),
-                        **({"_seen_size_m": first["_seen_size_m"]} if first.get("_seen_size_m") else {})))
+                        _seen_size_m=[CURTAIN_W_M, 0.25, tall], longest_m=tall))
         n += 1
     return out
 
