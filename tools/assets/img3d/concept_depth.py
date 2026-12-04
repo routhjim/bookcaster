@@ -1282,6 +1282,13 @@ def main():
     if not open_land and fr:
         # the picture on the room's own walls, floor and roof, where it sees them (room_faces)
         res["faces"] = write_faces(out_p, room_faces(pts, mask, intr, image, fr))
+    # the drawing's own camera, exactly: its normalised intrinsics and the room frame it was measured in, for a
+    # set's blocks to be seen as the drawing sees them (sets/blocks.py; 12-04: a level camera at the picture's
+    # middle was assumed, and the study's blocks stood low and to one side of their boxes)
+    if fr:
+        res["camera"] = {"intr": [float(fxi), float(fyi), float(cxi), float(cyi)],
+                         "axes": [[float(v) for v in a] for a in fr["axes"]], "d": float(fr["d"]),
+                         "cx": float(fr["cx"]), "cy": float(fr["cy"]), "scale": float(fr["scale"])}
     # how wide the picture sees (degrees): a place in the open's panorama is made from the picture, and the land
     # built from the picture itself stands for that much of it
     res["hfov_deg"] = round(float(np.degrees(2 * np.arctan(0.5 / max(abs(fxi), 1e-6)))), 1)
