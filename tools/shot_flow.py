@@ -2881,13 +2881,24 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
 
         got = json.loads(cp.read_text()) if cp.exists() else {}
         hit = got.get("k") == k and bool(got.get("reply"))
-        if hit:
+        # 12-03 user ("make it smarter so it doesn't remake things unless there's something new"): an answer to the
+        # same passage (the same question of the story, its people and what came before) is kept when only the
+        # instructions' words, the effort or the model changed, as long as it passes every rule of today
+        same_in = not hit and bool(got.get("reply")) and (got.get("ask") or {}).get("q") == q0 \
+            and got.get("song_rev", "") == (SONG_ASK_REV if song else "")
+        if hit or same_in:
             reply = got["reply"]
             a, faults, scr = process(reply)
             new = [f for f in faults if f not in (got.get("faults") or [])]
             if new:         # 10-28: a rule added since (the desk shot's three verbs in one sentence) only logged on
                 hit = False     # a cached answer; the passage that breaks it now is asked again, the others replay
                 log(f"  passage {pa:.1f} s: asked again: its cached shots break a newer rule: {new[:2]}")
+            elif same_in:
+                hit = True
+                log(f"  passage {pa:.1f} s: kept: the same passage, and its shots pass every rule "
+                    f"({_what_changed(got.get('ask'), system, q0)})")
+                cp.write_text(json.dumps(dict(got, k=k, ask={"system": system, "q": q0},
+                                              song_rev=SONG_ASK_REV if song else ""), indent=1))
         if not hit:
             if got.get("reply") and got.get("k") != k:
                 log(f"  passage {pa:.1f} s: asked again: {_what_changed(got.get('ask'), system, q0)}")
@@ -2933,7 +2944,8 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                         a, faults, scr, reply = a2, f2, s2, r2
             if a.get("shots"):          # kept with its own key, faults and all (10-27 audit: a faulted passage was
                 cp.write_text(json.dumps({"k": k, "reply": reply, "faults": faults,   # re-asked every run)
-                                          "ask": {"system": system, "q": q0}}, indent=1))   # (what a miss changed)
+                                          "ask": {"system": system, "q": q0},   # (what a miss changed)
+                                          "song_rev": SONG_ASK_REV if song else ""}, indent=1))
         said_ = a.pop("_said", None) or []
         if song:
             song_shown += [{"kind": x.get("kind"), "action": w_ or x.get("action")}
