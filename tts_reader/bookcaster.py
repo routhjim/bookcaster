@@ -2660,10 +2660,10 @@ def change_pace(book: Path, pace: float, who: str | None = None) -> int:
 
 
 def book_flow(book: Path) -> str:
-    """The book's video flow (flow.txt; set by `video --flow` and `assets/stage --flow`): "shots" unless set, the
-    default since 10-24."""
+    """The book's video flow (flow.txt; set by `video --flow` and `assets/stage --flow`): "3d" unless set, the
+    default since 12-03 (before it "shots", 10-24)."""
     f = book / "flow.txt"
-    return f.read_text().strip() if f.exists() else "shots"
+    return f.read_text().strip() if f.exists() else "3d"
 
 
 def set_book_flow(book: Path, flow: str | None) -> None:
@@ -2769,7 +2769,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--level", choices=LEVELS[2:], default="pictures",
                    help="pictures (stills, default) | moments (+ animated key moments) | animated")
     s.add_argument("--flow", choices=["2d", "3d", "mannequin", "shots"], default=None,
-                   help="shots: the director splits the narration into 2-5 s shots of one action each -> one opening "
+                   help="default 3d. shots: the director splits the narration into 2-5 s shots of one action each -> one opening "
                         "picture per shot (LoRAs + the place, no 3D) -> LTX two-stage for action (two takes), pipelined; "
                         "3d: the same shots, each staged in the 3D engine (a figure per person made from their sheet, "
                         "a set per place) and its still redrawn into the opening picture -> the same LTX render; "
@@ -2930,8 +2930,8 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     if a.cmd in RETIRED_CMDS or (a.cmd == "video" and a.flow == "mannequin"):
         sys.exit(RETIRED.format(what=f"`bookcaster {a.cmd}`" + (" --flow mannequin" if a.cmd == "video" else "")))
-    if a.cmd == "video" and a.flow is None:          # animated = the shot flow (10-24); stills keep the 2D path
-        a.flow = "shots" if a.level == "animated" else "2d"
+    if a.cmd == "video" and a.flow is None:          # the 3D engine flow is the default (12-03 user); --flow 2d / shots ask
+        a.flow = "3d"                                # for the older ones
 
     if a.cmd == "search":
         res = search(" ".join(a.query))
