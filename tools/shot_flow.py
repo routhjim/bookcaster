@@ -6596,7 +6596,9 @@ def loras_beside(book: Path, stem: str, log=print, es: list | None = None):
     todo = flow3d.lora_todo(book, cast | put_)
     if not todo:
         return None
-    rank = lora_rank(book, stem, es or [], todo)
+    # (ranked over the whole cast: with only the LoRAs still to do ranked, a stretch whose people all had theirs
+    # looked like one that names nobody, and the two who are in none of it were trained, 12-03)
+    rank = lora_rank(book, stem, es or [], set(todo) | cast | put_)
     todo, later = stretch_todo(todo, rank)
     # (put into the stretch by hand: in it, whatever its moments say - added after the stretch's own choice, so they
     # never put anyone else off: ranked first, they left a shepherd the moments do not name for "later", 12-01)
@@ -6608,6 +6610,8 @@ def loras_beside(book: Path, stem: str, log=print, es: list | None = None):
     if later:
         log(f"LoRAs: {len(later)} of the chapter's cast are in none of this stretch's moments or lines and wait for "
             f"a stretch they are in: {later}")
+    if not todo:                                # (everyone in the stretch has theirs)
+        return None
     animate.igpu("strata", log)
     return _Loras(book, RG.Book(book), {n: w for n, w in todo.items() if w != flow3d.FAILED_BEFORE}, rank,
                   lambda landed: flow3d.ensure_loras(book, log, only=set(todo), rank=rank, landed=landed), log)
@@ -6630,7 +6634,7 @@ def stretch_todo(todo: dict, rank: dict) -> tuple:
     """The LoRAs to build for this stretch: those of the people in its moments or lines (11-25: five shots of two
     people waited on the builds of a chapter's cast of nineteen). When the moments name nobody at all (rank all
     zero) nothing can be told apart and everyone's is built, as before. -> (to build now, the names left for later)"""
-    if not any(rank.get(n) for n in todo):
+    if not any(rank.values()):                  # (the stretch names nobody of the whole cast)
         return todo, []
     return {n: w for n, w in todo.items() if rank.get(n)}, sorted(n for n in todo if not rank.get(n))
 
