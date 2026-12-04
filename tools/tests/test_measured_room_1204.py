@@ -29,7 +29,7 @@ ps = PB.measured_pieces([{"id": "p1", "kind": "writing_desk", "at_xy": [0, -1.8]
                          {"id": "w1", "kind": "work_piece", "at_xy": [0, 3.0]},
                          {"id": "p5", "kind": "books", "at_xy": [0.2, -1.0], "at_z": 0.76}], depth)
 assert ps[0]["at_xy"] == [0.2, 0.1] and ps[0]["_seen_size_m"] == [1.6, 0.85, 0.78] and ps[0]["facing_xy"] == [0, -1]
-assert ps[1]["at_xy"] == [0.0, 1.8] and ps[1]["longest_m"] == 1.9 and "_seen_size_m" not in ps[1]
+assert ps[1]["at_xy"] == [0.0, 1.68] and ps[1]["longest_m"] == 1.9 and "_seen_size_m" not in ps[1]
 assert ps[2]["at_xy"] == [0.2, -1.0]                    # (not measured: as it was)
 
 # the whole: with a measured sheet the room is its size and no front strip is cleared; a camera at the eye
@@ -39,3 +39,11 @@ w = PB.with_world(sp, {"stage_m": [8, 6.5, 3.2], "spots": {"p1": {"at": [0, -1.8
 assert w["_room_m"][:2] == [5.0, 4.0] and w["_sheet_eye"] == [0.0, -2.4, 1.5]
 assert next(p for p in w["pieces"] if p["id"] == "p1")["at_xy"] == [0.2, 0.1]
 print("ok")
+# a room is no smaller than its kind's medium size where its drawing does not show a wall
+assert PB.kind_least("study") == (4.4, 3.8)
+m2 = PB.measured_room(plan, {"room_m": [3.0, 3.0, 3.0]}, least=(4.4, 3.8))
+assert m2["parts"][0]["size_m"][:2] == [4.4, 3.8], m2["parts"][0]
+# a thing the drawing has against a wall stands at that wall, its back to it
+fp = PB.measured_pieces([{"id": "w1", "kind": "work_piece"}], depth)[0]
+assert abs(fp["at_xy"][1] - (4.0 / 2 - 0.6 / 2 - 0.02)) < 1e-6, fp
+print("ok walls")
