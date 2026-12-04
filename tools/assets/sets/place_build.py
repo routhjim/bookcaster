@@ -2268,7 +2268,7 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
             half = (W, D)[ax] / 2
             deep = min(sz[1], 1.0)                  # (its depth off the wall: a kind's ratio can make it deep)
             xy[ax] = round(sg * (half - deep / 2 - 0.02), 3)
-        q = dict(p, at_xy=[round(v, 3) for v in xy])
+        q = dict(p, at_xy=[round(v, 3) for v in xy], _measured=True)
         if p.get("at_xy") and p.get("at_z") is None:
             moved[p.get("id")] = (list(p["at_xy"][:2]), q["at_xy"])
         if t.get("facing"):
@@ -2392,7 +2392,7 @@ def desk_chairs(pieces: list) -> list:
         return pieces
     out = []
     for p in pieces:
-        if p.get("kind") != "desk_chair" or not p.get("at_xy"):
+        if p.get("kind") != "desk_chair" or not p.get("at_xy") or p.get("_measured"):   # (the drawing's, else)
             out.append(p)
             continue
         dk = min(desks, key=lambda q: math.dist(q["at_xy"][:2], p["at_xy"][:2]))

@@ -52,3 +52,10 @@ got_ = CO.read_sheet(pic, lambda asks: {a["id"]: ({"frontal": "No."} if a["id"] 
                                         for a in asks}, inside=True)
 assert got_["frontal"] is False and "frontal" not in CO.read_sheet(pic, lambda asks: {}, inside=False)
 print("ok frontal")
+# several of one name are each asked for by their place among them from the left, as the plan stands them
+nm = CO.asked_names([{"id": "p6", "kind": "bookcase", "at_xy": [-1.5, 3]}, {"id": "w3", "kind": "bookcase", "at_xy": [1.5, 3]},
+                     {"id": "p1", "kind": "writing_desk", "at_xy": [0, 1]}])
+assert nm == {"p6": "bookcase furthest to the left", "w3": "bookcase furthest to the right", "p1": "writing desk"}, nm
+n3 = CO.asked_names([{"id": f"c{i}", "kind": "chair", "at_xy": [float(i), 0]} for i in range(3)])
+assert n3["c1"] == "second chair from the left"
+print("ok ordinals")
