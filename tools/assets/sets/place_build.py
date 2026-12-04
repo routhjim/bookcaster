@@ -2315,6 +2315,9 @@ def blocked(pieces: list, depth: dict | None) -> list:
     return out
 
 
+HUNG_DEEP_M = 0.5        # a thing the drawing shows hung on a wall stands no deeper off it than this
+
+
 def measured_pieces(pieces: list, depth: dict | None) -> list:
     """Each piece where its drawing has it, as big as it shows it (concept_depth "things": "spec:<id>" with "xy",
     "facing", "size_m", "against"): the plan's spots and sizes were the language model's guesses."""
@@ -2322,8 +2325,19 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
     W, D = [float(v) for v in ((depth or {}).get("room_m") or [0, 0])[:2]]
     out = []
     moved = {}                                     # (id: (where the plan had it, where the drawing has it))
+    hung = (depth or {}).get("off_floor") or {}
     for p in pieces:
         t = th.get(f"spec:{p.get('id')}")
+        hg = hung.get(f"spec:{p.get('id')}") or {}
+        if not t and isinstance(hg.get("hangs_m"), (int, float)) and hg.get("xy") and hg.get("size_m") \
+                and p.get("kind") not in ("terrain", "window"):
+            # a thing the drawing shows up on a wall hangs there, as high and as big as it shows it (the quarters'
+            # wall locker, measured hung 1.25 m up its wall, stood on the floor at the plan's spot, 12-04)
+            w_, _, h_ = (float(v) for v in hg["size_m"][:3])
+            out.append(dict(p, at_xy=[round(float(v), 3) for v in hg["xy"][:2]], hangs_m=round(float(hg["hangs_m"]), 3),
+                            _seen_size_m=[round(w_, 3), round(max(0.15, min(HUNG_DEEP_M, 0.6 * w_)), 3), round(h_, 3)],
+                            _measured=True))
+            continue
         if not t or not t.get("xy") or p.get("kind") == "terrain":
             out.append(p)
             continue

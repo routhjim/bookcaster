@@ -166,3 +166,10 @@ fp = PB.measured_pieces([{"id": "p7", "kind": "armchair", "at_xy": [0, 0], "faci
                                     "spec:p6": {"xy": [1.8, 1], "facing": [0, -1], "size_m": [1, 0.4, 2], "against": "north"}}})
 assert fp[0]["facing_xy"] == [0.707, -0.707] and fp[1]["facing_xy"] == [0.0, -1.0], fp
 print("ok facing")
+# a thing the drawing shows hung on a wall hangs there, as high and as big as the drawing has it
+hp = PB.measured_pieces([{"id": "p4", "kind": "locker", "at_xy": [0, 0]}],
+                        {"room_m": [4, 7, 2.6], "things": {},
+                         "off_floor": {"spec:p4": {"kind": "locker", "hangs_m": 1.25, "wall": "west", "xy": [-1.6, 0.9],
+                                                   "size_m": [0.47, 0.15, 0.82]}}})
+assert hp[0]["hangs_m"] == 1.25 and hp[0]["at_xy"] == [-1.6, 0.9] and hp[0]["_seen_size_m"] == [0.47, 0.282, 0.82], hp
+print("ok hung measured")
