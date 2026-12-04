@@ -47,3 +47,23 @@ assert m2["parts"][0]["size_m"][:2] == [4.4, 3.8], m2["parts"][0]
 fp = PB.measured_pieces([{"id": "w1", "kind": "work_piece"}], depth)[0]
 assert abs(fp["at_xy"][1] - (4.0 / 2 - 0.6 / 2 - 0.02)) < 1e-6, fp
 print("ok walls")
+# the room's windows where its drawing has them, each within its wall; the plan's curtain then beside its window
+dw = dict(depth, things={}, off_floor={"seen:0": {"kind": "window", "hangs_m": 0.7, "wall": "west", "xy": [-2.5, -1.0],
+                                       "size_m": [1.1, 0.15, 2.0]},
+                            "seen:1": {"kind": "window", "hangs_m": 0.7, "wall": "east", "xy": [2.5, -9.0],
+                                       "size_m": [1.1, 0.15, 2.0]}})
+wn = PB.measured_windows(dw, [5.0, 4.0, 2.8])
+assert wn[0] == {"side": "west", "at_m": -1.0, "width_m": 1.1, "z_m": 0.7, "height_m": 1.95}, wn
+assert wn[1]["at_m"] == round(-2.0 + 0.55 + 0.1, 3)                                    # (kept within its wall)
+cplan = {"stage_m": [8, 6.5, 3.2], "spots": {},
+         "parts": [{"kind": "room", "name": "s", "at": [0, 0, 0], "size_m": [8, 6.5, 3.2],
+                    "windows": [{"side": "west", "at_m": 0, "width_m": 1.0}]},
+                   {"kind": "block", "name": "curtain_west", "at": [-3.9, 0.0, 0], "size_m": [0.1, 1.2, 2.5]}]}
+cw = PB.with_world({"pieces": [], "period_words": ""}, cplan, depth=dw)
+room_ = cw["_solid_world"]["parts"][0]
+assert room_["windows"][0]["at_m"] == -1.0, room_["windows"]
+cur = next(p for p in cw["pieces"] if "curtain" in p.get("look", "")) if any("curtain" in p.get("look", "") for p in cw["pieces"]) \
+    else next(p for p in cw["_solid_world"]["parts"] if "curtain" in p["name"])
+y_ = (cur.get("at_xy") or cur.get("at"))[1]
+assert abs(abs(y_ - (-1.0)) - (0.55 + 0.6)) < 1e-6, y_                                 # (beside it, not over it)
+print("ok windows")

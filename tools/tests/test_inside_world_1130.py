@@ -323,7 +323,7 @@ def test_a_prop_is_shaped_from_its_own_picture_in_the_places_sheet(tmp_path):
         ans = {"p1": {"seen": "Yes.", "box": "[100, 400, 400, 800]"}, "w3": {"seen": "yes", "box": "[600, 200, 800, 700]"},
                "w4": {"seen": "No", "box": "[10, 10, 200, 200]"}, "w5": {"seen": "yes", "box": "[0, 0, 1000, 1000]"}}
         assert all("in this picture" in j["ask"]["seen"] for j in jobs)
-        return {j["id"]: ans[j["id"]] for j in jobs}
+        return {j["id"]: ans.get(j["id"], {"seen": "no"}) for j in jobs}      # (no windows in it)
     got = CC.sheet_props(pic, spec, ask, tmp_path / "cut")
     assert set(got) == {"p1", "w3"} and all(Path(v).exists() for v in got.values())      # (unseen, or the whole picture: none)
     plan = json.loads(json.dumps(PLAN))
