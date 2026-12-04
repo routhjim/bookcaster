@@ -184,6 +184,18 @@ HOLDS_K = 0.2          # a cut holds another thing when this share of that thing
                        # chair seen through a desk's knee-hole and the lamp on it through, 12-04)
 
 
+SHARED_IOU = 0.8       # two things' boxes this alike (overlap over union) are one box the judge gave both
+
+
+def box_iou(a: list, b: list) -> float:
+    """Two boxes' overlap over their union."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    i = w * h
+    return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
+
+
 def inside_share(a: list, b: list) -> float:
     """How much of box a lies inside box b (of a's own area)."""
     w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
@@ -607,8 +619,11 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     # armchair's box and both curtains the right one's, and each pair was measured onto one spot, 12-04. Of things of
     # one kind, the first keeps it)
     kind_of = {p["id"]: p.get("kind") for p in pieces}
+    # ("the same box": nearly one box, by their overlap over their union; by the overlap over the smaller one a
+    # lamp's box inside its desk's, the desk's inside the rug's, was "the same", and one reading of the study's
+    # sheet kept no box at all, 12-04)
     shared = {k for k, b in boxes.items() for q, c in boxes.items()
-              if b and c and q != k and same_place(b, c, 0.85)
+              if b and c and q != k and box_iou(b, c) >= SHARED_IOU
               and (kind_of.get(q) != kind_of.get(k) or list(boxes).index(q) < list(boxes).index(k))}
     wins = []
     for k in WINDOW_ASKS:
