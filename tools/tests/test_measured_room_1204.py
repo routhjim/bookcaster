@@ -199,3 +199,11 @@ rt = PB.measured_pieces([{"id": "p6", "kind": "table", "at_xy": [0, 0]}, {"id": 
                             "spec:b1": {"xy": [0, 3.2], "facing": [0, -1], "size_m": [1.1, 0.35, 1.3], "raised_m": 0.7}}})
 assert rt[0]["_seen_size_m"][2] == 0.7 and rt[1]["_seen_size_m"][2] == 2.0, rt
 print("ok raised height")
+# an unmeasured piece that follows a measured one onto its spot is slid off it, within the room
+fo = PB.measured_pieces([{"id": "p1", "kind": "bed", "at_xy": [-1.0, 0.0]}, {"id": "p2", "kind": "bed", "at_xy": [-1.2, 0.0]}],
+                        {"room_m": [3.6, 7.7, 2.6], "things": {"spec:p1": {"xy": [-1.0, 1.45], "facing": [1, 0],
+                                                                         "size_m": [1.4, 2.1, 1.2], "against": "west"}}})
+f1, f2 = PB._foot(fo[0]), PB._foot(fo[1])
+assert min(f1[3], f2[3]) - max(f1[1], f2[1]) <= 0.05 or min(f1[2], f2[2]) - max(f1[0], f2[0]) <= 0.05, (f1, f2)
+assert f2[3] <= 7.7 / 2, f2
+print("ok clear of")

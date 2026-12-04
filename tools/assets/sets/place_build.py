@@ -2340,6 +2340,48 @@ SIDE_K = (0.7, 1.3)      # a side wall's thing: its kind's footprint scaled by i
 HUNG_DEEP_M = 0.5        # a thing the drawing shows hung on a wall stands no deeper off it than this
 
 
+def _foot(p: dict) -> list | None:
+    """A floor piece's footprint [x0, y0, x1, y1] by its measured size or its kind's, turned as it faces."""
+    sz = p.get("_seen_size_m") or (L.PK.get(p.get("kind")) or {}).get("size_m")
+    if not p.get("at_xy") or not sz or len(p["at_xy"]) < 2 or p.get("hangs_m") is not None or p.get("at_z") is not None:
+        return None
+    w, d = float(sz[0]), float(sz[1])
+    f = p.get("facing_xy") or [0.0, -1.0]
+    if abs(float(f[0])) > abs(float(f[1])):          # (facing along x: its width runs along y)
+        w, d = d, w
+    x, y = float(p["at_xy"][0]), float(p["at_xy"][1])
+    return [x - w / 2, y - d / 2, x + w / 2, y + d / 2]
+
+
+def clear_of(p: dict, others: list, W: float, D: float) -> dict:
+    """An unmeasured floor piece moved off the measured ones it would stand in: slid away from the eye (+y), then
+    toward the room's middle in x, in CLEAR_STEP_M steps, while in the room (12-04: the quarters' second bed, its
+    box shared with the first, followed it onto its very spot)."""
+    me = _foot(p)
+    # (a seat may stand drawn up under its desk)
+    if not me or not W or not D or any(w in str(p.get("kind") or "") for w in SEAT_WORDS + ("armchair", "sofa")):
+        return p
+    hit = lambda f: any(o is not p and (g := _foot(o)) and min(f[2], g[2]) - max(f[0], g[0]) > 0.05 and   # noqa: E731
+                        min(f[3], g[3]) - max(f[1], g[1]) > 0.05 for o in others)
+    if not hit(me):
+        return p
+    for ax, sg in ((1, 1.0), (0, -1.0 if me[0] + me[2] > 0 else 1.0)):
+        for n in range(1, CLEAR_STEPS + 1):
+            dv = [0.0, 0.0]
+            dv[ax] = sg * n * CLEAR_STEP_M
+            f = [me[0] + dv[0], me[1] + dv[1], me[2] + dv[0], me[3] + dv[1]]
+            lead = (f[2] > W / 2 if sg > 0 else f[0] < -W / 2) if ax == 0 else (f[3] > D / 2 if sg > 0 else f[1] < -D / 2)
+            if lead:                           # (its leading edge at the wall: no further this way)
+                break
+            if not hit(f):
+                return dict(p, at_xy=[round(float(p["at_xy"][0]) + dv[0], 3), round(float(p["at_xy"][1]) + dv[1], 3)])
+    return p
+
+
+CLEAR_STEP_M = 0.1
+CLEAR_STEPS = 60
+
+
 def measured_pieces(pieces: list, depth: dict | None) -> list:
     """Each piece where its drawing has it, as big as it shows it (concept_depth "things": "spec:<id>" with "xy",
     "facing", "size_m", "against"): the plan's spots and sizes were the language model's guesses."""
@@ -2432,7 +2474,8 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
             fin.append(p)
             continue
         a, b = moved[k_]
-        fin.append(dict(p, at_xy=[round(here[0] + b[0] - a[0], 3), round(here[1] + b[1] - a[1], 3)]))
+        fin.append(clear_of(dict(p, at_xy=[round(here[0] + b[0] - a[0], 3), round(here[1] + b[1] - a[1], 3)]),
+                            [q for q in out if q.get("_measured")], W, D))
     out = fin
     return out
 
