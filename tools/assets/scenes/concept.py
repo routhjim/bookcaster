@@ -180,7 +180,8 @@ STRUCTURE_SPAN = 0.9       # a "thing" this much of the picture's width or more 
 CARRY_WIDER = 1.4          # a thing under a piece carries it (a block, a stump, a plinth) when at most this much wider
 
 
-HOLDS_K = 0.5          # a cut holds another thing when this share of that thing's box lies inside it
+HOLDS_K = 0.2          # a cut holds another thing when this share of that thing's box lies inside it (half let a
+                       # chair seen through a desk's knee-hole and the lamp on it through, 12-04)
 
 
 def inside_share(a: list, b: list) -> float:
