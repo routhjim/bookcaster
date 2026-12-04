@@ -529,6 +529,13 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
             w_, h_ = (float(seen[0]), float(seen[2])) if seen and len(seen) == 3 else (lng, lng)
             spec["size_m"] = [round(w_, 3), round(0.6 * w_, 3), round(h_, 3)]
             spec["longest_m"] = round(max(w_, h_), 3)
+        if seen and len(seen) == 3 and kind == "work_piece":
+            # a thing of the place's picture, as its picture measures it every way: made to its height and
+            # stretched to its width and depth (by its longest side, the study's fireplace 2.7 m wide and 1.6 high
+            # came out 2.7 m tall, its mantel's clock inside its opening, 12-04)
+            spec["size_m"] = [round(float(v), 3) for v in seen]
+            spec.pop("longest_m", None)
+            spec["fit_box"] = True
     if lit:
         spec["regions"] = [dict(FIRE_REGION)]
     if piece.get("seats_abreast"):
@@ -765,8 +772,9 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 # worn or carried: a kind that holds any object, where a near match by words is another object
                 want = generation_request(p, K)["asset_id"]
                 size_ = generation_request(p, K).get("want_m")
-                lng_ = p.get("longest_m") if K[p["kind"]].get("sized_by") == "longest" else None
-                if (K[p["kind"]].get("sized_by") != "longest" or lng_) and \
+                lng_ = p.get("longest_m") if K[p["kind"]].get("sized_by") == "longest" \
+                    and len(p.get("_seen_size_m") or []) != 3 else None
+                if (K[p["kind"]].get("sized_by") != "longest" or lng_ or len(p.get("_seen_size_m") or []) == 3) and \
                         any(r["asset_id"] == want and off_size(r, size_, longest=lng_) for r in records):
                     # (made at another size than it is wanted at now: the study's chairs, made 1.12 and 1.16 m
                     # tall from an older reading of the drawing, stood over its 0.75 m desk, 12-04)

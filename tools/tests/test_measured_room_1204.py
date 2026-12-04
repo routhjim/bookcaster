@@ -29,7 +29,7 @@ ps = PB.measured_pieces([{"id": "p1", "kind": "writing_desk", "at_xy": [0, -1.8]
                          {"id": "w1", "kind": "work_piece", "at_xy": [0, 3.0]},
                          {"id": "p5", "kind": "books", "at_xy": [0.2, -1.0], "at_z": 0.76}], depth)
 assert ps[0]["at_xy"] == [0.2, 0.1] and ps[0]["_seen_size_m"] == [1.6, 0.85, 0.78] and ps[0]["facing_xy"] == [0, -1]
-assert ps[1]["at_xy"] == [0.0, 1.68] and ps[1]["longest_m"] == 1.9 and "_seen_size_m" not in ps[1]
+assert ps[1]["at_xy"] == [0.0, 1.68] and ps[1]["longest_m"] == 1.9 and ps[1]["_seen_size_m"] == [1.9, 0.6, 1.5]
 assert ps[2]["at_xy"] == [0.2, -1.0]                    # (not measured: as it was)
 
 # the whole: with a measured sheet the room is its size and no front strip is cleared; a camera at the eye

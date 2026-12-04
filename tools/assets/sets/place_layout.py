@@ -1056,8 +1056,10 @@ def pinned_on(ctx: Ctx, pid: str, pin, placed: dict):
     def gap(q):
         r = q["rect"]
         return math.hypot(max(r[0] - pin[0], 0.0, pin[0] - r[2]), max(r[1] - pin[1], 0.0, pin[1] - r[3]))
+    z_ = ctx.pieces[pid].get("at_z")
+    tall = max(1.2, float(z_) + 0.6) if z_ is not None else 1.2   # (a mantel's clock: the fireplace is its host)
     hosts = sorted((q for q in placed.values() if not q["flat"] and not q["seat"] and not q.get("on")
-                    and q["kind"] not in PERSON_KINDS and q["size_m"][2] <= 1.2 and gap(q) <= PIN_HOST_M),
+                    and q["kind"] not in PERSON_KINDS and q["size_m"][2] <= tall and gap(q) <= PIN_HOST_M),
                    key=lambda q: (round(gap(q), 3), q["name"]))
     z = ctx.pieces[pid].get("at_z")
     # (a host whose top is well under the plan's height is not what it stands on: the study's clock stood on the

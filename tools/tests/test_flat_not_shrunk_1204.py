@@ -81,3 +81,9 @@ assert rf["status"] == "generate" and rf["request"]["asset_id"] != fw, rf
 frs[0]["dims_m"] = [2.65, 0.7, 1.6]
 assert P.resolve([fire], frs, K)["pieces"][0]["asset_id"] == fw
 print("ok longest")
+# a thing of the picture measured every way is made at that box: to its height, stretched to its width
+fm = dict(fire, _seen_size_m=[2.7, 1.2, 1.6], kind="work_piece")
+rq = P.generation_request(fm, K)
+sp_ = next(st for st in rq["plan"]["steps"] if st["step"] == "spec")["spec"]
+assert sp_.get("fit_box") and "longest_m" not in sp_ and sp_["size_m"] == [2.7, 1.2, 1.6], sp_
+print("ok box")
