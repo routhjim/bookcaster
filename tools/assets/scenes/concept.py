@@ -606,6 +606,9 @@ BARE_ASKS = {
     "floor": ("Locate a stretch of the room's bare floor with nothing on it: not a rug or carpet, not furniture, "
               "not a shadow under something." + _BOX_ONLY),
 }
+PLAIN_ASK = ("Is this picture only a plain surface, such as wallpaper, plaster, wood panelling, a stone or brick wall, "
+             "or bare floorboards, with no curtain, furniture, window, door, picture frame, rug, lamp or other object in "
+             "it? Answer yes or no.")
 TWO_FINISH_ASK = ("Is the lower part of this room's walls finished differently from the upper part (for example wooden "
                   "panelling below and wallpaper or plaster above)? Answer yes or no.")
 
@@ -619,6 +622,23 @@ def read_bare(picture: Path, ask) -> dict:
     g = a.get("bare") or {}
     out = {k: box_of(g.get(k)) for k in BARE_ASKS}
     out["two"] = str((a.get("two") or {}).get("two") or "").strip().lower().startswith("y")
+    # each patch as it would be cut, looked at itself: a plain surface, or something standing there (12-04: the
+    # study's "bare wall" was its curtains, and its walls were hung with them)
+    import world_land as WL
+    tmp = Path(picture).with_name(Path(picture).stem + "_bare")
+    cuts = {}
+    for k in BARE_ASKS:
+        if out[k] and (k != "low" or out["two"]):
+            b = out[k]
+            got = WL.swatch(picture, (b[0], b[2], b[1], b[3]), tmp / f"{k}.png")
+            if got:
+                cuts[k] = got[0]
+    seen = ask([{"id": k, "image": str(f), "max_new_tokens": 4, "ask": {"plain": PLAIN_ASK}} for k, f in cuts.items()]) \
+        if cuts else {}
+    for k in BARE_ASKS:
+        if k not in cuts or not str((seen.get(k) or {}).get("plain") or "").strip().lower().startswith("y"):
+            out[k] = None
+    out["checked"] = True
     return out
 
 

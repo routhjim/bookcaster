@@ -176,11 +176,39 @@ def bare_parts(bare: dict | None) -> dict:
     parts = dict(ROOM_PARTS)
     for k in ("wall", "low", "floor"):
         b = (bare or {}).get(k)
+        if (bare or {}).get("checked") and not b:
+            parts.pop(k, None)              # (seen not to be bare where the sheet shows it: no swatch, its words')
+            continue
         if k == "low" and not (bare or {}).get("two"):
             continue
         if isinstance(b, list) and len(b) == 4:
             parts[k] = (float(b[0]), float(b[2]), float(b[1]), float(b[3]))
     return parts
+
+
+# a room's surface as its drawing's words name it, where no bare patch of it could be cut: (pattern, material)
+WALL_SAID = ((r"panell?(ed|ing)|wainscot", "timber"), (r"wall ?paper|papered", "plaster"), (r"plaster", "plaster"),
+             (r"brick", "brick"), (r"stone|masonry", "stone"), (r"timber|wood|plank", "timber"))
+FLOOR_SAID = ((r"carpet", "wool"), (r"oak|board|plank|wood|parquet", "planks"), (r"flag|stone|tile", "stone"),
+              (r"earth|dirt|mud", "earth"), (r"straw|rush", "dry_grass"))
+
+
+def said_finish(said: str, k: str):
+    """The material the drawing's own words give a room's "wall" or "floor" ("the walls are covered in dark wood
+    panelling" -> timber), or None."""
+    low = str(said or "").lower()
+    for sent in re.split(r"(?<=[.;])\s+", low):
+        if k == "wall" and "wall" not in sent or k == "floor" and "floor" not in sent:
+            continue
+        # (the words that follow the surface's name: "the walls are ... , the floor is ...")
+        tail = sent[sent.index(k):]
+        tail = re.split(r",\s*(?:and\s+)?the\s+(?!wall|floor)", tail)[0]
+        if k == "wall":
+            tail = re.split(r"\bfloor", tail)[0]
+        for rx, m in (WALL_SAID if k == "wall" else FLOOR_SAID):
+            if re.search(rx, tail):
+                return m
+    return None
 
 
 def room_swatches(picture, room_h: float, out_dir, bare: dict | None = None) -> dict:
@@ -219,12 +247,25 @@ def finish_room(plan: dict, read: dict, cols: dict = None, swatches: dict = None
             swatches = {}
     mats = dict(plan.get("materials") or {})
     room = dict(rooms[0])
+    checked = bool((read.get("bare") or {}).get("checked"))
     for k, key in (("wall", "wall"), ("floor", "floor"), ("roof", "roof_material")):
         m = f"room_{k}"
-        mats[m] = {"like": ROOM_LIKE[k], "panel_m": [0, 0, 0], "grime": 0.15,
-                   **({"color": _lit(cols[k], 90.0), "color2": _lit(cols[k], 75.0)} if k in cols else {}),
-                   **({"preset": "picture", **swatches[k]} if k in swatches else {})}
+        said = said_finish(read.get("said") or read.get("ground") or "", k) if k != "roof" and k not in swatches \
+            and checked else None
+        if said:
+            # no bare stretch of it in the drawing: the surface its words name, in that material's own look (the
+            # colour of a fixed part of the picture was the curtains' or the chimney's)
+            mats[m] = {"like": said, "grime": 0.1}
+        else:
+            mats[m] = {"like": ROOM_LIKE[k], "panel_m": [0, 0, 0], "grime": 0.15,
+                       **({"color": _lit(cols[k], 90.0), "color2": _lit(cols[k], 75.0)} if k in cols else {}),
+                       **({"preset": "picture", **swatches[k]} if k in swatches else {})}
         room[key] = m
+    if checked and (read.get("bare") or {}).get("two") and "low" not in swatches and "wall" not in swatches:
+        # two finishes seen, neither cut: paper above, panelling below, as the period's rooms are
+        mats["room_wall"] = {"like": "plaster", "grime": 0.1}
+        mats["room_wall_low"] = {"like": "timber", "grime": 0.1}
+        room["dado"] = {"material": "room_wall_low", "height_m": DADO_M}
     if "low" in swatches:
         # the walls' lower band in its own finish (panelling under paper), cut from where the sheet shows it
         mats["room_wall_low"] = {"like": ROOM_LIKE["wall"], "panel_m": [0, 0, 0], "grime": 0.1,

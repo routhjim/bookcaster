@@ -82,3 +82,23 @@ first = dict(on, rect=L.rect_at(on["c"], L.half_extents([0.3, 0.2, 0.05], (0.0, 
 again = L.pinned_on(ctx, "papers", (-0.2, -1.0), {"desk": desk, "fire": fire, "p0": first})
 assert not L.overlap(L.rect_at(again["c"], L.half_extents([0.3, 0.2, 0.05], (0.0, -1.0))), first["rect"]), again["c"]
 print("ok")
+
+# a room seen through its open (south) side: its free-standing things move back together, the floor before the
+# cameras clear for FRONT_CLEAR_M; what stands against a wall, and what is raised on a wall thing, stays
+fr = PB.front_clear({"parts": [{"kind": "room", "name": "r", "at": [0, 0, 0], "size_m": [8, 6.5, 3.2]},
+                               {"kind": "block", "name": "fireplace", "at": [0, 3.0, 0], "size_m": [1.2, 0.6, 1.2]},
+                               {"kind": "block", "name": "rug", "at": [0, -0.5, 0.0], "size_m": [1.8, 1.8, 0.02]},
+                               {"kind": "block", "name": "lamp", "at": [0.77, -1.54, 0.75], "size_m": [0.2, 0.2, 0.4]}],
+                     "spots": {"p1": {"at": [0.0, -1.8], "size_m": [1.5, 0.8]}, "p6": {"at": [-3.8, 2.5]},
+                               "p3": {"at": [0.0, 3.0], "z": 1.3}}})
+d1 = fr["spots"]["p1"]["at"][1] - 0.4 - (-3.25)
+assert abs(d1 - PB.FRONT_CLEAR_M) < 1e-6, fr["spots"]["p1"]
+assert fr["spots"]["p6"]["at"] == [-3.8, 2.5] and fr["spots"]["p3"]["at"] == [0.0, 3.0]
+by = {p["name"]: p for p in fr["parts"]}
+assert by["fireplace"]["at"] == [0, 3.0, 0] and abs(by["rug"]["at"][1] - (-0.5 + 0.55)) < 1e-6, by["rug"]
+assert abs(by["lamp"]["at"][1] - (-1.54 + 0.55)) < 1e-6, by["lamp"]          # (it stands on the desk: it moves)
+# already clear: nothing moves
+same = {"parts": [{"kind": "room", "name": "r", "at": [0, 0, 0], "size_m": [8, 6.5, 3.2]}],
+        "spots": {"p1": {"at": [0.0, 0.0]}}}
+assert PB.front_clear(same) == same
+print("ok front")

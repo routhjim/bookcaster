@@ -1812,6 +1812,8 @@ def same_things(sp: dict, plan: dict) -> dict:
         spot = {"at": [float(p["at"][0]), float(p["at"][1])]}
         if _raised(p) is not None:
             spot["z"] = round(_raised(p), 3)
+        if isinstance(p.get("size_m"), list) and len(p["size_m"]) >= 2:
+            spot["size_m"] = [float(v) for v in p["size_m"][:2]]       # (how much floor it takes: front_clear)
         if p.get("yaw_deg") is not None:
             yaw = math.radians(float(p["yaw_deg"]))
             spot["facing"] = [round(-math.sin(yaw), 3), round(-math.cos(yaw), 3)]
@@ -1912,6 +1914,85 @@ def curtains_aside(plan: dict) -> dict:
     return dict(plan, parts=out)
 
 
+FRONT_CLEAR_M = 1.6      # a room seen through its open side keeps this much floor clear before its free-standing things
+WALL_NEAR_M = 0.7        # a thing whose footprint comes this near a wall stands against it (it is not moved)
+BACK_KEEP_M = 1.2        # ... and the moved things keep this much floor before the back wall (its hearth, a passage)
+SPOT_HALF_M = 0.4        # a spot's half size, where the plan gives it none
+ON_PAD_M = 0.15          # a raised thing this far past a moved thing's edge is still on it
+
+
+def front_clear(plan: dict) -> dict:
+    """The free-standing things of a room (those against no wall, and what stands on them) moved back together,
+    so the floor before the open side, where the cameras stand, is clear for FRONT_CLEAR_M (12-04: the study's
+    desk stood a metre from the open side, filling every wide; its drawing had it in the middle of the room)."""
+    rooms = [p for p in plan.get("parts") or [] if p.get("kind") == "room" and isinstance(p.get("size_m"), list)]
+    if not rooms:
+        return plan
+    rm = rooms[0]
+    side = rm.get("open", "south")
+    if side not in ("south", "north", "east", "west"):
+        return plan
+    ax = 1 if side in ("south", "north") else 0          # the axis from the open side to the back
+    sg = 1.0 if side in ("south", "west") else -1.0      # the way back along it
+    o = [float(v) for v in (rm.get("at") or [0, 0])[:2]]
+    W, D = float(rm["size_m"][0]), float(rm["size_m"][1])
+    half = (W / 2, D / 2)
+
+    def span(at, sz):                                    # (low, high) on each axis
+        return [(float(at[k]) - sz[k] / 2, float(at[k]) + sz[k] / 2) for k in (0, 1)]
+
+    def free(at, sz):
+        s = span(at, sz)
+        return all(s[k][0] - (o[k] - half[k]) >= WALL_NEAR_M and (o[k] + half[k]) - s[k][1] >= WALL_NEAR_M
+                   for k in (0, 1))
+    parts = plan.get("parts") or []
+    moved = []
+    for i, p in enumerate(parts):
+        at, sz = p.get("at"), p.get("size_m")
+        if p is rm or not isinstance(at, list) or len(at) < 2 or _raised(p) is not None:
+            continue
+        sz = [float(v) for v in sz[:2]] if isinstance(sz, list) and len(sz) >= 2 else [2 * SPOT_HALF_M] * 2
+        if free(at, sz):
+            moved.append(("p", i, span(at, sz)))
+    spots = plan.get("spots") or {}
+    for k_, s in spots.items():
+        at = s.get("at") if isinstance(s, dict) else None
+        sz = s.get("size_m") if isinstance(s, dict) and isinstance(s.get("size_m"), list) else [2 * SPOT_HALF_M] * 2
+        if isinstance(at, list) and len(at) >= 2 and s.get("z") is None and free(at, sz):
+            moved.append(("s", k_, span(at, sz)))
+    if not moved:
+        return plan
+    open_at = o[ax] - sg * half[ax]
+    near = min(sg * (sp_[ax][0 if sg > 0 else 1] - open_at) for _, _, sp_ in moved)
+    want = FRONT_CLEAR_M - near
+    room_ = min(sg * ((o[ax] + sg * half[ax]) - open_at) - BACK_KEEP_M
+                - max(sg * (sp_[ax][1 if sg > 0 else 0] - open_at) for _, _, sp_ in moved), want)
+    d = round(max(0.0, room_), 3)
+    if d < 0.05:
+        return plan
+    hosts = [sp_ for _, _, sp_ in moved]        # (what stands on a moved thing moves with it)
+
+    def shift(at):
+        at = list(at)
+        at[ax] = round(float(at[ax]) + sg * d, 3)
+        return at
+    out = []
+    for i, p in enumerate(parts):
+        on = _raised(p) is not None and isinstance(p.get("at"), list) and any(
+            h[0][0] - ON_PAD_M <= float(p["at"][0]) <= h[0][1] + ON_PAD_M
+            and h[1][0] - ON_PAD_M <= float(p["at"][1]) <= h[1][1] + ON_PAD_M for h in hosts)
+        out.append(dict(p, at=shift(p["at"])) if any(t == "p" and j == i for t, j, _ in moved) or on else p)
+    ss = {}
+    for k_, s in spots.items():
+        at = s.get("at") if isinstance(s, dict) else None
+        go = any(t == "s" and j == k_ for t, j, _ in moved) or (
+            isinstance(at, list) and s.get("z") is not None and any(
+                h[0][0] - ON_PAD_M <= float(at[0]) <= h[0][1] + ON_PAD_M
+                and h[1][0] - ON_PAD_M <= float(at[1]) <= h[1][1] + ON_PAD_M for h in hosts))
+        ss[k_] = dict(s, at=shift(at)) if go else s
+    return dict(plan, parts=out, spots=ss)
+
+
 def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
     """(the pieces to make for the plan's things, the plan less the solids whose model is in the library).
     `sources`: {piece id: picture}, each thing's own picture cut from the place's sheet (scenes/concept.py
@@ -1994,7 +2075,7 @@ def with_world(sp: dict, plan: dict, sources=None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
     piece the plan gives a spot stands there."""
-    plan = curtains_aside(same_things(sp, own_parts(sp, plan)))
+    plan = front_clear(curtains_aside(same_things(sp, own_parts(sp, plan))))
     props, plan = world_props(sp, plan, sources=sources)
     sp = dict(sp, kind="outdoors", openings=[], outside="", _open_top=True, _edge_m=STAGE_NO_EDGE_M,
               _picture_stage=True, _solid_world=plan,
