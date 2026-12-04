@@ -1013,6 +1013,10 @@ WINDOW_DAY_LM = 2500          # the daylight one window lets into a room (lumens
 ROOM_SIDES = {"north": (0, 1), "south": (0, -1), "east": (1, 0), "west": (-1, 0)}
 
 
+DOOR_LEAF_M = 0.05      # a doorway's closed door: this thick ...
+DOOR_SET_K = 0.3        # ... set into the wall this share of its thickness from the room's side
+
+
 def room(o, p):
     """The shell of a place indoors, round the stage: its floor (the top at z = 0), its walls with their doorways
     and windows, the roof's timbers and the roof over them. One side is left out ("open", the south unless said):
@@ -1062,6 +1066,20 @@ def room(o, p):
                                  "toward": [round(ix - nx, 3), round(iy - ny, 3), round(zc - 0.3, 3)],
                                  "size_m": [round(gw, 3), round(gh, 3)], "lumens": WINDOW_DAY_LM,
                                  "kelvin": 6200, "shadows": True})
+        # each doorway with its door in it, closed (unless "open"): a leaf set a little into the wall, in the plan's
+        # door material or the wall's (12-04: the quarters' sealed door was a black hole in the wall)
+        for g in p.get("doors") or []:
+            if not isinstance(g, dict) or g.get("side") != side or g.get("open"):
+                continue
+            a, gw, gh = float(g.get("at_m") or 0.0), float(g.get("width_m") or 1.2), float(g.get("height_m") or 2.0)
+            dx, dy = c[0] + nx * (w / 2 + t * DOOR_SET_K), c[1] + ny * (d / 2 + t * DOOR_SET_K)
+            if ny:
+                dx += a
+            else:
+                dy += a
+            sz = [gw, DOOR_LEAF_M, min(gh, h)] if ny else [DOOR_LEAF_M, gw, min(gh, h)]
+            o.box(f"{n}_door_{side}", [dx, dy, c[2]], sz, g.get("material") or p.get("door_material") or wall,
+                  shadow=False, solid=False)
         ln = (w if ny else d) + 2 * t                       # the wall's length, its corners with it
         mid = [c[0] + nx * (w / 2 + t / 2), c[1] + ny * (d / 2 + t / 2)]
         along = (1, 0) if ny else (0, 1)
