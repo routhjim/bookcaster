@@ -1583,7 +1583,28 @@ class Story:
             return {}
         if WC.fault_line(place, res):
             log(WC.fault_line(place, res))
+        self.set_seen(place)
         return res
+
+    def set_seen(self, place) -> None:
+        """The things the place's drawing shows, looked for in its set's wide pictures (scenes/concept.py
+        set_seen): what none shows is said, and kept in its place_build_report.json. It stops nothing."""
+        d = self.d(place)
+        sheet, out = d / "world_sheet.json", d / "set_seen.json"
+        rp = self.set_dir(place) / "place_build_report.json"
+        if not sheet.exists():
+            return
+        out.unlink(missing_ok=True)
+        line("igpu", "choose", f"seen_{self.places[place]['slug']}", d / "set_seen.log",
+             [VENV_PY, HERE / "scenes" / "concept.py", "--set-seen", self.set_dir(place) / "ue", sheet, out])
+        try:
+            res = json.loads(out.read_text())
+            rp.write_text(json.dumps({**json.loads(rp.read_text()), "set_seen": res}, indent=1))
+        except (OSError, ValueError):
+            log(f"{place}: the set was not looked over for its drawing's things (set_seen.log)")
+            return
+        if res.get("missing"):
+            log(f"{place}: its drawing shows what its set does not: {', '.join(res['missing'])}")
 
     def _cast_cmd(self, name):
         fid, pr = self.figure_id(name), self.person(name)
