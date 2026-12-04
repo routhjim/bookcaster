@@ -595,6 +595,28 @@ WINDOW_ASKS = {"_win_left": "window in the room's left wall", "_win_right": "win
 PROP_SEEN_ASK = ("Is there a {n} in this picture, whole and clear to see? Answer yes or no.")
 
 
+ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth")
+
+
+def asked_names(pieces: list) -> dict:
+    """{piece id: the words the picture is asked about it by}: its plain name; and where the place has several of
+    one name, each by its place among them from the left as the plan stands them ("the bookcase furthest to the
+    left"), so each is found and measured where it stands (12-04: asked for "the bookcase" twice, the judge gave
+    the study's two bookcases one box, neither was measured, and the second was placed by a rule)."""
+    out, groups = {}, {}
+    for p in pieces:
+        groups.setdefault(plain_name(p), []).append(p)
+    for name, ps in groups.items():
+        if len(ps) == 1:
+            out[ps[0]["id"]] = name
+            continue
+        ps = sorted(ps, key=lambda q: (float((q.get("at_xy") or [0.0])[0]), q["id"]))
+        for k, p in enumerate(ps):
+            out[p["id"]] = (f"{name} furthest to the left" if k == 0 else f"{name} furthest to the right"
+                            if k == len(ps) - 1 else f"{ORDINALS[min(k, len(ORDINALS) - 1)]} {name} from the left")
+    return out
+
+
 def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     """{piece id: file}: each piece of a place cut out of the place's own drawn sheet, where the sheet shows it:
     the picture its shape is made from (drawn anew from its words alone, a thing was some such thing, not the one
@@ -603,8 +625,10 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
               and p.get("kind") not in ("bystander", "terrain")]
     if not Path(picture).exists() or not pieces:
         return {}
+    names = asked_names(pieces)
     a = ask([{"id": p["id"], "image": str(picture), "max_new_tokens": 30,
-              "ask": {"seen": PROP_SEEN_ASK.format(n=plain_name(p)), "box": BOX_ASK.format(n=plain_name(p))}} for p in pieces]
+              "ask": {"seen": PROP_SEEN_ASK.format(n=names[p["id"]]), "box": BOX_ASK.format(n=names[p["id"]])}}
+             for p in pieces]
             # (and the room's windows, each wall's: measured into the room where the drawing has them, 12-04: the
             # study's were put by the plan's guess in the middle of its side walls, out of the drawing's view)
             + [{"id": k, "image": str(picture), "max_new_tokens": 30,
