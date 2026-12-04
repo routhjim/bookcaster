@@ -192,3 +192,10 @@ fh = PB.measured_pieces([{"id": "p3", "kind": "curtain", "at_xy": [0, 0], "hangs
                                                                          "size_m": [1.0, 0.2, 2.5], "against": "north"}}})
 assert "hangs_m" not in fh[0], fh
 print("ok floor-length")
+# a floor thing's hidden foot counts in its height only while it stays near its kind's height
+rt = PB.measured_pieces([{"id": "p6", "kind": "table", "at_xy": [0, 0]}, {"id": "b1", "kind": "bookcase", "at_xy": [0, 0]}],
+                        {"room_m": [4, 7, 2.6], "things": {
+                            "spec:p6": {"xy": [0.8, 0.6], "facing": [0, -1], "size_m": [1.0, 0.6, 0.7], "raised_m": 0.515},
+                            "spec:b1": {"xy": [0, 3.2], "facing": [0, -1], "size_m": [1.1, 0.35, 1.3], "raised_m": 0.7}}})
+assert rt[0]["_seen_size_m"][2] == 0.7 and rt[1]["_seen_size_m"][2] == 2.0, rt
+print("ok raised height")

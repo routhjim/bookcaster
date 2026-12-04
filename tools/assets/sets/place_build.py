@@ -1847,7 +1847,9 @@ def same_things(sp: dict, plan: dict) -> dict:
         taken.add(best[1])
         of[pc["id"]] = p
         spot = {"at": [float(p["at"][0]), float(p["at"][1])]}
-        if _raised(p) is not None:
+        # (a thing that stands on the floor stands there whatever the part's height: the quarters' second bed, matched
+        # to the plan's "back bunk upper", hung 1.2 m up its back wall, 12-04)
+        if _raised(p) is not None and (L.PK.get(pc.get("kind")) or {}).get("placement") != "floor":
             spot["z"] = round(_raised(p), 3)
         if isinstance(p.get("size_m"), list) and len(p["size_m"]) >= 2:
             spot["size_m"] = [float(v) for v in p["size_m"][:3]]       # (how much floor it takes: front_clear)
@@ -2333,6 +2335,7 @@ def blocked(pieces: list, depth: dict | None) -> list:
     return out
 
 
+RAISED_TALL_K = 1.3      # a floor thing's hidden foot counted in its height only up to this much of its kind's
 SIDE_K = (0.7, 1.3)      # a side wall's thing: its kind's footprint scaled by its height, within these
 HUNG_DEEP_M = 0.5        # a thing the drawing shows hung on a wall stands no deeper off it than this
 
@@ -2392,7 +2395,12 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
                 # a thing that stands on the floor stands on it, its foot hidden behind what is before it: its height
                 # from the floor to its measured top (the study's bookcases, behind its armchair and desk, were
                 # measured standing 0.7 m up and 1.3 m tall; in its drawing they reach nearly to its ceiling, 12-04)
-                q["_seen_size_m"][2] = round(q["_seen_size_m"][2] + float(t["raised_m"]), 3)
+                ks0 = (L.PK.get(p.get("kind")) or {}).get("size_m") or []
+                hh = q["_seen_size_m"][2] + float(t["raised_m"])
+                # (... but no taller than its kind stands, by RAISED_TALL_K: the quarters' table, its gap under it taken
+                # for a hidden foot, stood 1.2 m tall, 12-04)
+                if len(ks0) < 3 or hh <= RAISED_TALL_K * float(ks0[2]):
+                    q["_seen_size_m"][2] = round(hh, 3)
             ks = (L.PK.get(p.get("kind")) or {}).get("size_m")
             if wall in ("east", "west") and p.get("kind") != "work_piece" and ks and len(ks) >= 3 and float(ks[2]) > 0:
                 # seen near edge on, a thing against a side wall gives its height and no footprint: its kind's, to that
