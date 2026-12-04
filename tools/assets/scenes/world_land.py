@@ -194,21 +194,56 @@ FLOOR_SAID = ((r"carpet", "wool"), (r"oak|board|plank|wood|parquet", "planks"), 
 
 
 def said_finish(said: str, k: str):
-    """The material the drawing's own words give a room's "wall" or "floor" ("the walls are covered in dark wood
-    panelling" -> timber), or None."""
-    low = str(said or "").lower()
-    for sent in re.split(r"(?<=[.;])\s+", low):
-        if k == "wall" and "wall" not in sent or k == "floor" and "floor" not in sent:
-            continue
-        # (the words that follow the surface's name: "the walls are ... , the floor is ...")
-        tail = sent[sent.index(k):]
-        tail = re.split(r",\s*(?:and\s+)?the\s+(?!wall|floor)", tail)[0]
-        if k == "wall":
-            tail = re.split(r"\bfloor", tail)[0]
-        for rx, m in (WALL_SAID if k == "wall" else FLOOR_SAID):
-            if re.search(rx, tail):
-                return m
+    """The material the drawing's own words give a room's "wall", "floor" or "roof" (its ceiling), from their
+    statement of it ("the walls are papered in a dark green pattern" -> plaster; "the floor is wide oak boards" ->
+    planks), or None. (12-04: the first sentence naming a wall was taken, "built into the wall, a stone
+    fireplace", and the study's papered walls were built of stone.)"""
+    tail = said_statement(said, k)
+    if not tail:
+        return None
+    if k == "roof":
+        return "plaster" if re.search(r"plaster|white|plain|painted", tail) else "timber" if re.search(
+            r"beam|timber|rafter", tail) else None
+    for rx, m in (WALL_SAID if k == "wall" else FLOOR_SAID):
+        if re.search(rx, tail):
+            return m
     return None
+
+
+def said_statement(said: str, k: str) -> str:
+    """The words of the drawing's statement of a room's walls, floor or ceiling ("the walls are papered in a dark
+    green pattern"), lower case, or ""."""
+    word = {"wall": r"walls?", "floor": r"floors?", "roof": r"(?:ceiling|roof)"}[k]
+    m = re.search(rf"\bthe {word}\s+(?:is|are|was|were|of|in)\b([^.;]*)", str(said or "").lower())
+    if not m:
+        return ""
+    return re.split(r",\s*(?:and\s+)?the\s+", m.group(1))[0].strip()
+
+
+SAID_SHADES = {"dark": 0.55, "deep": 0.65, "pale": 1.35, "light": 1.25}
+SAID_CHROMA = 0.5          # a room's surfaces are this much less vivid than the colour word's own
+NOT_COLOURS = ("oak", "pine", "walnut", "mahogany", "iron")
+
+
+def said_colour(said: str, k: str):
+    """The colour the drawing's statement of a room's walls, floor or ceiling names ("papered in a dark green
+    pattern" -> a dark green), as "#rrggbb", or None."""
+    tail = said_statement(said, k)
+    if not tail:
+        return None
+    try:
+        import pieces as PC
+    except ImportError:
+        return None
+    toks = re.findall(r"[a-z]+", tail)
+    labs = [PC.COLOURS[t] for t in toks if t in PC.COLOURS and t not in NOT_COLOURS]
+    if not labs:
+        return None
+    lab = list(labs[0])
+    sh = next((SAID_SHADES[t] for t in toks if t in SAID_SHADES), 1.0)
+    lab[0] = max(5.0, min(95.0, lab[0] * sh))
+    lab[1], lab[2] = lab[1] * SAID_CHROMA, lab[2] * SAID_CHROMA   # (a room's paper and paint, muted: not a flag's)
+    return "#%02x%02x%02x" % tuple(PC._lab_srgb(lab))
 
 
 def room_swatches(picture, room_h: float, out_dir, bare: dict | None = None) -> dict:
@@ -250,7 +285,7 @@ def finish_room(plan: dict, read: dict, cols: dict = None, swatches: dict = None
     checked = bool((read.get("bare") or {}).get("checked"))
     for k, key in (("wall", "wall"), ("floor", "floor"), ("roof", "roof_material")):
         m = f"room_{k}"
-        said = said_finish(read.get("said") or read.get("ground") or "", k) if k != "roof" and k not in swatches \
+        said = said_finish(read.get("said") or read.get("ground") or "", k) if k not in swatches \
             and checked else None
         floor_said = said_finish(read.get("said") or read.get("ground") or "", "floor") if k == "floor" else None
         if floor_said and k in swatches:
@@ -261,9 +296,12 @@ def finish_room(plan: dict, read: dict, cols: dict = None, swatches: dict = None
             if col:
                 mats[m].update(color=_lit(col, 70.0))
         elif said:
-            # no bare stretch of it in the drawing: the surface its words name, in that material's own look (the
-            # colour of a fixed part of the picture was the curtains' or the chimney's)
+            # no bare stretch of it in the drawing: the surface its words name, in the colour they name or that
+            # material's own (the colour of a fixed part of the picture was the curtains' or the chimney's)
             mats[m] = {"like": said, "grime": 0.1}
+            col_ = said_colour(read.get("said") or "", k)
+            if col_:
+                mats[m]["color"] = col_
         else:
             mats[m] = {"like": ROOM_LIKE[k], "panel_m": [0, 0, 0], "grime": 0.15,
                        **({"color": _lit(cols[k], 90.0), "color2": _lit(cols[k], 75.0)} if k in cols else {}),
