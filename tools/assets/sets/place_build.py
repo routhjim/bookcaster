@@ -1769,6 +1769,13 @@ SAME_THING = {"bookshelf": "bookcase", "bookshelves": "bookcase", "shelves": "bo
               "wardrobe": "cabinet", "armoire": "cabinet", "cot": "bed", "bedstead": "bed", "hearth": "fireplace"}
 
 
+def kind_word(name: str) -> str:
+    """The kind a plan part's name names: its last word that is a kind of piece, the last word else
+    ("picture_frame" -> "picture", "bookshelf_east" -> "bookcase")."""
+    ws = _thing_words(name)
+    return next((w for w in reversed(ws) if w in L.PK), ws[-1] if ws else "")
+
+
 def _thing_words(name: str) -> list:
     ws = re.sub(r"[^a-z ]", " ", str(name).replace("_", " ").lower()).split()
     ws = [w for w in ws if w not in ("west", "east", "north", "south", "left", "right", "back", "front", "centre",
@@ -2012,7 +2019,7 @@ def sheet_words(shows: list | None, name: str) -> str:
     """What the place's drawing was read to show of a thing ("curtains; 2; left and right; 1.2; fabric, red" ->
     "fabric, red"), by the last word of its name; "" when the sheet does not name it. (12-04: the study's crimson
     velvet curtains were made of the plan's "canvas", beige.)"""
-    want = (_thing_words(name) or [""])[-1]
+    want = kind_word(name) or (_thing_words(name) or [""])[-1]
     for ln in shows or []:
         f_ = [x.strip() for x in str(ln).split(";")]
         got = (_thing_words(f_[0]) or [""])[-1]
@@ -2043,7 +2050,17 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
             # a small thing standing on something else is a piece of its own kind, at its height (the study's lamp
             # was an iron box on the desk, 12-04); a raised part that is no such thing (a mantel shelf, a loft)
             # stays its solid
-            kd = (_thing_words(p.get("name") or "") or [""])[-1]
+            kd = kind_word(p.get("name") or "")
+            if (L.PK.get(kd) or {}).get("placement") == "wall":
+                # a thing of a wall kind up on a wall (a picture, a mirror) hangs there, at the plan's height, on the
+                # wall nearest where the plan has it (12-04: the study's "picture_frame" stood a bare brown board)
+                said_ = sheet_words(sp.get("_sheet_shows"), p.get("name") or "")
+                look = kd + (f", {said_}" if said_ else "") + (f"; {per}" if per else "")
+                piece = {"id": f"w{i}", "kind": kd, "look": look, "phrases": [], "against": "wall",
+                         "hangs_m": round(_raised(p), 3), "at_xy": [float(at[0]), float(at[1])],
+                         "_real": True, "_world_part": i, **({"_sheet_said": True} if said_ else {})}
+                found.append((math.hypot(at[0], at[1]), True, i, piece))
+                continue
             if (L.PK.get(kd) or {}).get("placement") != "surface":
                 continue
             yaw = math.radians(float(p.get("yaw_deg") or 0.0))
@@ -2794,6 +2811,13 @@ def hang(lay: dict, hung: list, rec: dict, top: float | None = None) -> None:
         if o:
             n, pt = o["normal"], o["point"]
             z = max(z, float(o.get("head_m") or 0.0) + HANG_OVER_M)
+        elif isinstance(p.get("at_xy"), list) and len(p["at_xy"]) >= 2:
+            # (where its place's plan or drawing has it: on the wall nearest that, at that point along it)
+            ax_, ay_ = float(p["at_xy"][0]), float(p["at_xy"][1])
+            side = min(NORMAL, key=lambda sd: (D / 2 - ay_) if sd == "north" else (ay_ + D / 2) if sd == "south"
+                       else (W / 2 - ax_) if sd == "east" else (ax_ + W / 2))
+            n = NORMAL[side]
+            pt = [ax_, -n[1] * D / 2] if side in ("north", "south") else [-n[0] * W / 2, ay_]
         else:
             n = pt = None
             for side, nn in NORMAL.items():
@@ -2916,8 +2940,10 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
         named_places={ph: v for ph, v in (spec.get("named_places") or {}).items() if v not in {p["id"] for p in hung}})
     lay = L.solve_recover(floor_spec, rec, data)    # solve, then the ladder (never drops a piece the plan names)
     # (a picture stage has no wall to hang anything on: whatever hangs there hangs on a post, however low)
+    # (a world room has its walls, its shell's: what hangs, hangs on them, on no post)
+    shell_ = any(p.get("kind") == "room" for p in (spec.get("_solid_world") or {}).get("parts") or [])
     hang(lay, hung, rec, (STAGE_NO_EDGE_M if spec.get("_picture_stage") else float(spec.get("_edge_m") or OPEN_EDGE_M))
-         if open_top else None)
+         if open_top and not shell_ else None)
     lay["bases"] = L.lay_bases(lay, bases)
     ss = L.to_set_spec(spec, lay, data)
     kit = kit_for(spec.get("period"))
