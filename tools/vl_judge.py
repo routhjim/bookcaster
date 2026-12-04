@@ -124,6 +124,62 @@ class Judge:
         return b if b[2] > b[0] and b[3] > b[1] else None
 
 
+class RemoteJudge:
+    """The same questions asked of a vision model behind an OpenAI-style server (llama-server with --mmproj),
+    chosen by VL_URL (e.g. http://localhost:8080): for comparing a larger model with the 8B on the same pictures
+    (12-04: the 8B boxed one of the study's two bookcases, one box for the quarters' two beds). VL_THINK=1 lets the
+    model think first (VL_THINK_TOKENS of room); otherwise thinking is off and answers are as short as the 8B's."""
+
+    def __init__(self, device: str = ""):
+        self.url = os.environ["VL_URL"].rstrip("/")
+        self.think = os.environ.get("VL_THINK") == "1"
+        self.room = int(os.environ.get("VL_THINK_TOKENS", "4096"))
+
+    @staticmethod
+    def _shrunk(im, max_side):
+        sc = max_side / max(im.size)
+        return im.resize((max(28, round(im.width * sc)), max(28, round(im.height * sc)))) if sc < 1 else im
+
+    def _call(self, ims: list, question: str, max_new_tokens: int) -> str:
+        import base64
+        import io
+        import re
+        import urllib.request
+        parts = []
+        for im in ims:
+            b = io.BytesIO()
+            im.save(b, "PNG")
+            parts.append({"type": "image_url",
+                          "image_url": {"url": "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()}})
+        body = {"messages": [{"role": "user", "content": parts + [{"type": "text", "text": question}]}],
+                "temperature": 0, "max_tokens": max_new_tokens + (self.room if self.think else 24),
+                "chat_template_kwargs": {"enable_thinking": self.think}}
+        rq = urllib.request.Request(self.url + "/v1/chat/completions", json.dumps(body).encode(),
+                                    {"Content-Type": "application/json"})
+        with urllib.request.urlopen(rq, timeout=900) as r:
+            msg = json.loads(r.read())["choices"][0]["message"]
+        txt = re.sub(r"(?s)<think>.*?</think>", "", msg.get("content") or "").strip()
+        return re.sub(r"^```(json)?\s*|\s*```$", "", txt).strip()
+
+    def ask(self, im, question: str, max_new_tokens: int = 8, max_side: int = 640, prefix: str = "",
+            stop: list | None = None) -> str:
+        # (no prefilled answer start: the whole answer is asked for; a caller reading numbers finds them the same)
+        return self._call([self._shrunk(im, max_side)], question, max_new_tokens + len(prefix))
+
+    def ask_many(self, im, qs: dict, max_new_tokens: int = 8, max_side: int = 640) -> dict:
+        im = self._shrunk(im, max_side)
+        return {k: self._call([im], v, max_new_tokens) for k, v in qs.items()}
+
+    def ask_images(self, ims: list, question: str, max_new_tokens: int = 8, max_side: int = 1024) -> str:
+        return self._call([self._shrunk(im, max_side) for im in ims], question, max_new_tokens)
+
+    box = Judge.box
+
+
+if os.environ.get("VL_URL"):
+    Judge = RemoteJudge                    # (every caller: the comparison asks everything of the one model)
+
+
 def crop(path: str, box=None, max_side: int = 768):
     from PIL import Image
     im = Image.open(path).convert("RGB")
