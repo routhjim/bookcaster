@@ -141,3 +141,8 @@ fire_wp = dict(fire, kind="work_piece", size_m=[2.1, 1.27, 1.74], rect=(-1.05, 2
 ck3 = L.pinned_on(ctx, "clock", (0.0, 2.87), {"fire": fire_wp})
 assert ck3["on"] == "fire" and abs(ck3["on_z_m"] - 1.74) < 1e-6, ck3
 print("ok work host")
+# a plan part is a piece's thing by its head word, less words of place, or one of its kind's names
+T_ = PB._thing_words
+assert PB.same_head(T_("back bunk lower"), T_("bed"), "bed") and not PB.same_head(T_("blanket on back bunk"), T_("bed"), "bed")
+assert not PB.same_head(T_("table bracket"), T_("table"), "table") and PB.same_head(T_("bookshelf_west"), T_("bookcase"), "bookcase")
+print("ok same head")
