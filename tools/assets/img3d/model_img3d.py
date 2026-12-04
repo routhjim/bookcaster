@@ -71,10 +71,20 @@ zs = [v.co.z for v in ob.data.vertices]
 h = max(zs) - min(zs)
 want_h = float(SPEC.get("height_m") or SPEC["size_m"][2])
 FLAT_K = 0.25               # a thing whose height is under this share of its footprint's longest side is flat
-xs_, ys_ = [v.co.x for v in ob.data.vertices], [v.co.y for v in ob.data.vertices]
-span_ = max(max(xs_) - min(xs_), max(ys_) - min(ys_))
 sz_ = [float(v) for v in SPEC.get("size_m") or [0, 0, 0]]
-flat_ = not SPEC.get("longest_m") and not SPEC.get("height_m") and len(sz_) >= 3 and sz_[2] < FLAT_K * max(sz_[:2])
+flat_ = not SPEC.get("longest_m") and len(sz_) >= 3 and sz_[2] < FLAT_K * max(sz_[:2]) and \
+    (not SPEC.get("height_m") or float(SPEC["height_m"]) <= sz_[2] + 1e-6)
+xs_, ys_ = [v.co.x for v in ob.data.vertices], [v.co.y for v in ob.data.vertices]
+if flat_ and h > 0.5 * max(max(xs_) - min(xs_), max(ys_) - min(ys_)):
+    # a flat thing the shape model made standing up (a rug drawn as it hangs: 0.8 m tall, 12-04) is laid down,
+    # its face up
+    thin_y = (max(ys_) - min(ys_)) <= (max(xs_) - min(xs_))     # (its face toward -Y, else toward -X)
+    ob.data.transform(Matrix.Rotation(math.radians(-90), 4, "X") if thin_y else Matrix.Rotation(math.radians(90), 4, "Y"))
+    zs = [v.co.z for v in ob.data.vertices]
+    h = max(zs) - min(zs)
+    xs_, ys_ = [v.co.x for v in ob.data.vertices], [v.co.y for v in ob.data.vertices]
+    print(f"[img3d model] flat thing stood up: laid down, height now {h:.3f}")
+span_ = max(max(xs_) - min(xs_), max(ys_) - min(ys_))
 if SPEC.get("longest_m"):               # a thing sized by its longest side, whichever way up it came
     want_h = float(SPEC["longest_m"]) * h / max(h, span_)
 elif flat_ and span_ > 0:
