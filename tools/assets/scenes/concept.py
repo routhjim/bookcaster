@@ -180,6 +180,16 @@ STRUCTURE_SPAN = 0.9       # a "thing" this much of the picture's width or more 
 CARRY_WIDER = 1.4          # a thing under a piece carries it (a block, a stump, a plinth) when at most this much wider
 
 
+HOLDS_K = 0.5          # a cut holds another thing when this share of that thing's box lies inside it
+
+
+def inside_share(a: list, b: list) -> float:
+    """How much of box a lies inside box b (of a's own area)."""
+    w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+    area = (a[2] - a[0]) * (a[3] - a[1])
+    return w * h / area if w > 0 and h > 0 and area > 0 else 0.0
+
+
 def same_place(a: list, b: list, k: float = 0.6) -> bool:
     """Two boxes that are mostly the same part of the picture (their overlap over the smaller one's area)."""
     w, h = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
@@ -582,10 +592,16 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
               "ask": {"seen": PROP_SEEN_ASK.format(n=plain_name(p)), "box": BOX_ASK.format(n=plain_name(p))}} for p in pieces])
     out_dir.mkdir(parents=True, exist_ok=True)
     out, taken = {}, []
+    boxes = {p["id"]: box_of((a.get(p["id"]) or {}).get("box"))
+             for p in pieces if str((a.get(p["id"]) or {}).get("seen") or "").strip().lower().startswith("y")}
     for p in pieces:
-        g = a.get(p["id"]) or {}
-        box = box_of(g.get("box")) if str(g.get("seen") or "").strip().lower().startswith("y") else None
+        box = boxes.get(p["id"])
         if not box:
+            continue
+        # a cut with another of the place's things inside it is no picture of this one alone: shaped from it, the
+        # study's desk came out with its chair, candlestick and books built in, its top at a chair seat's height
+        # (12-04). It is drawn from its words instead
+        if any(q != p["id"] and b and inside_share(b, box) >= HOLDS_K for q, b in boxes.items()):
             continue
         area = (box[2] - box[0]) * (box[3] - box[1])
         if not PROP_AREA[0] <= area <= PROP_AREA[1] or any(same_place(box, t) for t in taken):

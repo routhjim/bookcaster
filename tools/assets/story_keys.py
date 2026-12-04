@@ -755,6 +755,7 @@ SHEET_SIZE = (1344, 768)
 FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: the whole of it filling the picture "
               "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
 FLAT_K = 0.25
+SHEET_CUT_REV = 2          # 2: a cut holding another of the place's things is not used (12-04)
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
 OPEN_WORDS = ("{room} Part of it: {inside} A wide view of the whole place from well back, at eye level: open ground in "
@@ -1557,7 +1558,8 @@ class Story:
         if self._build(place, "--emit", d / "place_spec_c.json"):
             return
         ids = sorted(str(p.get("id")) + "|" + str(p.get("look")) for p in json.loads((d / "place_spec_c.json").read_text()).get("pieces") or [])
-        tag = hashlib.sha1((sheet.read_bytes()[:65536] + "\n".join(ids).encode())).hexdigest()[:10]
+        # (SHEET_CUT_REV: raised when the cutting changes, so a sheet's pieces are cut again by it)
+        tag = hashlib.sha1((sheet.read_bytes()[:65536] + "\n".join(ids + [f"rev {SHEET_CUT_REV}"]).encode())).hexdigest()[:10]
         kept = d / f"world_sheet_props.{tag}.json"
         if not kept.exists():
             line("igpu", "choose", f"props_{self.places[place]['slug']}", d / "world_sheet_props.log",
