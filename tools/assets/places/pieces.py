@@ -273,8 +273,13 @@ def off_size(rec: dict, want_m: list, k: float = None) -> bool:
     """A library record made at another height than the one it is wanted at now (its measured height against the
     size asked): not placed, made at the size wanted."""
     d = rec.get("dims_m")
-    return bool(d and want_m and len(d) >= 3 and len(want_m) >= 3 and float(want_m[2]) > 0
-                and abs(float(d[2]) / float(want_m[2]) - 1.0) > (SIZE_OFF_K if k is None else k))
+    k = SIZE_OFF_K if k is None else k
+    if not (d and want_m and len(d) >= 3 and len(want_m) >= 3 and float(want_m[2]) > 0):
+        return False
+    # (its height, and its footprint's longest side: a 1.0 m library desk stood for a 1.5 m one, the things put on
+    # it hanging off its back, 12-04)
+    long_w, long_d = max(float(v) for v in want_m[:2]), max(float(v) for v in d[:2])
+    return abs(float(d[2]) / float(want_m[2]) - 1.0) > k or (long_w > 0 and abs(long_d / long_w - 1.0) > k)
 
 
 def from_cut(library: Path, aid: str) -> bool:

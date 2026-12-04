@@ -68,3 +68,7 @@ want_desk = {"id": "p1", "kind": "writing_desk", "look": "dark wood writing desk
 assert P.lookup(want_desk, [dict(dk, from_cut=False)], K, 0.0)
 assert not P.lookup(want_desk, [dict(dk, from_cut=True)], K, 0.0)
 print("ok cut-made")
+# a library desk of the right height but a third narrower than wanted is no match
+narrow = dict(dk, asset_id="desk_x", from_cut=False, dims_m=[1.01, 0.62, 0.9], size_m=[1.4, 0.75, 0.9])
+assert P.off_size(narrow, [1.5, 0.8, 0.75], 0.25) and not P.off_size(dict(narrow, dims_m=[1.45, 0.8, 0.78]), [1.5, 0.8, 0.75], 0.25)
+print("ok footprint")
