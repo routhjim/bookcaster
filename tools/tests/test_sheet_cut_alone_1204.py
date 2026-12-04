@@ -77,3 +77,22 @@ k4 = _j.loads((d / "cuts4" / "boxes.json").read_text())["spec"]
 assert k4["p6"]["box"] == [0.0, 0.0, 0.11, 0.86] and k4["w4"]["box"] == [0.15, 0.1, 0.35, 0.69], k4
 assert CO.boxes_of_list("[[1,2,300,400],[500,500,900,990]]") == [[0.001, 0.002, 0.3, 0.4], [0.5, 0.5, 0.9, 0.99]]
 print("ok all at once")
+# a group answer short of the place's count is asked again at other sizes, the fullest kept
+def ans5(asks):
+    out = {}
+    for a in asks:
+        if a["id"] == "_all_bookcase":
+            out[a["id"]] = {"boxes": "[[0, 0, 110, 860]]"}                      # (one of the two)
+        elif a["id"] == "_all_bookcase@1600":
+            out[a["id"]] = {"boxes": "[[0, 0, 110, 860], [150, 100, 350, 690]]"}
+        elif a["id"].startswith("_all_"):
+            out[a["id"]] = {"boxes": ""}
+        elif a["id"] == "p6":
+            out[a["id"]] = {"seen": "yes", "box": "[0, 0, 110, 860]"}
+        else:
+            out[a["id"]] = {"seen": "no"}
+    return out
+CO.sheet_props(pic, spec4, ans5, d / "cuts5")
+k5 = _j.loads((d / "cuts5" / "boxes.json").read_text())["spec"]
+assert k5["w4"]["box"] == [0.15, 0.1, 0.35, 0.69], k5
+print("ok group retry")
