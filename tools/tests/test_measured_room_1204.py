@@ -67,3 +67,10 @@ cur = next(p for p in cw["pieces"] if "curtain" in p.get("look", "")) if any("cu
 y_ = (cur.get("at_xy") or cur.get("at"))[1]
 assert abs(abs(y_ - (-1.0)) - (0.55 + 0.6)) < 1e-6, y_                                 # (beside it, not over it)
 print("ok windows")
+# a window measured as a thing on a raised part of the floor is a window: its sill that height, at least half
+# as wide as it is tall in a side wall
+dt = {"room_m": [4.67, 6.57, 2.33], "things": {"seen:0": {"kind": "window", "xy": [-2.235, 2.443], "against": "west",
+                                                          "size_m": [0.348, 0.155, 1.613], "raised_m": 0.524}}}
+wt = PB.measured_windows(dt, [4.67, 6.57, 2.6])
+assert len(wt) == 1 and wt[0]["side"] == "west" and wt[0]["z_m"] == 0.524 and wt[0]["width_m"] >= 0.55 * 1.613 - 1e-3, wt
+print("ok raised windows")

@@ -2178,6 +2178,7 @@ WALL_SIDE = {"north": (1, 1.0), "south": (1, -1.0), "east": (0, 1.0), "west": (0
 
 
 WINDOW_LEAST_M = (0.5, 0.6)        # a measured window at least this wide and tall
+WINDOW_SIDE_K = 0.55               # a window in a side wall at least this share of its height wide
 
 
 def measured_windows(depth: dict | None, room_m: list) -> list:
@@ -2185,13 +2186,21 @@ def measured_windows(depth: dict | None, room_m: list) -> list:
     in, where along it, its sill's height, its width and height), each within its wall; [] when none is."""
     W, D, H = (float(v) for v in room_m[:3])
     out = []
-    for h in ((depth or {}).get("off_floor") or {}).values():
+    # (hung, or measured as a thing on a raised part of the floor, its sill: the study's two windows came out as
+    # things standing half a metre up, and no window was put in its walls, 12-04)
+    found = list(((depth or {}).get("off_floor") or {}).values()) + [
+        dict(t, hangs_m=t.get("raised_m"), wall=t.get("against")) for t in ((depth or {}).get("things") or {}).values()
+        if t.get("kind") == "window" and t.get("raised_m")]
+    for h in found:
         if h.get("kind") != "window" or not h.get("hangs_m") or h.get("wall") not in ("north", "east", "west") \
                 or not h.get("xy") or not h.get("size_m"):
             continue
         along = float(h["xy"][0] if h["wall"] == "north" else h["xy"][1])
         L_ = W if h["wall"] == "north" else D
-        w = max(WINDOW_LEAST_M[0], min(float(h["size_m"][0]), L_ - 0.4))
+        wd = float(h["size_m"][0])
+        if h["wall"] != "north":
+            wd = max(wd, WINDOW_SIDE_K * float(h["size_m"][2]))    # (a side wall's window is seen edge on: narrow)
+        w = max(WINDOW_LEAST_M[0], min(wd, L_ - 0.4))
         z = max(0.3, min(float(h["hangs_m"]), H - 0.8))
         ht = max(WINDOW_LEAST_M[1], min(float(h["size_m"][2]), H - z - 0.15))
         along = max(-L_ / 2 + w / 2 + 0.1, min(L_ / 2 - w / 2 - 0.1, along))
