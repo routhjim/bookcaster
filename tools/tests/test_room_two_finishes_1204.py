@@ -123,3 +123,13 @@ assert WL.said_colour(said2, "floor") is None                                   
 g5 = WL.finish_room(plan, {"said": said2, "bare": {"checked": True}}, {}, {})
 assert g5["materials"]["room_wall"]["color"] == c_ and g5["materials"]["room_roof"]["like"] == "plaster"
 print("ok statement")
+# from a step with no pieces table on its path (the world plan's), the colour is still found; a ceiling the words
+# call plaster is plaster, in its patch's colour
+import subprocess as _sp
+code = ("import sys; sys.path.insert(0, %r); import world_land as W; "
+        "print(W.said_colour('The walls are papered in a dark green pattern.', 'wall'))" % str(A / "scenes"))
+outc = _sp.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.strip()
+assert outc.startswith("#"), outc
+g6 = WL.finish_room(plan, {"said": said2, "bare": {"checked": True}}, {}, {"roof": {"texture": str(fl), "tile_m": 1.0}})
+assert g6["materials"]["room_roof"]["like"] == "plaster" and "texture" not in g6["materials"]["room_roof"], g6["materials"]
+print("ok path")

@@ -3105,7 +3105,7 @@ def blocks_seen(lay: dict, spec: dict) -> dict:
         pos = q["position"][:2]
         sz = list(q["size_m"][:3])
         z0 = float(q.get("on_z_m") or q.get("z_m") or 0.0)
-        seen = BK.seen_box(cam, pos, [sz[0], sz[1], sz[2] + z0], q.get("facing") or (0.0, -1.0))
+        seen = BK.seen_box(cam, pos, sz, q.get("facing") or (0.0, -1.0), z0=z0)   # (a raised thing from its height)
         out[q["id"]] = {"name": q.get("name") or q["id"], "box": b, "seen": seen, "iou": round(BK.iou(seen, b), 3)}
     return out
 

@@ -232,6 +232,9 @@ def said_colour(said: str, k: str):
     if not tail:
         return None
     try:
+        import sys as _sys
+        from pathlib import Path as _P
+        _sys.path.insert(0, str(_P(__file__).resolve().parents[1] / "places"))   # (run from any step: its words table)
         import pieces as PC
     except ImportError:
         return None
@@ -287,7 +290,7 @@ def finish_room(plan: dict, read: dict, cols: dict = None, swatches: dict = None
         m = f"room_{k}"
         said = said_finish(read.get("said") or read.get("ground") or "", k) if k not in swatches \
             and checked else None
-        floor_said = said_finish(read.get("said") or read.get("ground") or "", "floor") if k == "floor" else None
+        floor_said = said_finish(read.get("said") or read.get("ground") or "", k) if k in ("floor", "roof") else None
         if floor_said and k in swatches:
             # a floor is seen at a slant in its drawing: cut out, its boards ran askew and its shadows tiled into
             # blotches (12-04). The material its words name, in the colour of the bare patch
