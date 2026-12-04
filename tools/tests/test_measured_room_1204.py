@@ -140,3 +140,18 @@ tw2 = PB.with_world({"pieces": [{"id": "p1", "kind": "writing_desk", "look": "de
                      "parts": [{"kind": "room", "name": "s", "at": [0, 0, 0], "size_m": [5, 4, 3]}]}, depth=thin)
 assert tw2["_room_m"][:2] == [5.0, 4.0] and "_sheet_eye" not in tw2, tw2["_room_m"]
 print("ok thin")
+# a measured twin keeps its own size; a piece cut from the sheet is made in the sheet's colour too
+tw3 = PB.with_world({"pieces": [{"id": "p6", "kind": "bookcase", "look": "bookcase", "source": "/x/p6.png"}],
+                     "period_words": "", "_sheet_shows": ["bookshelves; 2; left and right; 2.0; wood, dark brown"]},
+                    {"stage_m": [5, 4, 3], "spots": {"p6": {"at": [-2, 0]}},
+                     "parts": [{"kind": "room", "name": "s", "at": [0, 0, 0], "size_m": [5, 4, 3]},
+                               {"kind": "block", "name": "bookshelf_west", "at": [-2.2, 0, 0], "size_m": [0.4, 1.0, 2.0]},
+                               {"kind": "block", "name": "bookshelf_east", "at": [1.5, 1.7, 0], "size_m": [1.4, 0.4, 2.4]}]},
+                    depth={"room_m": [5, 4, 3], "eye": [0, -2, 1.4], "hfov_deg": 65,
+                           "things": {"spec:p6": {"xy": [-2.2, 0], "facing": [1, 0], "size_m": [1.0, 0.4, 2.0]},
+                                      "spec:w1": {"xy": [1.5, 1.7], "facing": [0, -1], "size_m": [1.4, 0.4, 2.4]},
+                                      "spec:q9": {"xy": [0, 0], "size_m": [1, 1, 1]}}})
+bks = {p["id"]: p for p in tw3["pieces"] if p["kind"] == "bookcase"}
+assert bks["w1"]["_seen_size_m"] == [1.4, 0.4, 2.4] and bks["p6"]["_seen_size_m"] == [1.0, 0.4, 2.0], bks
+assert bks["p6"].get("_sheet_said") and "dark brown" in bks["p6"]["look"], bks["p6"]
+print("ok twin size")

@@ -2545,7 +2545,9 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     sp["pieces"] = blocked(measured_pieces(sp["pieces"], depth), depth)
     # (and a twin its twin's picture and measured size, after the measuring: made once, the same thing twice)
     by_id = {p.get("id"): p for p in sp["pieces"]}
-    sp["pieces"] = [dict(p, **{k: by_id[p["_twin_of"]][k] for k in ("source", "_seen_size_m") if by_id[p["_twin_of"]].get(k)})
+    # (its own measured size kept: the study's rear bookcase, measured, was given its twin's size, 12-04)
+    sp["pieces"] = [dict(p, **{k: by_id[p["_twin_of"]][k] for k in ("source", "_seen_size_m") if by_id[p["_twin_of"]].get(k)
+                               and not (k == "_seen_size_m" and p.get("_measured"))})
                     if p.get("_twin_of") in by_id else p for p in sp["pieces"]]
     # (no rule stands an unmeasured twin as its twin's mirror: a guess at what the drawing shows, it put the study's
     # second bookcase behind the camera, 12-04; an unmeasured thing moves with its measured neighbour, above)
@@ -2553,10 +2555,12 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     # a piece with no picture of its own in the sheet is made as the sheet was read to show it: the study's
     # armchair, its box shared, was the library's plain grey one where its drawing has a dark frame and a patterned
     # seat (12-04)
+    # (one cut from the sheet too: it is in the sheet's colour, made in it, as the shape model pales what it is given:
+    # the study's side bookcase, cut from its drawing, stood grey, 12-04)
     sp["pieces"] = [dict(p, look=f"{p['look'].split(';')[0].rstrip('. ')}, {sw}" + (";" + p["look"].split(";", 1)[1]
                                                                                      if ";" in p["look"] else ""),
-                         _own_words=True)       # (made from them: no near match of words stands for it)
-                    if not p.get("source") and p.get("look") and p.get("kind") not in ("work_piece", "terrain")
+                         **({"_sheet_said": True} if p.get("source") else {"_own_words": True}))
+                    if p.get("look") and p.get("kind") not in ("work_piece", "terrain")
                     and (sw := sheet_words(sp.get("_sheet_shows"), p.get("kind") or "")) and sw not in p["look"]
                     else p for p in sp["pieces"]]
     if (depth or {}).get("eye"):

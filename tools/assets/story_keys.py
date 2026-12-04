@@ -752,7 +752,9 @@ SHEET_SAID_INSIDE = ("The finished film set of a place indoors{hour}, {period}dr
                      "whole and clear to see, none left out, the ceiling overhead. Empty: no people. {style}")
 SHEET_SIZE = (1344, 768)
 SHEET_YAW_MOST = 15.0       # a room's sheet whose back wall turns more than this from square is drawn again
-SHEET_SEEDS = (11, 12, 13)   # a room's sheet drawn again with the next seed while it is not seen straight on
+SHEET_SEEDS = (11, 12, 13)
+SET_PAINT_STRENGTH = 0.6   # a set's still painted as a key: how much the image model draws anew over it
+SET_PAINT_CONTROL = 0.7    # ... and how firmly the still's outlines hold   # a room's sheet drawn again with the next seed while it is not seen straight on
 # a flat thing's own picture, seen from straight above (story_keys flat_pieces)
 FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: the whole of it filling the picture "
               "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
@@ -1719,7 +1721,31 @@ class Story:
         if WC.fault_line(place, res):
             log(WC.fault_line(place, res))
         self.set_seen(place)
+        self.set_paint(place)
         return res
+
+    def set_paint(self, place) -> None:
+        """The set's drawing-eye still painted as a key would be (tools/qwen_image.py: the still as the start, its
+        outlines as the control, the place's own drawing as the reference, the drawing's words and the book's art
+        style), beside the set as <id>_wide_eye_painted.png: what a key of this set looks like, to be set beside the
+        drawing (12-04 user: "try 'painting' the 3d frame as the keyframe generator will"). It stops nothing."""
+        d = self.d(place)
+        ue = self.set_dir(place) / "ue"
+        eye = next(iter(sorted(ue.glob("*_wide_eye.png"))), None)
+        words_f, sheet = d / "world_sheet.txt", d / "world_sheet.png"
+        if not eye or not words_f.exists() or not sheet.exists():
+            return
+        out = eye.with_name(eye.stem + "_painted.png")
+        out.unlink(missing_ok=True)
+        job = {"id": f"setpaint_{self.places[place]['slug']}", "prompt": words_f.read_text().strip(), "seed": 7,
+               "path": str(out), "size": list(SHEET_SIZE), "refs": [str(sheet)],
+               "control": {"image": str(eye), "type": "canny", "scale": SET_PAINT_CONTROL},
+               "init": {"image": str(eye), "strength": SET_PAINT_STRENGTH}}
+        jf = d / "set_paint.jsonl"
+        jf.write_text(json.dumps(job) + "\n")
+        draw_jobs([jf], f"setpaint_{self.places[place]['slug']}", d)
+        log(f"{place}: its set painted as a key would be: {out.name}" if out.exists()
+            else f"{place}: its set could not be painted (setpaint logs)")
 
     def set_seen(self, place) -> None:
         """The things the place's drawing shows, looked for in its set's wide pictures (scenes/concept.py
