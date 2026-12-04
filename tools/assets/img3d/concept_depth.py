@@ -201,6 +201,21 @@ def things_scale(things: dict, real_m: dict, door: float) -> float:
     return float(np.clip(np.median(rs), *SCALE_CLAMP))
 
 
+KIND_SCALE_SKIP = ("work_piece", "landmark", "bystander", "terrain", "window", "door", "rug")
+
+
+def kinds_scale(things: dict, kinds_size: dict, default: float = 1.0) -> float:
+    """A room's scale with no door to go by: the middle one of its known things' own heights (their kinds') over
+    their measured heights, within SCALE_CLAMP, when at least SCALE_VOICES of them speak (12-04: the study, with no
+    door in its drawing, was taken at the depth model's own metres, 8.5 m deep; its desk measured 0.98 m tall)."""
+    rs = [float(kinds_size[t["kind"]][2]) / t["height"] for t in things.values()
+          if t.get("kind") in kinds_size and t["kind"] not in KIND_SCALE_SKIP and t["height"] > 0.2
+          and len(kinds_size[t["kind"]]) >= 3 and float(kinds_size[t["kind"]][2]) >= 0.4]
+    if len(rs) < SCALE_VOICES:
+        return default
+    return float(np.clip(np.median(rs), *SCALE_CLAMP))
+
+
 def stand_before(things: dict) -> None:
     """Two things against one wall on the same stretch of it: the deeper one stands before the flatter one, clear of
     it (a seat and the hanging behind it were both put flat on the wall, one inside the other, and no camera could
@@ -685,6 +700,8 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
     # the scale: a door seen in the picture stands DOOR_M high
     doors = [t["height"] for t in things.values() if t["kind"] == "door"]
     scale = float(np.clip(DOOR_M / doors[0], *SCALE_CLAMP)) if doors else 1.0
+    if not doors and not open_top:
+        scale = kinds_scale(things, kinds_size, scale)
     front = -max(FRONT_M, 0.2 * back)
     if open_top:
         scale = things_scale(things, real_m or {}, scale)
