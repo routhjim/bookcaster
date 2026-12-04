@@ -2500,7 +2500,8 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
         sp["_sheet_hfov"] = depth.get("hfov_deg")
         if depth.get("boxes"):                   # (and where it shows each piece: the set's blocks checked against it)
             sp["_sheet_boxes"] = depth["boxes"]
-            sp["_sheet_cam"] = {"eye": depth["eye"], "hfov_deg": depth.get("hfov_deg")}
+            sp["_sheet_cam"] = {"eye": depth["eye"], "hfov_deg": depth.get("hfov_deg"),
+                                **({"camera": depth["camera"]} if depth.get("camera") else {})}   # (its exact camera)
     return sp
 
 
