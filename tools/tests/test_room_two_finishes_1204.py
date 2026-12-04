@@ -59,7 +59,7 @@ ans = {"bare": {"wall": "[50, 200, 400, 600]", "low": "none", "floor": "[0, 700,
 r = CO.read_bare(pic, lambda asks: {a["id"]: ans.get(a["id"]) for a in asks})
 # (the wall's patch was seen plain: kept; the floor's was a rug: none; no lower band was found)
 assert r["wall"] == [0.05, 0.2, 0.4, 0.6] and r["low"] is None and r["floor"] is None, r
-assert r["two"] is True and r["checked"] is True
+assert r["two"] is True and r["checked"] == CO.BARE_REV
 # checked and none: no swatch is cut there
 assert "floor" not in WL.bare_parts(r) and "wall" in WL.bare_parts(r)
 

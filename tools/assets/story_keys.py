@@ -1314,7 +1314,8 @@ class Story:
             if said:                # (the set as it was described goes to the world's writer with what was read)
                 js.write_text(json.dumps(dict(json.loads(js.read_text()), said=said), indent=1))
             (d / "world_sheet.txt").write_text(words)
-        if inside and not (json.loads(js.read_text()).get("bare") or {}).get("checked"):
+        import concept as _CO_                    # (scenes/: its reading's version)
+        if inside and (json.loads(js.read_text()).get("bare") or {}).get("checked") != _CO_.BARE_REV:
             # (where the room's walls, their lower band and its floor are seen bare: its surfaces are cut from there)
             line("igpu", "choose", f"bare_{self.places[place]['slug']}", d / "world_sheet.log",
                  [VENV_PY, HERE / "scenes" / "concept.py", "--bare", png, js])

@@ -722,9 +722,12 @@ BARE_ASKS = {
     "floor": ("Locate a stretch of the room's bare floor with nothing on it: not a rug or carpet, not furniture, "
               "not a shadow under something." + _BOX_ONLY),
 }
-PLAIN_ASK = ("Is this picture only a plain surface, such as wallpaper, plaster, wood panelling, a stone or brick wall, "
-             "or bare floorboards, with no curtain, furniture, window, door, picture frame, rug, lamp or other object in "
-             "it? Answer yes or no.")
+BARE_REV = 2      # 2: a patterned paper is a wall (rooms read before are read again)
+# (a patterned paper is a wall's own surface: asked whether it was "a plain surface", the judge refused the study's
+# green damask, and its walls were a flat colour, 12-04)
+PLAIN_ASK = ("Is this picture all one surface of a wall or a floor: wallpaper (plain or patterned), plaster, wood "
+             "panelling, stone, brick or floorboards, with no object in front of it or hung on it (no curtain, furniture, "
+             "window, door, picture frame, rug or lamp)? Answer yes or no.")
 TWO_FINISH_ASK = ("Is the lower part of this room's walls finished differently from the upper part (for example wooden "
                   "panelling below and wallpaper or plaster above)? Answer yes or no.")
 
@@ -754,7 +757,7 @@ def read_bare(picture: Path, ask) -> dict:
     for k in BARE_ASKS:
         if k not in cuts or not str((seen.get(k) or {}).get("plain") or "").strip().lower().startswith("y"):
             out[k] = None
-    out["checked"] = True
+    out["checked"] = BARE_REV
     return out
 
 
