@@ -287,6 +287,24 @@ def _lab_srgb(lab) -> list:
     return [int(round(255 * gam(c))) for c in (r, g, b_)]
 
 
+SHADE_WORDS = {"dark": 0.62, "deep": 0.7, "rich": 0.85, "pale": 1.3, "light": 1.25}
+
+
+def shade_of_words(look: str):
+    """The colour a look's words name, darkened or lightened by the shade words with it ("dark brown", "deep red":
+    a dark mahogany desk was made the brown of a cardboard box, 12-04), or None."""
+    toks = _tokens(look)
+    lab = _lab_of_words(toks)
+    if not lab:
+        return None
+    k = 1.0
+    for t in toks:
+        if t in SHADE_WORDS:
+            k = SHADE_WORDS[t]
+            break
+    return (max(5.0, min(95.0, lab[0] * k)), lab[1], lab[2])
+
+
 def _lab_of_words(tokens):
     labs = [COLOURS[t] for t in tokens if t in COLOURS]
     if not labs:
@@ -548,7 +566,7 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
                     + (f" thin {thin_m}" if thin_m else "") + ((" remade" if piece["_remake"] in (True, 1) else f" remade {piece['_remake']}")
                        if piece.get("_remake") else "")
                     + (" at " + " ".join(f"{float(v):.2f}" for v in piece["_at_size"]) if piece.get("_at_size") else "")
-                    + (" tinted" if (piece.get("_own_words") or piece.get("_sheet_said"))
+                    + (" tinted 2" if (piece.get("_own_words") or piece.get("_sheet_said"))
                        and _lab_of_words(_tokens(piece.get("look") or "")) else "")
                     + (" fit " + " ".join(f"{float(v):.2f}" for v in piece["_seen_size_m"])
                        if boxy(kind, K) and len(piece.get("_seen_size_m") or []) == 3 else ""))
@@ -585,7 +603,7 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     if boxy(kind, K):
         spec["fit_box"] = True
     # (a thing its place's drawing describes, made in the colour its words name: the shape model pales it)
-    want_lab = _lab_of_words(_tokens(look)) if (piece.get("_own_words") or piece.get("_sheet_said")) else None
+    want_lab = shade_of_words(look) if (piece.get("_own_words") or piece.get("_sheet_said")) else None
     if want_lab:
         spec["tint_rgb"] = _lab_srgb(want_lab)
     if d.get("sized_by") == "longest":

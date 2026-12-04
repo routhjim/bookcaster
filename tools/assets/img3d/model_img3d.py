@@ -207,7 +207,10 @@ if tint and len(tint) == 3:
     if len(seen) > 64:
         mid = np.median(seen, axis=0)
         want = np.array([float(v) / 255.0 for v in tint], dtype=np.float32)   # (a byte image's pixels are sRGB)
-        k = np.clip(want / np.maximum(mid, 1e-3), 1.0 / TINT_MOST, TINT_MOST)
+        # (only darkened or deepened, never lightened: a texture already darker than the words, its median the dark
+        # of a bookcase's insides, was lightened 1.7 times and stood pale; a desk lightened 2.2 times in its red
+        # stood orange, 12-04)
+        k = np.clip(want / np.maximum(mid, 1e-3), 1.0 / TINT_MOST, 1.0)
         px[:, :3] = np.clip(px[:, :3] * k, 0.0, 1.0)
         src.pixels.foreach_set(px.ravel())
         src.pack()                          # (kept as tinted: an unpacked picture is read again from its file)
