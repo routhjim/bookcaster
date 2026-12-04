@@ -2249,6 +2249,25 @@ SURFACE_Z_M = 0.76      # the height a small thing stands at on whatever is unde
 BLOCK_BETTER = 0.1      # a fitted block is taken when it matches the drawing's box by this much more than the measure
 
 
+def host_top(p: dict, box: list, pieces: list, boxes: dict) -> float:
+    """The height a small thing stands at, by the drawing: the top of the piece whose box holds the foot of its own
+    (the clock's on the fireplace: its mantel), else a table's top (12-04: taken at a table's height, the study's
+    mantel clock was seen 30 m off beyond its back wall)."""
+    u, v = (box[0] + box[2]) / 2, box[3]
+    best = None
+    for q in pieces:
+        b = boxes.get(q.get("id"))
+        if q is p or not b or (L.PK.get(q.get("kind")) or {}).get("placement") == "surface":
+            continue
+        if b[0] <= u <= b[2] and b[1] <= v <= b[3]:
+            h = float((q.get("_seen_size_m") or (L.PK.get(q.get("kind")) or {}).get("size_m") or [0, 0, 0])[2])
+            # (the host whose top is nearest the foot: of a desk on a rug, the desk)
+            near = abs(v - b[1])
+            if h > 0.3 and (best is None or near < best[0]):
+                best = (near, h)
+    return best[1] if best else SURFACE_Z_M
+
+
 def blocked(pieces: list, depth: dict | None) -> list:
     """Each piece whose box the drawing shows, a block of its size, seen from the drawing's camera (sets/blocks.py):
     of where the measure stood it and where a block of its size is seen as its box, the one seen nearer its box.
@@ -2268,9 +2287,15 @@ def blocked(pieces: list, depth: dict | None) -> list:
             # a small thing standing on another (a clock on a mantel, papers on a desk): where the drawing shows its
             # foot, the middle of its box's bottom, at the height it stands at (the plan's, else a table's top). Set by
             # the plan, the study's clock stood at the mantel's end and its papers at the desk's back edge (12-04)
-            z = float(p["at_z"]) if p.get("at_z") is not None else SURFACE_Z_M
+            z = float(p["at_z"]) if p.get("at_z") is not None else host_top(p, b, pieces, bx)
             xy = BK.unproject(cam, (b[0] + b[2]) / 2, b[3], z)
-            out.append(dict(p, at_xy=xy) if xy else p)
+            # (and only inside the room: a ray past its back wall is no place for it)
+            W_, D_ = [float(v) for v in ((depth or {}).get("room_m") or [99, 99])[:2]]
+            if xy and abs(xy[0]) <= W_ / 2 and abs(xy[1]) <= D_ / 2:
+                out.append(dict(p, at_xy=xy, at_z=round(z, 3)) if p.get("at_z") is not None or z != SURFACE_Z_M
+                           else dict(p, at_xy=xy))
+            else:
+                out.append(p)
             continue
         if not b or not size or not p.get("at_xy") or p.get("at_z") is not None or p.get("hangs_m"):
             out.append(p)

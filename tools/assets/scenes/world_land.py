@@ -250,6 +250,34 @@ def said_colour(said: str, k: str):
     return "#%02x%02x%02x" % tuple(PC._lab_srgb(lab))
 
 
+def even_patches(picture, part, k: int = 3) -> list:
+    """The k evenest square patches of a part of a picture (x from, x to, y from, y to, as shares), apart from each
+    other: [x0, y0, x1, y1] boxes in shares, evenest first. (Candidates for a room's bare wall or floor beside the
+    one the judge points at: one patch held a candlestick and the study's papered walls were never cut, 12-04.)"""
+    from PIL import Image, ImageFilter, ImageStat
+    im = Image.open(picture).convert("RGB")
+    W, H = im.size
+    x0, x1, y0, y1 = int(W * part[0]), int(W * part[1]), int(H * part[2]), int(H * part[3])
+    side = int(min(H * SWATCH_SHARE, x1 - x0, y1 - y0))
+    if side < 24:
+        return []
+    step = max(4, int(side * SWATCH_STEP))
+    found = []
+    for y in range(y0, y1 - side + 1, step):
+        for x in range(x0, x1 - side + 1, step):
+            c = im.crop((x, y, x + side, y + side))
+            small = c.resize((8, 8), Image.BOX)
+            edges = ImageStat.Stat(c.convert("L").filter(ImageFilter.FIND_EDGES).crop((2, 2, side - 2, side - 2))).mean[0]
+            found.append((sum(ImageStat.Stat(small).stddev) + SWATCH_EDGES * edges, x, y))
+    out = []
+    for _, x, y in sorted(found):
+        if all(abs(x - a) >= side or abs(y - b) >= side for a, b in out):
+            out.append((x, y))
+        if len(out) >= k:
+            break
+    return [[x / W, y / H, (x + side) / W, (y + side) / H] for x, y in out]
+
+
 def room_swatches(picture, room_h: float, out_dir, bare: dict | None = None) -> dict:
     """{"wall" | "low" | "floor" | "roof": {"texture": file, "tile_m": metres to one repeat}}: a room's own
     surfaces cut from its drawn sheet, each a tile the engine lays over the solids."""

@@ -82,3 +82,12 @@ pcs = PB.blocked([{"id": "p3", "kind": "clock", "at_xy": [0.0, 3.0], "at_z": 1.3
                  {"eye": [0.3, -2.8, 1.4], "hfov_deg": 65, "boxes": {"p3": clk}})
 assert abs(pcs[0]["at_xy"][0] - 0.6) < 0.1 and abs(pcs[0]["at_xy"][1] - 2.95) < 0.15, pcs[0]
 print("ok small things")
+# a small thing with no height of its own stands on the piece whose box holds its foot (the clock on the fireplace)
+fpb = BK.seen_box(cam, [0.0, 3.0], [2.1, 0.6, 1.6])
+ckb = BK.seen_box(cam, [0.2, 3.0], [0.3, 0.1, 0.3], z0=1.6)
+pcs2 = PB.blocked([{"id": "w1", "kind": "work_piece", "at_xy": [0.0, 3.0], "_seen_size_m": [2.1, 0.6, 1.6]},
+                   {"id": "p3", "kind": "clock", "at_xy": [0.0, 0.0]}],
+                  {"eye": [0.3, -2.8, 1.4], "hfov_deg": 65, "room_m": [5, 7, 3], "boxes": {"w1": fpb, "p3": ckb}})
+ck_ = pcs2[1]
+assert abs(ck_["at_z"] - 1.6) < 1e-6 and abs(ck_["at_xy"][1] - 2.95) < 0.2 and abs(ck_["at_xy"][0] - 0.2) < 0.1, ck_
+print("ok host top")
