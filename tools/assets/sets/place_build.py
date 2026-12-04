@@ -215,7 +215,10 @@ def dress(ss: dict, layout: dict, spec: dict, kit: dict) -> dict:
                      "target": [round(float(eye[0]), 2), round(float(eye[1]) + 5.0, 2), round(float(eye[2]), 2)],
                      "focal_mm": round(18.0 / math.tan(math.radians(max(20.0, min(100.0, hf)) / 2)), 1)})
     out["cameras"] = cams
-    out["validation"] = {"figures": [{"position": [0.0, 0.0], "facing": [0, -1]}]}
+    # (the 1.8 m figure for scale, off the drawing's own line of sight: in the middle, it stood before the study's
+    # fireplace in its drawing-eye picture, 12-04)
+    fig = [round(0.3 * W, 2), round(-0.15 * D, 2)] if isinstance(eye, list) and len(eye) >= 3 else [0.0, 0.0]
+    out["validation"] = {"figures": [{"position": fig, "facing": [0, -1]}]}
     return out
 
 
@@ -2096,7 +2099,19 @@ MEASURED_LEAST_M = (2.5, 2.5, 2.6)   # a measured room is at least this wide, de
 #                                     near, and a picture's top cuts the room off overhead)
 
 
-def measured_room(plan: dict, depth: dict | None) -> dict:
+def kind_least(kind: str):
+    """The least a room of a kind is, wide and deep (sets/room_kinds.json "medium", wide across its open side), or
+    None: a wall its drawing does not show is no nearer than that (a side cut off by the frame measured the room as
+    narrow as what the picture saw of it)."""
+    try:
+        rk = json.loads((Path(__file__).resolve().parent / "room_kinds.json").read_text())
+        v = ((rk.get("room_kinds") or rk).get(str(kind or "")) or {}).get("sizes_m", {}).get("medium")
+        return (max(v[0], v[1]), min(v[0], v[1])) if v and len(v) >= 2 else None
+    except (OSError, ValueError):
+        return None
+
+
+def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
     """The plan's room as its drawing measures it (img3d/concept_depth.py on the world sheet: "room_m"): the room
     and the stage that size, and the plan's other solids, its openings and its spots moved with it in proportion,
     so what stood by a wall stands by it still. (12-04: the plan guessed every room from words, the study 8 m by
@@ -2106,7 +2121,8 @@ def measured_room(plan: dict, depth: dict | None) -> dict:
     if not rm or len(rm) < 3 or len(rooms) != 1:
         return plan
     old = [float(v) for v in rooms[0]["size_m"][:3]]
-    new = [max(float(v), MEASURED_LEAST_M[i]) for i, v in enumerate(rm[:3])]
+    new = [max(float(v), MEASURED_LEAST_M[i], float((least or (0, 0))[i]) if i < 2 else 0.0)
+           for i, v in enumerate(rm[:3])]
     kx, ky = new[0] / old[0], new[1] / old[1]
 
     def at(a):
@@ -2133,17 +2149,32 @@ def measured_room(plan: dict, depth: dict | None) -> dict:
                 _measured=True)
 
 
+WALL_SIDE = {"north": (1, 1.0), "south": (1, -1.0), "east": (0, 1.0), "west": (0, -1.0)}   # (axis, way)
+
+
 def measured_pieces(pieces: list, depth: dict | None) -> list:
     """Each piece where its drawing has it, as big as it shows it (concept_depth "things": "spec:<id>" with "xy",
     "facing", "size_m", "against"): the plan's spots and sizes were the language model's guesses."""
     th = (depth or {}).get("things") or {}
+    W, D = [float(v) for v in ((depth or {}).get("room_m") or [0, 0])[:2]]
     out = []
     for p in pieces:
         t = th.get(f"spec:{p.get('id')}")
         if not t or not t.get("xy") or p.get("kind") == "terrain":
             out.append(p)
             continue
-        q = dict(p, at_xy=[round(float(v), 3) for v in t["xy"][:2]])
+        xy = [float(v) for v in t["xy"][:2]]
+        sz = [float(v) for v in (t.get("size_m") or [0.6, 0.6, 1.0])]
+        # a thing the drawing has against a wall stands at that wall, its back to it: its foot hidden behind what
+        # stands before it, the floor under its box's bottom was nearer than it (the study's fireplace stood in the
+        # middle of the room, behind its desk, 12-04)
+        wall = t.get("against") if t.get("against") in WALL_SIDE else None
+        if wall and W and D:
+            ax, sg = WALL_SIDE[wall]
+            half = (W, D)[ax] / 2
+            deep = min(sz[1], 1.0)                  # (its depth off the wall: a kind's ratio can make it deep)
+            xy[ax] = round(sg * (half - deep / 2 - 0.02), 3)
+        q = dict(p, at_xy=[round(v, 3) for v in xy])
         if t.get("facing"):
             q["facing_xy"] = [round(float(v), 3) for v in t["facing"][:2]]
         if t.get("size_m") and len(t["size_m"]) == 3 and p.get("kind") != "work_piece":
@@ -2159,7 +2190,8 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
     piece the plan gives a spot stands there. `depth`: its drawn sheet measured (img3d/concept_depth.py): the room
     that size, and each piece the sheet shows where it shows it and as big."""
-    plan = measured_room(curtains_aside(same_things(sp, own_parts(sp, plan))), depth)
+    plan = measured_room(curtains_aside(same_things(sp, own_parts(sp, plan))), depth,
+                         least=kind_least(sp.get("sheet", sp).get("kind")))
     if not plan.get("_measured"):
         plan = front_clear(plan)        # (a measured room stands as its drawing has it: its eye is the camera's)
     props, plan = world_props(sp, plan, sources=sources)

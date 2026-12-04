@@ -597,8 +597,15 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
              for p in pieces if str((a.get(p["id"]) or {}).get("seen") or "").strip().lower().startswith("y")}
     # every box found, used for a cut or not: where each thing stands in the sheet, for the sheet to be measured
     # into the room (img3d/concept_depth.py; story_keys sheet_depth)
+    # (one box the judge gave two things is neither's to be measured by: the study's desk chair was given its
+    # armchair's box and both curtains the right one's, and each pair was measured onto one spot, 12-04. Of things of
+    # one kind, the first keeps it)
+    kind_of = {p["id"]: p.get("kind") for p in pieces}
+    shared = {k for k, b in boxes.items() for q, c in boxes.items()
+              if b and c and q != k and same_place(b, c, 0.85)
+              and (kind_of.get(q) != kind_of.get(k) or list(boxes).index(q) < list(boxes).index(k))}
     (out_dir / "boxes.json").write_text(json.dumps(
-        {"space": "room", "spec": {k: {"box": b} for k, b in boxes.items() if b},
+        {"space": "room", "spec": {k: {"box": b} for k, b in boxes.items() if b and k not in shared},
          "_spec_kinds": {p["id"]: p.get("kind") for p in pieces}}, indent=1))
     for p in pieces:
         box = boxes.get(p["id"])
