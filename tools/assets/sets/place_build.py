@@ -2015,7 +2015,8 @@ def sheet_words(shows: list | None, name: str) -> str:
     want = (_thing_words(name) or [""])[-1]
     for ln in shows or []:
         f_ = [x.strip() for x in str(ln).split(";")]
-        if len(f_) >= 5 and want and (_thing_words(f_[0]) or [""])[-1] == want:
+        got = (_thing_words(f_[0]) or [""])[-1]
+        if len(f_) >= 5 and want and got and (got == want or want.endswith(got) or got.endswith(want)):
             return ", ".join(x for x in f_[4:] if x)
     return ""
 
@@ -2327,6 +2328,33 @@ def curtains_at_windows(pieces: list, plan: dict) -> list:
     return out
 
 
+DESK_KINDS = ("writing_desk", "desk", "bureau")
+CHAIR_TUCK_M = 0.35          # a desk's chair stands this far out from the desk's working side (to its middle)
+
+
+def desk_chairs(pieces: list) -> list:
+    """A desk's chair (a "desk_chair" near a desk) drawn up to the desk's working side, the side away from where
+    the desk faces, facing as the desk does: the sitter looks out over it. (12-04: the study's desk chair stood
+    before its desk, between it and the eye; in its drawing it stands behind.)"""
+    desks = [p for p in pieces if p.get("kind") in DESK_KINDS and p.get("at_xy") and p.get("facing_xy")]
+    if not desks:
+        return pieces
+    out = []
+    for p in pieces:
+        if p.get("kind") != "desk_chair" or not p.get("at_xy"):
+            out.append(p)
+            continue
+        dk = min(desks, key=lambda q: math.dist(q["at_xy"][:2], p["at_xy"][:2]))
+        if math.dist(dk["at_xy"][:2], p["at_xy"][:2]) > FOLLOW_M:
+            out.append(p)
+            continue
+        f_ = [float(v) for v in dk["facing_xy"][:2]]
+        deep = float((dk.get("_seen_size_m") or [0, 0.8])[1]) / 2 + CHAIR_TUCK_M
+        out.append(dict(p, at_xy=[round(dk["at_xy"][0] - f_[0] * deep, 3), round(dk["at_xy"][1] - f_[1] * deep, 3)],
+                        facing_xy=f_))
+    return out
+
+
 def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
@@ -2369,7 +2397,15 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     by_id = {p.get("id"): p for p in sp["pieces"]}
     sp["pieces"] = [dict(p, **{k: by_id[p["_twin_of"]][k] for k in ("source", "_seen_size_m") if by_id[p["_twin_of"]].get(k)})
                     if p.get("_twin_of") in by_id else p for p in sp["pieces"]]
-    sp["pieces"] = curtains_at_windows(sp["pieces"], plan)
+    sp["pieces"] = desk_chairs(curtains_at_windows(sp["pieces"], plan))
+    # a piece with no picture of its own in the sheet is made as the sheet was read to show it: the study's
+    # armchair, its box shared, was the library's plain grey one where its drawing has a dark frame and a patterned
+    # seat (12-04)
+    sp["pieces"] = [dict(p, look=f"{p['look'].split(';')[0].rstrip('. ')}, {sw}" + (";" + p["look"].split(";", 1)[1]
+                                                                                     if ";" in p["look"] else ""))
+                    if not p.get("source") and p.get("look") and p.get("kind") not in ("work_piece", "terrain")
+                    and (sw := sheet_words(sp.get("_sheet_shows"), p.get("kind") or "")) and sw not in p["look"]
+                    else p for p in sp["pieces"]]
     if (depth or {}).get("eye"):
         sp["_sheet_eye"] = depth["eye"]          # (where the drawing was seen from: a camera stands there)
         sp["_sheet_hfov"] = depth.get("hfov_deg")

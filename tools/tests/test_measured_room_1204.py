@@ -102,3 +102,16 @@ bc = PB.measured_pieces([{"id": "p6", "kind": "bookcase", "at_xy": [0, 0]}],
                                                                        "size_m": [1.2, 0.4, 1.34], "raised_m": 0.7}}})
 assert bc[0]["_seen_size_m"][2] == 2.04, bc
 print("ok follow")
+# a desk's chair behind its desk, facing as the desk does; a piece with no picture of its own in the drawing's words
+dc = PB.desk_chairs([{"id": "p1", "kind": "writing_desk", "at_xy": [0.0, 1.0], "facing_xy": [0, -1],
+                      "_seen_size_m": [1.5, 0.8, 0.76]},
+                     {"id": "p2", "kind": "desk_chair", "at_xy": [0.0, 0.2]}])
+assert dc[1]["at_xy"] == [0.0, 1.75] and dc[1]["facing_xy"] == [0.0, -1.0], dc[1]
+assert PB.sheet_words(["chair; 1; left; 0.8; wood and fabric, dark brown and patterned"], "armchair") == \
+    "wood and fabric, dark brown and patterned"
+ww = PB.with_world({"pieces": [{"id": "p7", "kind": "armchair", "look": "Upholstered armchair; 1883"}],
+                    "period_words": "", "_sheet_shows": ["chair; 1; left; 0.8; wood and fabric, dark brown and patterned"]},
+                   {"stage_m": [5, 4, 3], "spots": {"p7": {"at": [-1, 0]}},
+                    "parts": [{"kind": "room", "name": "s", "at": [0, 0, 0], "size_m": [5, 4, 3]}]})
+assert ww["pieces"][0]["look"] == "Upholstered armchair, wood and fabric, dark brown and patterned; 1883", ww["pieces"][0]
+print("ok chairs")
