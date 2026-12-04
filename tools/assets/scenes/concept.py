@@ -734,12 +734,18 @@ def read_land(picture: Path, ask, horizon: float) -> list:
     return land_of({k: a.get(f"{k[0]}_{k[1]}") or {} for k in cut})
 
 
+FRONTAL_ASK = ("Is this room seen straight on: its back wall facing the viewer squarely, parallel to the picture's "
+               "frame, with both side walls showing to the left and the right? Answer yes or no.")
+
+
 def read_sheet(picture: Path, ask, inside: bool = False) -> dict:
     a = ask([{"id": "shows", "image": str(picture), "ask": {"shows": SHEET_ASK}, "max_new_tokens": 700},
              {"id": "surf", "image": str(picture), "ask": {k: ASKS[k] for k in ("light", "far", "floor")},
               "max_new_tokens": 30},
              {"id": "around", "image": str(picture), "ask": {"around": AROUND_ASK}, "max_new_tokens": 6},
-             {"id": "horizon", "image": str(picture), "ask": {"horizon": HORIZON_ASK}, "max_new_tokens": 6}])
+             {"id": "horizon", "image": str(picture), "ask": {"horizon": HORIZON_ASK}, "max_new_tokens": 6}]
+            + ([{"id": "frontal", "image": str(picture), "ask": {"frontal": FRONTAL_ASK}, "max_new_tokens": 4}]
+               if inside else []))
     hz = re.search(r"\d+(?:\.\d+)?", str((a.get("horizon") or {}).get("horizon") or ""))
     lines = [re.sub(r"^[\s\-\*\d\.\)]+", "", ln).strip() for ln in
              str((a.get("shows") or {}).get("shows") or "").splitlines()]
@@ -750,7 +756,9 @@ def read_sheet(picture: Path, ask, inside: bool = False) -> dict:
             "ground": surf["floor"], "horizon": (hor := round(min(max(float(hz.group(0)) / 100, 0.05), 0.8), 3)
                                                  if hz else 0.35),
             # (a place indoors has no land: its walls are not read as hills)
-            "land": [] if inside else read_land(picture, ask, hor), "land_read": 3}
+            "land": [] if inside else read_land(picture, ask, hor), "land_read": 3,
+            **({"frontal": not str((a.get("frontal") or {}).get("frontal") or "yes").strip().lower().startswith("n")}
+               if inside else {})}
 
 
 def main():
