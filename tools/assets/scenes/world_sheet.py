@@ -47,14 +47,17 @@ OPEN_RULES = """- Large things first, at least half of all you name larger than 
   the land round it and the sky, in one sentence at the end."""
 INSIDE_RULES = """- This place is INDOORS, seen from where its fourth wall would be. Say where each thing is by the back wall, the left
   wall, the right wall, the middle of the floor, or overhead.
-- Large things first, at least half of all you name larger than a person: what is built into such a place (stalls
-  and partitions, a loft, racks, troughs, a hearth, shelves, stores, a door and what is seen through it) along the
-  back wall and both side walls.
-- Then what is kept and used there, standing and lying about in groups (heaps, bundles, jars, sacks, tools, harness).
-- The beasts kept there, each by name, where it stands or lies.
+- Large things first, at least half of all you name larger than a person: what is built into or stands against the
+  walls of THIS kind of place, as people of the period had it (in a stable: stalls, racks, a loft, troughs; in a
+  house: a fireplace, shelves, cupboards, a bed or a sideboard; a door and what is seen through it) along the back
+  wall and both side walls.
+- Then what is kept and used there, standing and lying about in groups.
+- Any beasts kept there, each by name, where it stands or lies.
 - Everything the story's words say is there.
 - What gives light and where (lamps, lanterns, a fire, a window).
-- The walls, the floor and the roof's timbers, what they are made of, in one sentence at the end."""
+- The walls, the floor and the ceiling, what each is finished with as such a room of that period and that kind
+  of house was (papered, plastered, panelled; boards, flags, carpet; a plain ceiling, or open timbers only where
+  such a place was built so), in one sentence at the end."""
 
 
 FEEL_RULE = """The feeling the film's maker asks for must be seen at a glance: someone shown the drawing should be able to say
