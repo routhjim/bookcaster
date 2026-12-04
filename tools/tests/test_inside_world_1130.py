@@ -71,7 +71,7 @@ def test_its_stage_is_said_indoors_and_its_cameras_stay_by_it():
 
 def test_the_art_director_dresses_a_room_by_its_walls_and_names_its_beasts():
     p = WS.prompt(SPEC, "night", "", "long ago")
-    assert "INDOORS" in p and "back wall" in p and "The beasts kept there" in p and "sky" not in p.split("INDOORS")[1]
+    assert "INDOORS" in p and "back wall" in p and "beasts kept there" in p and "sky" not in p.split("INDOORS")[1]
     assert "several buildings" in WS.prompt(dict(SPEC, kind="outdoors"), "night")
 
 
