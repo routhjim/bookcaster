@@ -38,3 +38,14 @@ recs2 = [dict(base, asset_id=want, size_m=[2.4, 1.6, 0.02], dims_m=[0.026, 0.013
 r3 = P.resolve([piece], recs2, K)["pieces"][0]
 assert r3["status"] == "generate" and r3["request"]["asset_id"] not in (want, again), r3
 print("ok again")
+# made at another height than it is wanted at now: made again at the wanted size, under another id
+chair = {"id": "p2", "kind": "desk_chair", "look": "wooden chair", "source": "/x/p2.png", "_seen_size_m": [0.5, 0.5, 0.9]}
+cw = P.generation_request(chair, K)
+crecs = [dict(base, asset_id=cw["asset_id"], size_m=[0.62, 0.64, 1.115], dims_m=[0.73, 0.77, 1.115], checks=True)]
+rc = P.resolve([chair], crecs, K)["pieces"][0]
+assert rc["status"] == "generate" and rc["request"]["asset_id"] != cw["asset_id"], rc
+assert abs(rc["request"]["size_m"][2] - 0.9) < 1e-6
+# within the bounds: the made one serves
+crecs[0]["dims_m"] = [0.5, 0.5, 0.95]
+assert P.resolve([chair], crecs, K)["pieces"][0]["asset_id"] == cw["asset_id"]
+print("ok size")
