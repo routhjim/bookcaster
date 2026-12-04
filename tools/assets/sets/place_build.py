@@ -2472,6 +2472,29 @@ def desk_chairs(pieces: list) -> list:
     return out
 
 
+def bare_walls(plan: dict, sp: dict, depth: dict | None) -> dict:
+    """A drawn room's walls wear their drawing's own wall: the evenest patch of its upper wall that none of the
+    things the drawing shows stands over (their boxes, the windows'), cut into a tile (scenes/world_land.py
+    free_patch). Its plan's finish otherwise."""
+    bx = (depth or {}).get("boxes") or {}
+    png = sp.get("_sheet_png")
+    mats = plan.get("materials") or {}
+    if not bx or not png or not Path(png).exists() or "room_wall" not in mats:
+        return plan
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scenes"))
+    import world_land as WLD
+    rooms = [p for p in plan.get("parts") or [] if p.get("kind") == "room"]
+    H = float(rooms[0]["size_m"][2]) if rooms and len(rooms[0].get("size_m") or []) > 2 else 3.0
+    got = WLD.free_patch(png, WLD.ROOM_PARTS_WALL_BAND, list(bx.values()),
+                         Path(png).with_name("world_sheet_swatches") / "wall_free.png")
+    if not got:
+        return plan
+    m = got[1] / WLD.ROOM_WALL_SHARE * H
+    wall = dict(mats["room_wall"], preset="picture", texture=str(got[0]), tile_m=round(max(0.6, m), 2))
+    wall.pop("color", None)
+    return dict(plan, materials=dict(mats, room_wall=wall))
+
+
 def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
@@ -2487,6 +2510,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
                                         least=kind_least(sp.get("sheet", sp).get("kind"))))
     if not plan.get("_measured"):
         plan = front_clear(plan)        # (a measured room stands as its drawing has it: its eye is the camera's)
+    plan = bare_walls(plan, sp, depth)
     props, plan = world_props(sp, plan, sources=sources)
     sp = dict(sp, kind="outdoors", openings=[], outside="", _open_top=True, _edge_m=STAGE_NO_EDGE_M,
               _picture_stage=True, _solid_world=plan,

@@ -10,6 +10,8 @@ for sub in ("sets", "", "places", "scenes"):
 import world_parts as WP  # noqa: E402
 import world_land as WL  # noqa: E402
 import world_plan as WPL  # noqa: E402
+sys.path.insert(0, str(A / "sets"))
+import place_build as PB  # noqa: E402
 import concept as CO  # noqa: E402
 
 # a wall with a lower band: every stretch below 1 m is the band's, above it the wall's; none crosses the line
@@ -151,3 +153,19 @@ def judge3(asks):
 r3 = CO.read_bare(pic, judge3)
 assert r3["wall"] and r3["wall"] != [0.05, 0.2, 0.4, 0.6] and r3["floor"] is None, r3
 print("ok tries")
+# a room's wall cut by construction: the evenest patch clear of every box the sheet shows (its pieces, its windows)
+from PIL import ImageDraw as _D
+wp = tmpd / "wall_sheet.png"
+im_ = Image.new("RGB", (1000, 600), (70, 90, 60))                        # (the green paper)
+dr_ = _D.Draw(im_)
+for x in range(100, 400, 12):                                            # (an unboxed bookcase's dark spines...)
+    dr_.rectangle([x, 40, x + 6, 300], fill=(40, 25, 15))
+dr_.rectangle([500, 60, 620, 300], fill=(200, 180, 60))                  # (...and a boxed brass thing)
+im_.save(wp)
+got_ = WL.free_patch(wp, WL.ROOM_PARTS_WALL_BAND, [[0.5, 0.1, 0.62, 0.5]], tmpd / "wf.png")
+px_ = Image.open(got_[0]).convert("RGB").resize((8, 8)).getpixel((4, 4))
+assert abs(px_[0] - 70) < 15 and abs(px_[1] - 90) < 15, px_                # (the paper, not the books nor the brass)
+pw = PB.bare_walls({"parts": [{"kind": "room", "size_m": [5, 4, 3]}], "materials": {"room_wall": {"like": "plaster"}}},
+                   {"_sheet_png": str(wp)}, {"boxes": {"p1": [0.5, 0.1, 0.62, 0.5]}})
+assert pw["materials"]["room_wall"]["preset"] == "picture" and pw["materials"]["room_wall"]["texture"]
+print("ok free wall")

@@ -1636,8 +1636,11 @@ class Story:
             dp = json.loads(kept.read_text())
             # (with where the drawing shows each piece: the set's blocks are fitted to those, sets/blocks.py)
             try:
-                dp["boxes"] = {k: v["box"] for k, v in (json.loads(Path(boxes).read_text()).get("spec") or {}).items()
+                bj = json.loads(Path(boxes).read_text())
+                dp["boxes"] = {k: v["box"] for k, v in (bj.get("spec") or {}).items()
                                if isinstance(v, dict) and v.get("box")}
+                # (and the windows': a wall's bare patch is cut clear of them too)
+                dp["boxes"].update({f"_window{i}": w["box"] for i, w in enumerate(bj.get("seen") or []) if w.get("box")})
             except (OSError, ValueError):
                 pass
             out.write_text(json.dumps(dp, indent=1))

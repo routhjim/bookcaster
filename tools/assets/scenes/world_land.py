@@ -94,6 +94,9 @@ def colours(picture, horizon: float) -> dict:
 # a room's own surfaces in its sheet, seen through the fourth wall: where each is looked for (shares of the
 # picture: x from, x to, y from, y to), clear of most of what stands against it
 ROOM_PARTS = {"wall": (0.3, 0.7, 0.14, 0.4), "floor": (0.25, 0.75, 0.82, 0.98), "roof": (0.2, 0.8, 0.0, 0.08)}
+FREE_SHARES = (0.2, 0.14, 0.1)   # the patch sizes tried, largest first (shares of the picture's height)
+FREE_COVER_MOST = 0.03     # a wall's patch may lie this much under a box's edge (a fireplace's box reaches up its breast)
+ROOM_PARTS_WALL_BAND = (0.0, 1.0, 0.06, 0.55)   # where a room's sheet shows its walls (x from, x to, y from, y to)
 ROOM_LIKE = {"wall": "rough_wall", "floor": "earth", "roof": "timber"}
 DADO_M = 1.0               # how high a room's lower band of walls stands, where its sheet shows one
 
@@ -250,7 +253,7 @@ def said_colour(said: str, k: str):
     return "#%02x%02x%02x" % tuple(PC._lab_srgb(lab))
 
 
-def even_patches(picture, part, k: int = 3) -> list:
+def even_patches(picture, part, k: int = 3, share: float = None, scored: bool = False) -> list:
     """The k evenest square patches of a part of a picture (x from, x to, y from, y to, as shares), apart from each
     other: [x0, y0, x1, y1] boxes in shares, evenest first. (Candidates for a room's bare wall or floor beside the
     one the judge points at: one patch held a candlestick and the study's papered walls were never cut, 12-04.)"""
@@ -258,7 +261,7 @@ def even_patches(picture, part, k: int = 3) -> list:
     im = Image.open(picture).convert("RGB")
     W, H = im.size
     x0, x1, y0, y1 = int(W * part[0]), int(W * part[1]), int(H * part[2]), int(H * part[3])
-    side = int(min(H * SWATCH_SHARE, x1 - x0, y1 - y0))
+    side = int(min(H * (share or SWATCH_SHARE), x1 - x0, y1 - y0))
     if side < 24:
         return []
     step = max(4, int(side * SWATCH_STEP))
@@ -268,14 +271,38 @@ def even_patches(picture, part, k: int = 3) -> list:
             c = im.crop((x, y, x + side, y + side))
             small = c.resize((8, 8), Image.BOX)
             edges = ImageStat.Stat(c.convert("L").filter(ImageFilter.FIND_EDGES).crop((2, 2, side - 2, side - 2))).mean[0]
-            found.append((sum(ImageStat.Stat(small).stddev) + SWATCH_EDGES * edges, x, y))
+            # (its unevenness for its light: in the dark everything is even, and rows of books in shadow were
+            # taken for the study's papered wall, 12-04)
+            lum = max(ImageStat.Stat(small.convert("L")).mean[0], 25.0)
+            found.append(((sum(ImageStat.Stat(small).stddev) + SWATCH_EDGES * edges) / lum, x, y))
     out = []
-    for _, x, y in sorted(found):
-        if all(abs(x - a) >= side or abs(y - b) >= side for a, b in out):
-            out.append((x, y))
+    for sc, x, y in sorted(found):
+        if all(abs(x - a) >= side or abs(y - b) >= side for _, a, b in out):
+            out.append((sc, x, y))
         if len(out) >= k:
             break
-    return [[x / W, y / H, (x + side) / W, (y + side) / H] for x, y in out]
+    boxes = [[x / W, y / H, (x + side) / W, (y + side) / H] for _, x, y in out]
+    return [(sc, b) for (sc, _, _), b in zip(out, boxes)] if scored else boxes
+
+
+def free_patch(picture, part, avoid: list, out) -> tuple | None:
+    """The evenest square patch of a part of a picture that overlaps none of the boxes to avoid (everything the
+    sheet shows: its pieces, its windows), cut into a seamless tile as swatch() does: -> (file, side as a share of
+    the picture's height), or None. Bare wall by construction, not by a question (12-04: asked, the judge called a
+    row of books plain wall, and the study was papered with bookshelves)."""
+    def covered(b):              # (the share of the patch under any box: a box's edge may reach over bare wall)
+        ar = (b[2] - b[0]) * (b[3] - b[1])
+        return max([max(0.0, min(b[2], a[2]) - max(b[0], a[0])) * max(0.0, min(b[3], a[3]) - max(b[1], a[1])) / ar
+                    for a in avoid] + [0.0])
+    # (clear of every box, at the largest size that fits between them: a patch reaching under the fireplace's box
+    # took in the candlestick on its mantel)
+    cands = sorted((sc, b) for share in FREE_SHARES for sc, b in even_patches(picture, part, 40, share, scored=True)
+                   if covered(b) <= FREE_COVER_MOST)
+    # (the evenest of every size, together: largest first, a bookcase the judge gave no box held the one large
+    # patch clear of every box, and the paper between the boxes was never tried)
+    for _, b in cands:
+        return swatch(picture, (b[0], b[2], b[1], b[3]), out)
+    return None
 
 
 def room_swatches(picture, room_h: float, out_dir, bare: dict | None = None) -> dict:
