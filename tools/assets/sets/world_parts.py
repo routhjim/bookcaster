@@ -99,6 +99,7 @@ MATERIALS = {
     "glow_fire": {"preset": "emissive", "color": "#ff8a3a", "nits": 3000.0},
     "glow_star": {"preset": "emissive", "color": "#e6ecff", "nits": 1500.0},
     "window_dark": {"preset": "painted_wood", "color": "#14161a", "roughness": [0.1, 0.2]},
+    "window_day": {"preset": "emissive", "color": "#dfe8f2", "nits": 900.0},
 }
 
 
@@ -162,6 +163,7 @@ class _Out:
         self.rises = []                       # the land's rises (x, y, half across, half deep, high): land_z
         self.ground = None                    # the material of the ground everything stands on
         self.written = False                  # the plan was written by the model (not by hand)
+        self.night = False                    # the plan's hour is night: a room's windows are dark
 
     def mat(self, m):
         self.used.add(m)
@@ -236,7 +238,7 @@ def deck(o, p):
                 o.box(f"{p['name']}_rail_{side}", f(x, y), [lx, ly, h], p.get("rail_material", "timber"), yaw)
 
 
-def _panes(o, name, f, yaw, x, y, z, sz):
+def _panes(o, name, f, yaw, x, y, z, sz, shadow=True):
     """A window's frame and its bars over the pane (the pane's own box: sz, thin along the wall's normal). (A lit
     pane alone was a plain bright rectangle, and the drawing made a blank white panel of it, 11-28.)"""
     thin_x = sz[0] < sz[1]                    # (the pane is thin along x: its face lies in y and z)
@@ -246,7 +248,7 @@ def _panes(o, name, f, yaw, x, y, z, sz):
     def bar(du, dz, lu, lz):
         size = [d, lu, lz] if thin_x else [lu, d, lz]
         o.box(f"{name}_bar", f(x + (0 if thin_x else du), y + (du if thin_x else 0), z + dz), size, "window_frame",
-              yaw, solid=False)
+              yaw, solid=False, shadow=shadow)
     for du in (-wide / 2, 0.0, wide / 2):                         # the two sides and the middle bar
         bar(du, 0.0, t, tall)
     for dz in (0.0, tall / 2 - t / 2, tall - t):                  # sill, middle rail, head
@@ -1034,6 +1036,23 @@ def room(o, p):
     for side, (nx, ny) in ROOM_SIDES.items():
         if side == open_:
             continue
+        # each window glazed: a pane of daylight (dark at night) in the wall's middle, its sash and bars over it
+        # (12-04: a room's windows were holes in its walls, black, with nothing in them, and nobody saw a window)
+        for g in p.get("windows") or []:
+            if not isinstance(g, dict) or g.get("side") != side:
+                continue
+            a, gw = float(g.get("at_m") or 0.0), float(g.get("width_m") or 0.6)
+            z0, gh = float(g.get("z_m") or 1.3), float(g.get("height_m") or 0.6)
+            wx, wy = c[0] + nx * (w / 2 + t / 2), c[1] + ny * (d / 2 + t / 2)
+            if ny:
+                wx += a
+            else:
+                wy += a
+            sz = [gw, 0.03, gh] if ny else [0.03, gw, gh]
+            o.box(f"{n}_window_{side}", [wx, wy, c[2] + z0], sz, "window_dark" if o.night else "window_day",
+                  shadow=False, solid=False)
+            _panes(o, f"{n}_window_{side}", lambda x_, y_, z_=0.0: [x_, y_, z_], 0.0, wx, wy, c[2] + z0, sz,
+                   shadow=False)
         ln = (w if ny else d) + 2 * t                       # the wall's length, its corners with it
         mid = [c[0] + nx * (w / 2 + t / 2), c[1] + ny * (d / 2 + t / 2)]
         along = (1, 0) if ny else (0, 1)
@@ -1304,6 +1323,7 @@ def build(plan: dict) -> dict:
         if isinstance(sp, dict) and isinstance(sp.get("at"), list) and len(sp["at"]) >= 2])
     o.ground = next((g["material"] for g in plan.get("ground") or [] if g.get("material") != "water"), None)
     o.written = bool(plan.get("posts"))
+    o.night = bool(plan.get("night"))
     for g in plan.get("ground") or []:      # the far ground and water, out to the horizon
         o.structure.append({"kind": "ground", "name": g.get("name", "ground"), "material": o.mat(g["material"]),
                             "extent_m": g.get("extent_m", 6000), "z_m": g.get("z_m", -0.1),
