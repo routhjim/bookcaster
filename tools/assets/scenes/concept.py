@@ -578,6 +578,8 @@ def land_of(answers: dict) -> list:
 
 
 PROP_AREA = (0.004, 0.3)   # a thing's own picture in its place's sheet: at least and at most this share of the sheet
+WINDOW_ASKS = {"_win_left": "window in the room's left wall", "_win_right": "window in the room's right wall",
+               "_win_back": "window in the room's back wall"}
 PROP_SEEN_ASK = ("Is there a {n} in this picture, whole and clear to see? Answer yes or no.")
 
 
@@ -590,7 +592,11 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     if not Path(picture).exists() or not pieces:
         return {}
     a = ask([{"id": p["id"], "image": str(picture), "max_new_tokens": 30,
-              "ask": {"seen": PROP_SEEN_ASK.format(n=plain_name(p)), "box": BOX_ASK.format(n=plain_name(p))}} for p in pieces])
+              "ask": {"seen": PROP_SEEN_ASK.format(n=plain_name(p)), "box": BOX_ASK.format(n=plain_name(p))}} for p in pieces]
+            # (and the room's windows, each wall's: measured into the room where the drawing has them, 12-04: the
+            # study's were put by the plan's guess in the middle of its side walls, out of the drawing's view)
+            + [{"id": k, "image": str(picture), "max_new_tokens": 30,
+                "ask": {"seen": PROP_SEEN_ASK.format(n=w), "box": BOX_ASK.format(n=w)}} for k, w in WINDOW_ASKS.items()])
     out_dir.mkdir(parents=True, exist_ok=True)
     out, taken = {}, []
     boxes = {p["id"]: box_of((a.get(p["id"]) or {}).get("box"))
@@ -604,8 +610,14 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     shared = {k for k, b in boxes.items() for q, c in boxes.items()
               if b and c and q != k and same_place(b, c, 0.85)
               and (kind_of.get(q) != kind_of.get(k) or list(boxes).index(q) < list(boxes).index(k))}
+    wins = []
+    for k in WINDOW_ASKS:
+        g = a.get(k) or {}
+        b = box_of(g.get("box")) if str(g.get("seen") or "").strip().lower().startswith("y") else None
+        if b and not any(same_place(b, w["box"], 0.6) for w in wins):
+            wins.append({"kind": "window", "box": b})
     (out_dir / "boxes.json").write_text(json.dumps(
-        {"space": "room", "spec": {k: {"box": b} for k, b in boxes.items() if b and k not in shared},
+        {"space": "room", "seen": wins, "spec": {k: {"box": b} for k, b in boxes.items() if b and k not in shared},
          "_spec_kinds": {p["id"]: p.get("kind") for p in pieces}}, indent=1))
     for p in pieces:
         box = boxes.get(p["id"])

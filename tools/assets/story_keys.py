@@ -755,7 +755,8 @@ SHEET_SIZE = (1344, 768)
 FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: the whole of it filling the picture "
               "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
 FLAT_K = 0.25
-SHEET_CUT_REV = 5          # 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
+FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
+SHEET_CUT_REV = 6          # 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
 #                            4: every box kept, for the sheet to be measured (12-04)
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
@@ -1507,6 +1508,9 @@ class Story:
         solid pieces: no shape model is run for them (12-04: shaped from its picture at a slant, the study's rug
         came out first 3 cm across, then a board). -> how many."""
         d = self.d(place)
+        # (the place's pieces as they are built now, its sheet measured: a rug as big as its drawing has it, 12-04)
+        if self._build(place, "--emit", d / "place_spec_c.json"):
+            return 0
         try:
             spec = json.loads((d / "place_spec_c.json").read_text())
         except (OSError, ValueError):
@@ -1537,8 +1541,13 @@ class Story:
             if not pic.exists():
                 log(f"{place}: no picture of its {p['kind']} could be drawn (flat_pieces.log); shaped from its own")
                 continue
-            glb = d / "flat" / f"{p['id']}_{pid[-8:]}.glb"
             size = [float(v) for v in sz]
+            seen = p.get("_seen_size_m")
+            if seen and len(seen) == 3:
+                # as wide and long as the drawing has it, within reason of its kind; as thin as its kind
+                size[:2] = [round(min(FLAT_SEEN_K[1] * k, max(FLAT_SEEN_K[0] * k, float(v))), 2)
+                            for v, k in zip(sorted(seen[:2], reverse=True), sorted(sz[:2], reverse=True))]
+            glb = d / "flat" / f"{p['id']}_{pid[-8:]}_{size[0]:.2f}x{size[1]:.2f}.glb"
             if not glb.exists():
                 PP.write_glb(PP.flat_mesh(size, pic), glb)
             listed[p["id"]] = {"glb": str(glb), "size_m": size, "parts": []}

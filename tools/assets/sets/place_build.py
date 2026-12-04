@@ -1910,11 +1910,14 @@ def curtains_aside(plan: dict) -> dict:
                 or not isinstance(sz, list) or len(at) < 2 or len(sz) < 2:
             out.append(p)
             continue
-        for k, (ax, wall, mid, wd) in enumerate(wins):
+        # (the nearest window in the curtain's wall: it hangs beside that one, wherever along the wall the plan
+        # had it; a window measured where the drawing has it moved off the plan's curtains, 12-04)
+        near_ = sorted((abs((at[1] if ax == "y" else at[0]) - mid), k) for k, (ax, wall, mid, wd) in enumerate(wins)
+                       if abs((at[0] if ax == "y" else at[1]) - wall) <= 0.6)
+        for _, k in near_[:1]:
+            ax, wall, mid, wd = wins[k]
             across, along = (at[0], at[1]) if ax == "y" else (at[1], at[0])
             span = float(sz[1] if ax == "y" else sz[0])
-            if abs(across - wall) > 0.6 or abs(along - mid) >= (wd + span) / 2:
-                continue
             side = 1 if used.get(k, 0) % 2 == 0 else -1        # (a second curtain of one window: its other side)
             used[k] = used.get(k, 0) + 1
             new = mid + side * (wd / 2 + span / 2)
@@ -2148,6 +2151,7 @@ def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
         a[0], a[1] = round(float(a[0]) * kx, 3), round(float(a[1]) * ky, 3)
         return a
     parts = []
+    wins = measured_windows(depth, new)
     for p in plan["parts"]:
         if p is rooms[0]:
             q = dict(p, size_m=[round(v, 3) for v in new])
@@ -2155,6 +2159,8 @@ def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
                 if isinstance(q.get(k), list):
                     q[k] = [dict(o, at_m=round(float(o.get("at_m") or 0) * (ky if o.get("side") in ("east", "west")
                                                                               else kx), 3)) for o in q[k]]
+            if wins:
+                q["windows"] = wins          # (where the drawing has them: the plan guessed them in the middle)
             parts.append(q)
         elif isinstance(p.get("at"), list) and len(p["at"]) >= 2:
             parts.append(dict(p, at=at(p["at"])))
@@ -2169,6 +2175,29 @@ def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
 
 WORK_DEEP_K = 0.6     # a thing of the picture is no deeper than this share of its width (its depth is not seen)
 WALL_SIDE = {"north": (1, 1.0), "south": (1, -1.0), "east": (0, 1.0), "west": (0, -1.0)}   # (axis, way)
+
+
+WINDOW_LEAST_M = (0.5, 0.6)        # a measured window at least this wide and tall
+
+
+def measured_windows(depth: dict | None, room_m: list) -> list:
+    """The room's windows as its drawing measures them (concept_depth "off_floor", kind "window": the wall it is
+    in, where along it, its sill's height, its width and height), each within its wall; [] when none is."""
+    W, D, H = (float(v) for v in room_m[:3])
+    out = []
+    for h in ((depth or {}).get("off_floor") or {}).values():
+        if h.get("kind") != "window" or not h.get("hangs_m") or h.get("wall") not in ("north", "east", "west") \
+                or not h.get("xy") or not h.get("size_m"):
+            continue
+        along = float(h["xy"][0] if h["wall"] == "north" else h["xy"][1])
+        L_ = W if h["wall"] == "north" else D
+        w = max(WINDOW_LEAST_M[0], min(float(h["size_m"][0]), L_ - 0.4))
+        z = max(0.3, min(float(h["hangs_m"]), H - 0.8))
+        ht = max(WINDOW_LEAST_M[1], min(float(h["size_m"][2]), H - z - 0.15))
+        along = max(-L_ / 2 + w / 2 + 0.1, min(L_ / 2 - w / 2 - 0.1, along))
+        out.append({"side": h["wall"], "at_m": round(along, 3), "width_m": round(w, 3), "z_m": round(z, 3),
+                    "height_m": round(ht, 3)})
+    return out
 
 
 def measured_pieces(pieces: list, depth: dict | None) -> list:
@@ -2211,8 +2240,9 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
     piece the plan gives a spot stands there. `depth`: its drawn sheet measured (img3d/concept_depth.py): the room
     that size, and each piece the sheet shows where it shows it and as big."""
-    plan = measured_room(curtains_aside(same_things(sp, own_parts(sp, plan))), depth,
-                         least=kind_least(sp.get("sheet", sp).get("kind")))
+    # (measured first, the curtains then beside the windows where the drawing has them)
+    plan = curtains_aside(measured_room(same_things(sp, own_parts(sp, plan)), depth,
+                                        least=kind_least(sp.get("sheet", sp).get("kind"))))
     if not plan.get("_measured"):
         plan = front_clear(plan)        # (a measured room stands as its drawing has it: its eye is the camera's)
     props, plan = world_props(sp, plan, sources=sources)
