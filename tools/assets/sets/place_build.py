@@ -2484,7 +2484,8 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     by_id = {p.get("id"): p for p in sp["pieces"]}
     sp["pieces"] = [dict(p, **{k: by_id[p["_twin_of"]][k] for k in ("source", "_seen_size_m") if by_id[p["_twin_of"]].get(k)})
                     if p.get("_twin_of") in by_id else p for p in sp["pieces"]]
-    sp["pieces"] = mirrored_twins(sp["pieces"], depth)
+    # (no rule stands an unmeasured twin as its twin's mirror: a guess at what the drawing shows, it put the study's
+    # second bookcase behind the camera, 12-04; an unmeasured thing moves with its measured neighbour, above)
     sp["pieces"] = desk_chairs(curtains_at_windows(sp["pieces"], plan))
     # a piece with no picture of its own in the sheet is made as the sheet was read to show it: the study's
     # armchair, its box shared, was the library's plain grey one where its drawing has a dark frame and a patterned

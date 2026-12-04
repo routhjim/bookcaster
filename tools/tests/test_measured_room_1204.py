@@ -116,12 +116,6 @@ ww = PB.with_world({"pieces": [{"id": "p7", "kind": "armchair", "look": "Upholst
                    {"stage_m": [5, 4, 3], "spots": {"p7": {"at": [-1, 0]}},
                     "parts": [{"kind": "room", "name": "s", "at": [0, 0, 0], "size_m": [5, 4, 3]}]})
 assert ww["pieces"][0]["look"] == "Upholstered armchair, wood and fabric, dark brown and patterned; 1883", ww["pieces"][0]
-# an unmeasured twin stands as its measured twin's mirror across the fireplace on their wall
-mt = PB.mirrored_twins([{"id": "p6", "kind": "bookcase", "at_xy": [-1.6, 3.0], "facing_xy": [0, -1]},
-                        {"id": "w1", "kind": "work_piece", "look": "fireplace, of stone", "at_xy": [0.1, 2.9]},
-                        {"id": "w3", "kind": "bookcase", "_twin_of": "p6", "at_xy": [2.2, 1.0], "facing_xy": [-1, 0]}],
-                       {"things": {"spec:p6": {}, "spec:w1": {}}})
-assert mt[2]["at_xy"] == [1.8, 3.0] and mt[2]["facing_xy"] == [0, -1], mt[2]
 print("ok chairs")
 # a plan part of a wall kind up on a wall (the study's "picture_frame") hangs as a piece of that kind
 assert PB.kind_word("picture_frame") == "picture" and PB.kind_word("bookshelf_east") == "bookcase"
