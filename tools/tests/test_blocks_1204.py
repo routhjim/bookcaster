@@ -59,3 +59,13 @@ for xy, size in (([0.2, 1.2], [1.5, 0.8, 0.76]), ([-1.5, 2.6], [1.2, 0.4, 2.0]))
     g = BK.fit(ecam, b, size)
     assert g and abs(g[0] - xy[0]) < 0.05 and abs(g[1] - xy[1]) < 0.08, (xy, g, b)
 print("ok exact fit")
+# the set is scored through the drawing's exact camera, not a level one
+dep2 = {"room_m": [5, 4, 3], "eye": [0, -2, 1.4], "hfov_deg": 65, "boxes": {"q0": [0.4, 0.4, 0.6, 0.8]},
+        "camera": ecam_d if "ecam_d" in dir() else {"intr": [0.78, 1.37, 0.52, 0.47], "axes": [list(a) for a in axes],
+                                                     "d": d, "cx": cx_, "cy": cy_, "scale": k_},
+        "things": {f"spec:q{i}": {"xy": [0, 0], "size_m": [1, 1, 1]} for i in range(3)}}
+ww_ = PB.with_world({"pieces": [], "period_words": ""},
+                    {"stage_m": [5, 4, 3], "spots": {}, "parts": [{"kind": "room", "name": "s", "at": [0, 0, 0],
+                                                                   "size_m": [5, 4, 3]}]}, depth=dep2)
+assert BK.camera(ww_["_sheet_cam"]).get("exact"), ww_["_sheet_cam"]
+print("ok scored exact")
