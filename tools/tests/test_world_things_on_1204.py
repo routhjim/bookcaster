@@ -45,6 +45,7 @@ props, rest = PB.world_props({"period_words": ""}, m, records=[])
 by = {p["kind"]: p for p in props}
 assert by["lamp"]["at_z"] == 0.75 and by["lamp"]["at_xy"] == [0.77, -1.54], by.get("lamp")
 assert by["bookcase"]["at_xy"] == [3.8, 2.5] and by["bookcase"]["facing_xy"] == [-1.0, 0.0], by.get("bookcase")
+assert by["bookcase"]["_seen_size_m"] == [2.0, 0.4, 2.0], by["bookcase"]          # (its own way round)
 left = [p["name"] for p in rest["parts"]]
 assert "lamp" not in left and "bookshelf_east" not in left and "mantelpiece" in left, left
 
@@ -102,3 +103,7 @@ same = {"parts": [{"kind": "room", "name": "r", "at": [0, 0, 0], "size_m": [8, 6
         "spots": {"p1": {"at": [0.0, 0.0]}}}
 assert PB.front_clear(same) == same
 print("ok front")
+# a plan part's size is the piece's own way round: a bookcase facing along x is 2 m wide, 0.4 deep
+assert PB.own_frame([0.4, 2.0, 2.0], [1, 0]) == [2.0, 0.4, 2.0]
+assert PB.own_frame([1.5, 0.8, 0.75], [0, 1]) == [1.5, 0.8, 0.75] and PB.own_frame([1, 2, 3], None) == [1, 2, 3]
+print("ok frame")

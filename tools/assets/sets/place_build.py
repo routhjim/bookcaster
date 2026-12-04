@@ -2037,7 +2037,9 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
             mat = str(p.get("material") or "").replace("_", " ").strip()
             piece = {"id": f"w{i}", "kind": kd, "look": kd + (f", of {mat}" if mat else "") + (f"; {per}" if per else ""),
                      "phrases": [], "against": "free", "longest_m": round(max(sz), 2),
-                     "at_xy": [float(at[0]), float(at[1])], "facing_xy": [fx, fy], "_real": True, "_world_part": i}
+                     "at_xy": [float(at[0]), float(at[1])], "facing_xy": [fx, fy], "_real": True, "_world_part": i,
+                     **({"_seen_size_m": own_frame(p["size_m"][:3], [fx, fy])}
+                        if isinstance(p.get("size_m"), list) and len(p["size_m"]) >= 3 else {})}
             found.append((math.hypot(at[0], at[1]), True, i, piece))
             continue
         if wall_shaped(p, sz):
@@ -2071,6 +2073,16 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
     return pieces, dict(plan, parts=[p for i, p in enumerate(plan.get("parts") or []) if i not in gone])
 
 
+def own_frame(size_m: list, facing) -> list:
+    """A plan part's size (along the room's x and y) as the piece's own (its width across its front, its depth
+    toward it): a thing facing along x has them the other way round (12-04: the study's bookcase against a side
+    wall was made 0.55 m wide and 0.63 deep, its 2 m along the wall taken for its depth)."""
+    s = [float(v) for v in size_m]
+    if facing and len(facing) >= 2 and abs(float(facing[0])) > abs(float(facing[1])):
+        s[0], s[1] = s[1], s[0]
+    return s
+
+
 def with_world(sp: dict, plan: dict, sources=None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
@@ -2092,8 +2104,9 @@ def with_world(sp: dict, plan: dict, sources=None) -> dict:
                          **({"at_z": spots[p["id"]]["z"]} if spots[p["id"]].get("z") is not None else {}),
                          # (as big as the plan drew it from the drawing: the study's "large writing desk" was made
                          # at a desk's usual size and stood as a small cabinet among its chairs, 12-04)
-                         **({"_seen_size_m": spots[p["id"]]["size_m"]} if len(spots[p["id"]].get("size_m") or []) == 3
-                            and not p.get("_seen_size_m") else {}))
+                         **({"_seen_size_m": own_frame(spots[p["id"]]["size_m"],
+                                                       spots[p["id"]].get("facing") or p.get("facing_xy"))}
+                            if len(spots[p["id"]].get("size_m") or []) == 3 and not p.get("_seen_size_m") else {}))
                     if p.get("id") in spots and p.get("kind") != "terrain" else p
                     for p in sp.get("pieces") or [] if p.get("kind") != "terrain"] + props
     # (a thing the plan stands on its solids, a mantel, a desk, stands there: it hangs on no post)
