@@ -119,7 +119,7 @@ assert WL.said_finish(said2, "wall") == "plaster" and WL.said_finish(said2, "flo
 assert WL.said_finish(said2, "roof") == "plaster"
 c_ = WL.said_colour(said2, "wall")
 assert c_ and int(c_[3:5], 16) > int(c_[1:3], 16) and int(c_[3:5], 16) < 120, c_      # (a dark, muted green)
-assert WL.said_colour(said2, "floor") is None                                       # ("oak" is no colour word)
+assert WL.said_colour(said2, "floor")                                              # ("oak" is a floor's colour)
 g5 = WL.finish_room(plan, {"said": said2, "bare": {"checked": True}}, {}, {})
 assert g5["materials"]["room_wall"]["color"] == c_ and g5["materials"]["room_roof"]["like"] == "plaster"
 print("ok statement")
