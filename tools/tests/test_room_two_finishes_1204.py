@@ -111,3 +111,15 @@ lw = [l for l in o3.lights if l["type"] == "rect"]
 assert len(lw) == 1 and lw[0]["toward"][0] > lw[0]["position"][0] and lw[0]["size_m"] == [1.0, 1.5], lw
 assert not [l for l in o4.lights if l["type"] == "rect"]
 print("ok daylight")
+# a room's finish is read from its statement, not the first sentence naming a wall; with the colour it names
+said2 = ("Against the back wall stands a bookcase; to its right, built into the wall, a stone fireplace. The walls "
+         "are papered in a dark green pattern, the floor is wide oak boards beneath the rug, and the ceiling is plain "
+         "white plaster with a simple cornice moulding.")
+assert WL.said_finish(said2, "wall") == "plaster" and WL.said_finish(said2, "floor") == "planks"
+assert WL.said_finish(said2, "roof") == "plaster"
+c_ = WL.said_colour(said2, "wall")
+assert c_ and int(c_[3:5], 16) > int(c_[1:3], 16) and int(c_[3:5], 16) < 120, c_      # (a dark, muted green)
+assert WL.said_colour(said2, "floor") is None                                       # ("oak" is no colour word)
+g5 = WL.finish_room(plan, {"said": said2, "bare": {"checked": True}}, {}, {})
+assert g5["materials"]["room_wall"]["color"] == c_ and g5["materials"]["room_roof"]["like"] == "plaster"
+print("ok statement")
