@@ -57,6 +57,32 @@ def project(cam: dict, p) -> tuple | None:
     return 0.5 + cam["fx"] * (float(p[0]) - ex) / dy, 0.5 - cam["fy"] * (float(p[2]) - ez) / dy
 
 
+def unproject(cam: dict, u: float, v: float, z: float) -> list | None:
+    """The point of the room at height z that the picture's point (u, v) shows: [x, y], or None (the line of sight
+    never comes to that height before the eye)."""
+    if cam.get("exact"):
+        fx, fy, cx, cy = cam["intr"]
+        r, f, up = cam["axes"]
+        k = cam["scale"] or 1.0
+        q = ((u - cx) / fx, (v - cy) / fy, 1.0)                  # (the ray in the camera's frame)
+        dr = [sum(r[i] * q[i] for i in range(3)), sum(f[i] * q[i] for i in range(3)), sum(up[i] * q[i] for i in range(3))]
+        o = [-cam["cx"], -cam["cy"], cam["d"]]                   # (the eye in the room's frame, before its scale)
+        if abs(dr[2]) < 1e-9:
+            return None
+        t = (z / k - o[2]) / dr[2]
+        if t <= 0:
+            return None
+        return [round((o[0] + t * dr[0]) * k, 3), round((o[1] + t * dr[1]) * k, 3)]
+    ex, ey, ez = cam["eye"]
+    dv = (0.5 - v) / cam["fy"]                                   # (rise per metre ahead)
+    if abs(dv) < 1e-9:
+        return None
+    dist = (z - ez) / dv
+    if dist <= 0:
+        return None
+    return [round(ex + (u - 0.5) * dist / cam["fx"], 3), round(ey + dist, 3)]
+
+
 def seen_box(cam: dict, xy, size, facing=(0.0, -1.0), z0: float = 0.0) -> list | None:
     """A block's box in the picture: its eight corners seen, [u0, v0, u1, v1]; None when any is behind the eye."""
     w, d, h = (float(v) for v in size[:3])
