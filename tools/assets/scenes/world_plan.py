@@ -844,11 +844,34 @@ def parse_cut(txt: str):
 VARY = {"temperature": 0.5, "frequency_penalty": 0.4, "repeat_penalty": 1.15}   # asked again after a runaway list
 
 
-def ask(url: str, text: str, cache: Path | None, vary: bool = False) -> str:
-    key = hashlib.sha256(f"world/1\n{SEED}\n{text}{'|vary' if vary else ''}".encode()).hexdigest()[:24]
+def inputs_key(spec: dict, concept: dict | None, time: str, mood: str = "", period: str = "") -> str:
+    """What a place's plan is written FROM (its spec, its drawing read, its hour, mood and period), not the words
+    it is asked in: a cached answer is kept while these are the same and it passes every check of today
+    (12-03 user: "make it smarter so it doesn't remake things unless there's something new"; a reworded prompt
+    asked every place's plan again). WORLD_ASK_REV is raised by hand when a change must reach the plans made."""
+    s = spec.get("sheet", spec)
+    mine = {k: v for k, v in s.items() if not str(k).startswith("_")}
+    return hashlib.sha256(json.dumps([WORLD_ASK_REV, mine, concept, time, mood, period], sort_keys=True,
+                                     default=str).encode()).hexdigest()[:24]
+
+
+WORLD_ASK_REV = 1
+
+
+def ask(url: str, text: str, cache: Path | None, vary: bool = False, inputs: str = "", follow: str = "") -> str:
+    """The model's answer to *text*, cached. With `inputs` (inputs_key) the cache is by what the plan is written
+    from and the fault list a re-ask adds (`follow`), not by the prompt's words: an answer made before still
+    answers it (and is checked by today's rules after)."""
+    old = hashlib.sha256(f"world/1\n{SEED}\n{text}{'|vary' if vary else ''}".encode()).hexdigest()[:24]
+    key = hashlib.sha256(f"world/in/1\n{SEED}\n{inputs}\n{follow}{'|vary' if vary else ''}".encode()
+                         ).hexdigest()[:24] if inputs else old
     fp = cache / f"{key}.txt" if cache else None
     if fp and fp.exists() and parse(fp.read_text()) is not None:
         return fp.read_text()                # (an answer that was cut off is not kept: another model may be asked)
+    op = cache / f"{old}.txt" if cache else None
+    if fp and op and op != fp and op.exists() and parse(op.read_text()) is not None:
+        fp.write_text(op.read_text())        # (an answer cached by the words before: kept, under its inputs)
+        return fp.read_text()
     body = {"model": "default", "messages": [{"role": "user", "content": text}], "temperature": 0.0, "seed": SEED,
             "max_tokens": 9000, "chat_template_kwargs": {"enable_thinking": False}}
     if vary:                                 # (word for word the same way, it ran into the same list again)
@@ -866,11 +889,13 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
           ask_=None, period: str = ""):
     """(plan or None, faults, asks): the first answer that can be built, else the last one with its faults."""
     text = prompt(spec, concept, time, mood, period)
+    ink = inputs_key(spec, concept, time, mood, period)
     plan, fl, said, good = None, ["no answer"], text, None
     drawn = land_drawn(concept) or is_inside(spec)     # (indoors nothing is asked for to fill the sides)
     ran_on, cut_best = False, None
     for n in range(MAX_ASKS):
-        txt = ask_(url, said, cache) if ask_ else ask(url, said, cache, vary=ran_on)
+        txt = ask_(url, said, cache) if ask_ else ask(url, said, cache, vary=ran_on, inputs=ink,
+                                                      follow=said[len(text):])
         plan = parse(txt)
         if plan is None and len(txt) > 2000:
             plan = parse_cut(txt)
