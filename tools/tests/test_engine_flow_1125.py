@@ -106,6 +106,7 @@ with tempfile.TemporaryDirectory() as td:
 # --- only the stretch's people's LoRAs are built ---------------------------------------------------------------------
 td_ = {"Orla": "stale", "Tam": "stale", "Wren": "picked again"}
 check("the LoRAs of people in none of the stretch's moments wait", SF2.stretch_todo(td_, {"Orla": 3, "Tam": 0, "Wren": 1}) == ({"Orla": "stale", "Wren": "picked again"}, ["Tam"]))
+check("the rest of the cast in the stretch, those left to do in none of it: none is built now (12-03)", SF2.stretch_todo({"Roy": "x", "Jul": "x"}, {"Roy": 0, "Jul": 0, "Holmes": 9, "Helen": 4}) == ({}, ["Jul", "Roy"]))
 check("moments that name nobody: everyone's is built, as before", SF2.stretch_todo(td_, {"Orla": 0, "Tam": 0}) == (td_, []))
 
 # --- a process of the job that holds the box may use its servers ----------------------------------------------------
