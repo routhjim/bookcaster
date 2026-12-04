@@ -205,6 +205,15 @@ def dress(ss: dict, layout: dict, spec: dict, kit: dict) -> dict:
             # look back out of it are taken from the eye's edge of the floor, straight along the picture's view)
             x = round(sx * (W / 2 - 0.5) / 3, 2)
             cams[-1].update(position=[x, round(-(D / 2 - 0.5), 2), 1.6], target=[x, round(D / 2, 2), 1.1])
+    eye = spec.get("_sheet_eye")
+    if isinstance(eye, list) and len(eye) >= 3:
+        # where the place's drawing was seen from, as wide as it sees: the set beside its drawing, like for like
+        # (12-04: compared only from the corners, the study's layout went unseen as unlike its drawing)
+        hf = float(spec.get("_sheet_hfov") or 60.0)
+        cams.append({"name": "wide_eye", "position": [round(float(eye[0]), 2), round(float(eye[1]), 2),
+                                                      round(float(eye[2]), 2)],
+                     "target": [round(float(eye[0]), 2), round(float(eye[1]) + 5.0, 2), round(float(eye[2]), 2)],
+                     "focal_mm": round(18.0 / math.tan(math.radians(max(20.0, min(100.0, hf)) / 2)), 1)})
     out["cameras"] = cams
     out["validation"] = {"figures": [{"position": [0.0, 0.0], "facing": [0, -1]}]}
     return out
@@ -2083,11 +2092,76 @@ def own_frame(size_m: list, facing) -> list:
     return s
 
 
-def with_world(sp: dict, plan: dict, sources=None) -> dict:
+MEASURED_LEAST_M = (2.5, 2.5, 2.6)   # a measured room is at least this wide, deep and high (the depth's metres are
+#                                     near, and a picture's top cuts the room off overhead)
+
+
+def measured_room(plan: dict, depth: dict | None) -> dict:
+    """The plan's room as its drawing measures it (img3d/concept_depth.py on the world sheet: "room_m"): the room
+    and the stage that size, and the plan's other solids, its openings and its spots moved with it in proportion,
+    so what stood by a wall stands by it still. (12-04: the plan guessed every room from words, the study 8 m by
+    6.5 under 3.2 m where its drawing shows one half that; nothing in the chain measured the drawing.)"""
+    rm = (depth or {}).get("room_m")
+    rooms = [p for p in plan.get("parts") or [] if p.get("kind") == "room" and isinstance(p.get("size_m"), list)]
+    if not rm or len(rm) < 3 or len(rooms) != 1:
+        return plan
+    old = [float(v) for v in rooms[0]["size_m"][:3]]
+    new = [max(float(v), MEASURED_LEAST_M[i]) for i, v in enumerate(rm[:3])]
+    kx, ky = new[0] / old[0], new[1] / old[1]
+
+    def at(a):
+        a = list(a)
+        a[0], a[1] = round(float(a[0]) * kx, 3), round(float(a[1]) * ky, 3)
+        return a
+    parts = []
+    for p in plan["parts"]:
+        if p is rooms[0]:
+            q = dict(p, size_m=[round(v, 3) for v in new])
+            for k in ("doors", "windows"):
+                if isinstance(q.get(k), list):
+                    q[k] = [dict(o, at_m=round(float(o.get("at_m") or 0) * (ky if o.get("side") in ("east", "west")
+                                                                              else kx), 3)) for o in q[k]]
+            parts.append(q)
+        elif isinstance(p.get("at"), list) and len(p["at"]) >= 2:
+            parts.append(dict(p, at=at(p["at"])))
+        else:
+            parts.append(p)
+    spots = {k: (dict(v, at=at(v["at"])) if isinstance(v, dict) and isinstance(v.get("at"), list) else v)
+             for k, v in (plan.get("spots") or {}).items()}
+    st = list(plan.get("stage_m") or new)
+    return dict(plan, parts=parts, spots=spots, stage_m=[round(new[0], 3), round(new[1], 3), round(max(new[2], float(st[2]) if len(st) > 2 else 0), 3)],
+                _measured=True)
+
+
+def measured_pieces(pieces: list, depth: dict | None) -> list:
+    """Each piece where its drawing has it, as big as it shows it (concept_depth "things": "spec:<id>" with "xy",
+    "facing", "size_m", "against"): the plan's spots and sizes were the language model's guesses."""
+    th = (depth or {}).get("things") or {}
+    out = []
+    for p in pieces:
+        t = th.get(f"spec:{p.get('id')}")
+        if not t or not t.get("xy") or p.get("kind") == "terrain":
+            out.append(p)
+            continue
+        q = dict(p, at_xy=[round(float(v), 3) for v in t["xy"][:2]])
+        if t.get("facing"):
+            q["facing_xy"] = [round(float(v), 3) for v in t["facing"][:2]]
+        if t.get("size_m") and len(t["size_m"]) == 3 and p.get("kind") != "work_piece":
+            q["_seen_size_m"] = [round(float(v), 3) for v in t["size_m"]]
+        elif t.get("size_m") and p.get("kind") == "work_piece":
+            q["longest_m"] = round(max(float(v) for v in t["size_m"]), 2)
+        out.append(q)
+    return out
+
+
+def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
-    piece the plan gives a spot stands there."""
-    plan = front_clear(curtains_aside(same_things(sp, own_parts(sp, plan))))
+    piece the plan gives a spot stands there. `depth`: its drawn sheet measured (img3d/concept_depth.py): the room
+    that size, and each piece the sheet shows where it shows it and as big."""
+    plan = measured_room(curtains_aside(same_things(sp, own_parts(sp, plan))), depth)
+    if not plan.get("_measured"):
+        plan = front_clear(plan)        # (a measured room stands as its drawing has it: its eye is the camera's)
     props, plan = world_props(sp, plan, sources=sources)
     sp = dict(sp, kind="outdoors", openings=[], outside="", _open_top=True, _edge_m=STAGE_NO_EDGE_M,
               _picture_stage=True, _solid_world=plan,
@@ -2115,6 +2189,10 @@ def with_world(sp: dict, plan: dict, sources=None) -> dict:
     # (the place's own pieces too: each shaped from its picture in the sheet, where the sheet shows it)
     sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
+    sp["pieces"] = measured_pieces(sp["pieces"], depth)
+    if (depth or {}).get("eye"):
+        sp["_sheet_eye"] = depth["eye"]          # (where the drawing was seen from: a camera stands there)
+        sp["_sheet_hfov"] = depth.get("hfov_deg")
     return sp
 
 
@@ -2712,7 +2790,9 @@ def main():
             spec = with_world(spec, plan)
     if "--world-plan" in a:                            # the place's own solid world (scenes/world_plan.py)
         srcs = json.loads(Path(a[a.index("--sheet-props") + 1]).read_text()) if "--sheet-props" in a else None
-        spec = with_world(spec, json.loads(Path(a[a.index("--world-plan") + 1]).read_text()), sources=srcs)
+        dep = json.loads(Path(a[a.index("--sheet-depth") + 1]).read_text()) if "--sheet-depth" in a else None
+        spec = with_world(spec, json.loads(Path(a[a.index("--world-plan") + 1]).read_text()), sources=srcs,
+                          depth=dep)
     if "--time" in a:                                  # the place's time of day (scenes/place_spec.py time_of_day)
         spec["_time"] = a[a.index("--time") + 1]
     spec = with_crowd(spec)

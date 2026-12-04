@@ -595,6 +595,11 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     out, taken = {}, []
     boxes = {p["id"]: box_of((a.get(p["id"]) or {}).get("box"))
              for p in pieces if str((a.get(p["id"]) or {}).get("seen") or "").strip().lower().startswith("y")}
+    # every box found, used for a cut or not: where each thing stands in the sheet, for the sheet to be measured
+    # into the room (img3d/concept_depth.py; story_keys sheet_depth)
+    (out_dir / "boxes.json").write_text(json.dumps(
+        {"space": "room", "spec": {k: {"box": b} for k, b in boxes.items() if b},
+         "_spec_kinds": {p["id"]: p.get("kind") for p in pieces}}, indent=1))
     for p in pieces:
         box = boxes.get(p["id"])
         if not box:
