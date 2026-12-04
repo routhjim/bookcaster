@@ -2082,7 +2082,20 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
         elif new < PROPS_NEW:
             new += 1
             pieces.append(piece)                                   # (asked for now; its solid stands meanwhile)
-    return pieces, dict(plan, parts=[p for i, p in enumerate(plan.get("parts") or []) if i not in gone])
+    # a plain solid the plan stands on a part now made a piece is that piece's own (its model has it): the plan's
+    # mantel shelf stood a box inside the study's fireplace model, its clock in the opening (12-04)
+    parts_ = plan.get("parts") or []
+    made = [parts_[i] for i in gone if _raised(parts_[i]) is None and isinstance(parts_[i].get("size_m"), list)]
+    gone |= {j for j, p in enumerate(parts_) if j not in gone and p.get("kind") != "room" and _raised(p) is not None
+             and isinstance(p.get("at"), list) and any(_within_pad(p["at"], h, ON_PAD_M) for h in made)
+             and (L.PK.get((_thing_words(p.get("name") or "") or [""])[-1]) or {}).get("placement") != "surface"}
+    return pieces, dict(plan, parts=[p for i, p in enumerate(parts_) if i not in gone])
+
+
+def _within_pad(at: list, host: dict, pad: float) -> bool:
+    sz = host.get("size_m") or [0, 0]
+    return abs(float(at[0]) - float(host["at"][0])) <= float(sz[0]) / 2 + pad and \
+        abs(float(at[1]) - float(host["at"][1])) <= float(sz[1]) / 2 + pad
 
 
 def own_frame(size_m: list, facing) -> list:
@@ -2149,6 +2162,7 @@ def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
                 _measured=True)
 
 
+WORK_DEEP_K = 0.6     # a thing of the picture is no deeper than this share of its width (its depth is not seen)
 WALL_SIDE = {"north": (1, 1.0), "south": (1, -1.0), "east": (0, 1.0), "west": (0, -1.0)}   # (axis, way)
 
 
@@ -2177,10 +2191,12 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
         q = dict(p, at_xy=[round(v, 3) for v in xy])
         if t.get("facing"):
             q["facing_xy"] = [round(float(v), 3) for v in t["facing"][:2]]
-        if t.get("size_m") and len(t["size_m"]) == 3 and p.get("kind") != "work_piece":
+        if t.get("size_m") and len(t["size_m"]) == 3:
             q["_seen_size_m"] = [round(float(v), 3) for v in t["size_m"]]
-        elif t.get("size_m") and p.get("kind") == "work_piece":
-            q["longest_m"] = round(max(float(v) for v in t["size_m"]), 2)
+            if p.get("kind") == "work_piece":
+                # (its depth is no measure, only its kind's ratio: no deeper than WORK_DEEP_K of its width)
+                q["_seen_size_m"][1] = round(min(q["_seen_size_m"][1], WORK_DEEP_K * q["_seen_size_m"][0]), 3)
+                q["longest_m"] = round(max(float(v) for v in t["size_m"]), 2)
         out.append(q)
     return out
 

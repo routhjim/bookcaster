@@ -107,3 +107,18 @@ print("ok front")
 assert PB.own_frame([0.4, 2.0, 2.0], [1, 0]) == [2.0, 0.4, 2.0]
 assert PB.own_frame([1.5, 0.8, 0.75], [0, 1]) == [1.5, 0.8, 0.75] and PB.own_frame([1, 2, 3], None) == [1, 2, 3]
 print("ok frame")
+# a raised thing with a plan height stands on a host up to 0.6 m taller than that (a mantel clock on its fireplace)
+tallfire = dict(fire, size_m=[2.4, 0.9, 1.6])
+ck2 = L.pinned_on(ctx, "clock", (0.0, 3.0), {"fire": tallfire})
+assert ck2["on"] == "fire" and abs(ck2["on_z_m"] - 1.6) < 1e-6, ck2
+# a plain solid the plan stands on a part made a piece goes with it (the plan's mantel shelf in the fireplace)
+pp = {"stage_m": [5, 4, 3], "parts": [{"kind": "room", "name": "r", "at": [0, 0, 0], "size_m": [5, 4, 3]},
+                                      {"kind": "block", "name": "fireplace", "at": [0, 1.7, 0], "size_m": [1.2, 0.6, 1.2]},
+                                      {"kind": "block", "name": "mantelpiece", "at": [0, 1.7, 1.2], "size_m": [1.4, 0.7, 0.1]}]}
+pr0, _ = PB.world_props({"period_words": ""}, pp, records=[])
+fw_ = next(p for p in pr0 if "fireplace" in p["look"])
+ready_ = [{"asset_id": PB.P.generation_request(fw_, PB.P.kinds())["asset_id"]}]
+pr_, rest_ = PB.world_props({"period_words": ""}, pp, records=ready_)
+names_ = [p["name"] for p in rest_["parts"]]
+assert "fireplace" not in names_ and "mantelpiece" not in names_, names_   # (the made fireplace has its mantel)
+print("ok mantel")
