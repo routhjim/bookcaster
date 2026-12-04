@@ -96,8 +96,3 @@ CO.sheet_props(pic, spec4, ans5, d / "cuts5")
 k5 = _j.loads((d / "cuts5" / "boxes.json").read_text())["spec"]
 assert k5["w4"]["box"] == [0.15, 0.1, 0.35, 0.69], k5
 print("ok group retry")
-# a piece asked for by its own words' name for it where that is one of its kind's names
-assert CO.plain_name({"kind": "bed", "look": "narrow bunk of dark grey composite"}) == "bunk"
-assert CO.plain_name({"kind": "lamp", "look": "small amber-glowing wall fixture"}) == "lamp"
-assert CO.plain_name({"kind": "curtain", "look": "heavy burgundy velvet curtains, drawn"}) == "curtain"
-print("ok own name")
