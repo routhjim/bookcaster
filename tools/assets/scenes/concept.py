@@ -595,6 +595,7 @@ WINDOW_ASKS = {"_win_left": "window in the room's left wall", "_win_right": "win
 PROP_SEEN_ASK = ("Is there a {n} in this picture, whole and clear to see? Answer yes or no.")
 
 
+BOX_SIDE = 1280           # the long side a sheet is shown to the judge at, to find where its things are
 ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth")
 ALL_BOX_ASK = ("Locate each {n} in this picture, every one of them. Answer only with their bounding boxes as a list "
                "[[x1, y1, x2, y2], ...], one box for each {n}, each number from 0 to 1000: thousandths of the "
@@ -647,16 +648,18 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     if not Path(picture).exists() or not pieces:
         return {}
     names = asked_names(pieces)
-    a = ask([{"id": p["id"], "image": str(picture), "max_new_tokens": 30,
+    # (at BOX_SIDE: shrunk to 640 its long side for the judge, a sheet's small things and its doubles ran together)
+    a = ask([{"id": p["id"], "image": str(picture), "max_new_tokens": 30, "max_side": BOX_SIDE,
               "ask": {"seen": PROP_SEEN_ASK.format(n=names[p["id"]]), "box": BOX_ASK.format(n=names[p["id"]])}}
              for p in pieces]
             # (and the room's windows, each wall's: measured into the room where the drawing has them, 12-04: the
             # study's were put by the plan's guess in the middle of its side walls, out of the drawing's view)
-            + [{"id": k, "image": str(picture), "max_new_tokens": 30,
+            + [{"id": k, "image": str(picture), "max_new_tokens": 30, "max_side": BOX_SIDE,
                 "ask": {"seen": PROP_SEEN_ASK.format(n=w), "box": BOX_ASK.format(n=w)}} for k, w in WINDOW_ASKS.items()]
             # (and several of one name all at once, one box each: asked one by one by their places, the judge found one
             # of the study's two bookcases and not the other, 12-04)
-            + [{"id": f"_all_{nm}", "image": str(picture), "max_new_tokens": 160, "ask": {"boxes": ALL_BOX_ASK.format(n=nm)}}
+            + [{"id": f"_all_{nm}", "image": str(picture), "max_new_tokens": 160, "max_side": BOX_SIDE,
+                "ask": {"boxes": ALL_BOX_ASK.format(n=nm)}}
                for nm, ps in groups_of(pieces).items() if len(ps) > 1])
     out_dir.mkdir(parents=True, exist_ok=True)
     out, taken = {}, []

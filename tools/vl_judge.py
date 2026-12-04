@@ -150,7 +150,7 @@ def main() -> int:
             print(json.dumps({"id": q.get("id"), "answers": ans}), flush=True)
             continue
         im = crop(q["image"], q.get("crop"))
-        ans = j.ask_many(im, q["ask"], int(q.get("max_new_tokens", 8)))
+        ans = j.ask_many(im, q["ask"], int(q.get("max_new_tokens", 8)), int(q.get("max_side", 640)))
         print(json.dumps({"id": q.get("id"), "answers": ans}), flush=True)
     return 0
 
