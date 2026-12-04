@@ -91,3 +91,18 @@ m3 = g3["materials"]["room_floor"]
 assert m3["like"] == "planks" and "texture" not in m3 and m3["color"].startswith("#"), m3
 assert g3["materials"]["room_wall"]["texture"] == "w.png"         # (a wall faces the viewer: its patch is laid)
 print("ok floor")
+
+# a room's windows are glazed: a pane of daylight in each (dark at night), its sash and bars over it
+o3 = WP._Out()
+WP.room(o3, {"name": "r", "at": [0, 0, 0], "size_m": [5, 4, 3], "wall": "w", "roof": "none",
+             "windows": [{"side": "west", "at_m": 0.5, "width_m": 1.0, "z_m": 0.8, "height_m": 1.5}]})
+panes = [b for b in o3.structure if b["name"] == "r_window_west"]
+bars = [b for b in o3.structure if b["name"] == "r_window_west_bar"]
+assert len(panes) == 1 and panes[0]["material"] == "window_day" and len(bars) == 6, (panes, len(bars))
+assert abs(panes[0]["base"][0] - (-2.5 - WP.ROOM_WALL_M / 2)) < 1e-3 and abs(panes[0]["base"][1] - 0.5) < 1e-3
+o4 = WP._Out()
+o4.night = True
+WP.room(o4, {"name": "r", "at": [0, 0, 0], "size_m": [5, 4, 3], "wall": "w", "roof": "none",
+             "windows": [{"side": "east", "width_m": 1.0, "z_m": 0.8, "height_m": 1.5}]})
+assert next(b for b in o4.structure if b["name"] == "r_window_east")["material"] == "window_dark"
+print("ok windows")
