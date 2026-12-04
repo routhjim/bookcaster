@@ -192,9 +192,9 @@ ROOM_OVER = 1.3            # a room may be this much larger than its size's eith
 INSIDE = """This place is INDOORS. Its shell is ONE "room" part round the origin, about {w:g} m wide (x) and {d:g} m deep (y) and
 {h:g} m high: the story's place is {size}, and a room larger than its people need stands empty. "stage_m" is that
 room's own floor (the same width and depth, its height the room's), and everything of the place stands inside it as parts: what is built
-in along its back and side walls (stalls, partitions as "wall" or "fence", racks, troughs as "block"), what is
-kept there (stacks, sheaves, jars, barrels, a cart), the beasts that live there (each a "beast"), what hangs and
-what gives light (lanterns). Fill the back wall and both side walls; keep the middle of the floor and the open south
+in along its back and side walls, as THIS kind of place has it (in a stable: stalls, partitions as "wall" or
+"fence", racks, troughs as "block"; in a house: a fireplace, shelves, cupboards), what is kept and used there, any
+beasts that live there (each a "beast"), what hangs and what gives light. Fill the back wall and both side walls; keep the middle of the floor and the open south
 side clear. Write no "hill", "stars", "town", "trees" or "flock", and nothing outside the room but the ground.
 """
 # ... and when it has been drawn: the drawing is the room
@@ -202,10 +202,27 @@ DRAWN_INSIDE = """- The drawing is the place. Build every thing it shows where i
 """
 
 
+# a room of a kind the set builder knows (sets/room_kinds.json: a study, a bedroom, a sitting room) is of that
+# kind's size: one size larger than its own, for the open side the cameras stand at (12-04: every room was barn
+# sized, a London study 8 m by 6.5 under 3.2 m beams, its furniture lost in it)
+ROOM_KIND_STEP = {"small": "medium", "medium": "large", "large": "large"}
+
+
 def room_size(spec: dict) -> tuple:
-    """(the size's name, its floor and height) of a place indoors, from its spec's "size"."""
-    k = str(spec.get("sheet", spec).get("size") or "medium")
+    """(the size's name, its floor and height) of a place indoors, from its spec's "size" and, where the set
+    builder knows its kind of room, that kind's own sizes; else ROOM_SIZES (a stable, a hall, a barn)."""
+    s = spec.get("sheet", spec)
+    k = str(s.get("size") or "medium")
     k = k if k in ROOM_SIZES else "medium"
+    try:
+        rk = json.loads((Path(__file__).resolve().parents[1] / "sets" / "room_kinds.json").read_text())
+        rk = rk.get("room_kinds") or rk
+        sz = (rk.get(str(s.get("kind") or "")) or {}).get("sizes_m") or {}
+        v = sz.get(ROOM_KIND_STEP[k])
+        if v and len(v) == 3:
+            return k, (max(v[0], v[1]), min(v[0], v[1]), v[2])        # (wide across its open side)
+    except (OSError, ValueError):
+        pass
     return k, ROOM_SIZES[k]
 
 
