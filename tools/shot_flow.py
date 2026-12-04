@@ -6751,10 +6751,33 @@ def _plan_code() -> str:
     """The code a saved plan came from: what the planning steps reach in this file (functions and the prompts,
     rules and numbers they read), never the render's (10-28: a fix to the talk stitch changed the file's hash,
     the night's plan was dropped, the director asked again and 3 hours of clips were rendered a second time)."""
-    import inspect
     g = globals()
-    out = [inspect.getsource(g[n]) if callable(g[n]) else f"{n}={g[n]!r}" for n in _plan_reach()]
+    out = [_source_of(n) if callable(g[n]) else f"{n}={g[n]!r}" for n in _plan_reach()]
     return MF._h("\n".join(sorted(out)))
+
+
+# this file as it was when the run began: a function's source is read from it, not from the disk at the time asked
+# (12-03: the file was edited while a run went on; inspect read the new file at the old lines, a cut string, and the
+# run failed)
+_SRC_AT_START = Path(__file__).read_text()
+_SRC_DEFS = None
+
+
+def _source_of(name: str) -> str:
+    """A top-level function's or class's source, decorators and all, as inspect.getsource gives it, from this
+    file as it was imported."""
+    import ast
+    import inspect
+    global _SRC_DEFS
+    if _SRC_DEFS is None:
+        lines = _SRC_AT_START.splitlines(keepends=True)
+        _SRC_DEFS = {}
+        for nd in ast.parse(_SRC_AT_START).body:
+            if isinstance(nd, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                first = min([d.lineno for d in nd.decorator_list] + [nd.lineno])
+                _SRC_DEFS[nd.name] = "".join(lines[first - 1:nd.end_lineno])
+    got = _SRC_DEFS.get(name)
+    return got if got is not None else inspect.getsource(globals()[name])
 
 
 def _plan_reach() -> set:
