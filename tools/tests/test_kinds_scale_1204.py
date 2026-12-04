@@ -17,3 +17,10 @@ assert 0.8 < s < 0.9, s                        # (the middle of 0.78, 1.16, 0.91
 assert CD.kinds_scale({k: th[k] for k in ("a", "b")}, ks, 1.0) == 1.0          # (two voices are too few)
 assert CD.kinds_scale({"a": {"kind": "writing_desk", "height": 0.1}, "b": th["b"], "c": th["c"]}, ks) > 0
 print("ok")
+# a back wall's turn from square to the eye, from its far points' line across the floor
+import numpy as np  # noqa: E402
+x = np.linspace(-2, 2, 400)
+square = np.stack([x, np.full_like(x, 4.0), np.ones_like(x)], 1)
+turned = np.stack([x, 4.0 + np.tan(np.radians(30)) * x, np.ones_like(x)], 1)
+assert abs(CD.wall_yaw(square)) < 1 and abs(CD.wall_yaw(turned) - 30) < 3, (CD.wall_yaw(square), CD.wall_yaw(turned))
+print("ok yaw")

@@ -631,6 +631,17 @@ def write_relief(out: Path, vtx, faces, uv, image: np.ndarray) -> dict:
             "size_m": [round(float(x), 3) for x in hi - lo], "faces": int(len(faces)), "z0": round(float(lo[2]), 4)}
 
 
+def wall_yaw(cols) -> float:
+    """The turn (degrees) of the line the farthest fifth of these points (x, y on the floor) makes, from square to
+    the eye: 0 for a back wall seen straight on."""
+    if len(cols) < 50:
+        return 0.0
+    far = cols[cols[:, 1] >= np.percentile(cols[:, 1], 80)]
+    if len(far) < 50 or float(np.ptp(far[:, 0])) < 1e-6:
+        return 0.0
+    return float(np.degrees(np.arctan(np.polyfit(far[:, 0], far[:, 1], 1)[0])))
+
+
 def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None = None, open_top: bool = False,
               real_m: dict | None = None) -> dict:
     """The room and its things from the picture's points (see the module's words). boxes: {key: (box, kind)}.
@@ -646,6 +657,9 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
     cols = to_room(pts[:, int(w_ * 0.25):int(w_ * 0.75)][mask[:, int(w_ * 0.25):int(w_ * 0.75)]], axes, d)
     cols = cols[(cols[:, 2] > STAND[0]) & (cols[:, 2] < STAND[1])]
     back = float(np.percentile(cols[:, 1], 92))
+    # the back wall's turn from square to the eye: the line its far points make across the floor (12-04: the study's
+    # sheet looked into its corner, and a vision question could not tell it from one seen straight on)
+    back_yaw = wall_yaw(cols)
     left, right = float(np.percentile(stand[:, 0], 3)), float(np.percentile(stand[:, 0], 97))
     ceil = float(np.clip(np.percentile(q[:, 2], 97), 2.2, 9.0))
     things, hung, raised = {}, {}, {}
@@ -734,7 +748,7 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
     stand_before(out)
     if keep is not None:
         keep.update(axes=axes, d=d, cx=cx, cy=cy, scale=scale, W=W, D=D, H=H)
-    return {"room_m": [round(W, 2), round(D, 2), round(H, 2)],
+    return {"room_m": [round(W, 2), round(D, 2), round(H, 2)], "back_yaw_deg": round(back_yaw, 1),
             "eye": [round(-cx * scale, 3), round(-cy * scale, 3), round(d * scale, 3)],
             "things": out, "off_floor": hung, "scale": round(scale, 3), "floor_fit": round(fit, 3)}
 
