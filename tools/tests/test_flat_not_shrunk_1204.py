@@ -56,3 +56,15 @@ tall = dict(base, asset_id="armchair_x", tags=["armchair"], description="armchai
 assert not P.lookup(arm, [tall], K, 0.0)
 assert P.lookup(arm, [dict(tall, dims_m=[0.8, 0.8, 0.95])], K, 0.0)
 print("ok near size")
+# a thing shaped from a place's drawn cut serves its own piece only, never another piece's near match by words
+import tempfile as _t
+_lib = Path(_t.mkdtemp())
+(_lib / "_refs" / "writing_desk_gen_abc_01").mkdir(parents=True)
+(_lib / "_refs" / "writing_desk_gen_abc_01" / "source_1_p1.png").write_bytes(b"x")
+assert P.from_cut(_lib, "writing_desk_gen_abc_01_tr") and not P.from_cut(_lib, "writing_desk_gen_xyz_01_tr")
+dk = dict(base, asset_id="writing_desk_gen_abc_01_tr", tags=["writing_desk"], description="writing desk: dark wood",
+          size_m=[1.5, 0.8, 0.75], dims_m=[1.5, 0.8, 0.75], checks=True)
+want_desk = {"id": "p1", "kind": "writing_desk", "look": "dark wood writing desk", "_seen_size_m": [1.5, 0.8, 0.75]}
+assert P.lookup(want_desk, [dict(dk, from_cut=False)], K, 0.0)
+assert not P.lookup(want_desk, [dict(dk, from_cut=True)], K, 0.0)
+print("ok cut-made")
