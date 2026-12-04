@@ -751,6 +751,7 @@ SHEET_SAID_INSIDE = ("The finished film set of a place indoors{hour}, {period}dr
                      "floor clear in the middle, the back wall and both side walls with every thing named standing "
                      "whole and clear to see, none left out, the ceiling overhead. Empty: no people. {style}")
 SHEET_SIZE = (1344, 768)
+SHEET_SEEDS = (11, 12, 13)   # a room's sheet drawn again with the next seed while it is not seen straight on
 # a flat thing's own picture, seen from straight above (story_keys flat_pieces)
 FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: the whole of it filling the picture "
               "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
@@ -1276,24 +1277,32 @@ class Story:
         if not (png.exists() and js.exists() and (d / "world_sheet.txt").exists()
                 and (d / "world_sheet.txt").read_text() == words
                 # (a sheet read before its land was asked for is read again: the land is laid from it)
-                and json.loads(js.read_text()).get("land_read") == SHEET_LAND_READ):
-            png.unlink(missing_ok=True)
-            js.unlink(missing_ok=True)
-            pid = f"sheet_{self.prefix}_{self.places[place]['slug']}_{tag}"
-            pic = C.LIBRARY / "_refs" / pid / "picture.png"
-            if not pic.exists():
-                line(C.IMAGE_STATION, "refs", f"draw_{pid}", d / "world_sheet.log",
-                     [PY, HERE / "refs" / "ref_draw.py", "picture", pid, "--desc", words,
-                      "--size", SHEET_SIZE[0], SHEET_SIZE[1], "--seed", 11])
-            if not pic.exists():
-                log(f"{place}: no world sheet could be drawn (world_sheet.log); its world is written from its words")
-                return None
-            shutil.copy2(pic, png)
-            line("igpu", "choose", f"sheet_{self.places[place]['slug']}", d / "world_sheet.log",
-                 [VENV_PY, HERE / "scenes" / "concept.py", "--sheet", png, js] + (["--inside"] if inside else []))
-            if not js.exists():
-                log(f"{place}: its world sheet could not be read (world_sheet.log); its world is written from its words")
-                return None
+                and json.loads(js.read_text()).get("land_read") == SHEET_LAND_READ
+                # (a room's sheet read before it was asked whether it is seen straight on is read again)
+                and (not inside or "frontal" in json.loads(js.read_text()))):
+            for k_, seed in enumerate(SHEET_SEEDS):
+                png.unlink(missing_ok=True)
+                js.unlink(missing_ok=True)
+                pid = f"sheet_{self.prefix}_{self.places[place]['slug']}_{tag}" + (f"_s{seed}" if k_ else "")
+                pic = C.LIBRARY / "_refs" / pid / "picture.png"
+                if not pic.exists():
+                    line(C.IMAGE_STATION, "refs", f"draw_{pid}", d / "world_sheet.log",
+                         [PY, HERE / "refs" / "ref_draw.py", "picture", pid, "--desc", words,
+                          "--size", SHEET_SIZE[0], SHEET_SIZE[1], "--seed", seed])
+                if not pic.exists():
+                    log(f"{place}: no world sheet could be drawn (world_sheet.log); its world is written from its words")
+                    return None
+                shutil.copy2(pic, png)
+                line("igpu", "choose", f"sheet_{self.places[place]['slug']}", d / "world_sheet.log",
+                     [VENV_PY, HERE / "scenes" / "concept.py", "--sheet", png, js] + (["--inside"] if inside else []))
+                if not js.exists():
+                    log(f"{place}: its world sheet could not be read (world_sheet.log); its world is written from its words")
+                    return None
+                # a room drawn into a corner, not straight on, is drawn again: its measure takes the back wall to
+                # face the eye (the study's Victorian sheet looked into its corner, 12-04)
+                if not inside or json.loads(js.read_text()).get("frontal", True) or k_ == len(SHEET_SEEDS) - 1:
+                    break
+                log(f"{place}: its world sheet is not seen straight on: drawn again")
             if said:                # (the set as it was described goes to the world's writer with what was read)
                 js.write_text(json.dumps(dict(json.loads(js.read_text()), said=said), indent=1))
             (d / "world_sheet.txt").write_text(words)

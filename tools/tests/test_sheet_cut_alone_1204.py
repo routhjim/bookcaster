@@ -46,3 +46,9 @@ CO.sheet_props(pic, spec2, ans2, d / "cuts3")
 kept2 = _j.loads((d / "cuts3" / "boxes.json").read_text())["spec"]
 assert {"p1", "w7", "p8"} <= set(kept2) and "p2" not in kept2 and "p7" not in kept2, sorted(kept2)
 print("ok shared iou")
+# a room's sheet is asked whether it is seen straight on
+got_ = CO.read_sheet(pic, lambda asks: {a["id"]: ({"frontal": "No."} if a["id"] == "frontal" else
+                                                  {"shows": "desk; 1; centre; 1.5; wood"} if a["id"] == "shows" else {})
+                                        for a in asks}, inside=True)
+assert got_["frontal"] is False and "frontal" not in CO.read_sheet(pic, lambda asks: {}, inside=False)
+print("ok frontal")
