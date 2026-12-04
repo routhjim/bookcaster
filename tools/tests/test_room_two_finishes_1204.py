@@ -49,9 +49,33 @@ assert f["materials"]["room_wall_low"]["texture"] == "l.png"
 assert "dado" not in WL.finish_room(plan, {}, {"wall": "#806040"}, {"wall": {"texture": "w.png", "tile_m": 1}})["parts"][0]
 
 # the bare read: its answers as boxes, and whether the walls have two finishes
-ans = {"bare": {"wall": "[50, 200, 150, 400]", "low": "none", "floor": "[0, 800, 200, 950]"}, "two": {"two": "Yes."}}
-r = CO.read_bare(Path("x.png"), lambda asks: ans)
-assert r["wall"] == [0.05, 0.2, 0.15, 0.4] and r["low"] is None and r["two"] is True
+import tempfile
+from PIL import Image
+tmpd = Path(tempfile.mkdtemp())
+pic = tmpd / "sheet.png"
+Image.new("RGB", (800, 450), (180, 160, 120)).save(pic)
+ans = {"bare": {"wall": "[50, 200, 400, 600]", "low": "none", "floor": "[0, 700, 500, 990]"}, "two": {"two": "Yes."},
+       "wall": {"plain": "Yes"}, "floor": {"plain": "No, a rug."}}
+r = CO.read_bare(pic, lambda asks: {a["id"]: ans.get(a["id"]) for a in asks})
+# (the wall's patch was seen plain: kept; the floor's was a rug: none; no lower band was found)
+assert r["wall"] == [0.05, 0.2, 0.4, 0.6] and r["low"] is None and r["floor"] is None, r
+assert r["two"] is True and r["checked"] is True
+# checked and none: no swatch is cut there
+assert "floor" not in WL.bare_parts(r) and "wall" in WL.bare_parts(r)
+
+# no bare patch: the drawing's words name the surface
+said = ("Overhead, dark timber beams cross the ceiling. The walls are covered in dark wood paneling, the floor is "
+        "polished dark oak, and the roof consists of exposed heavy timber beams.")
+assert WL.said_finish(said, "wall") == "timber" and WL.said_finish(said, "floor") == "planks"
+assert WL.said_finish("The walls are papered in green, the floor is of stone flags.", "wall") == "plaster"
+assert WL.said_finish("The walls are papered in green, the floor is of stone flags.", "floor") == "stone"
+g = WL.finish_room(plan, {"said": said, "bare": {"checked": True, "two": False}}, {"wall": "#806040"},
+                   {"roof": {"texture": "r.png", "tile_m": 1.0}})
+assert g["materials"]["room_wall"]["like"] == "timber" and g["materials"]["room_floor"]["like"] == "planks", g["materials"]
+assert "texture" not in g["materials"]["room_wall"] and "color" not in g["materials"]["room_wall"]
+# two finishes seen and neither cut: paper above, panelling below
+g2 = WL.finish_room(plan, {"said": "", "bare": {"checked": True, "two": True}}, {}, {})
+assert g2["parts"][0]["dado"]["material"] == "room_wall_low" and g2["materials"]["room_wall_low"]["like"] == "timber"
 
 # the plan is not asked again for it: the bare boxes are no input of the plan
 c = {"shows": ["desk"], "said": "a study"}
