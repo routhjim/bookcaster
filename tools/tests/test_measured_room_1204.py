@@ -186,3 +186,9 @@ sw = PB.measured_pieces([{"id": "w4", "kind": "bookcase", "at_xy": [0, 0]}],
                                                                          "size_m": [0.41, 0.178, 2.0], "against": "west"}}})
 assert sw[0]["_seen_size_m"] == [1.1, 0.35, 2.0] and sw[0]["at_xy"] == [-1.955, 1.15], sw
 print("ok side wall footprint")
+# a thing the plan hangs that the drawing measures down to the floor stands on it
+fh = PB.measured_pieces([{"id": "p3", "kind": "curtain", "at_xy": [0, 0], "hangs_m": 2.0}],
+                        {"room_m": [3.6, 7.7, 2.6], "things": {"spec:p3": {"xy": [0.3, 3.7], "facing": [0, -1],
+                                                                         "size_m": [1.0, 0.2, 2.5], "against": "north"}}})
+assert "hangs_m" not in fh[0], fh
+print("ok floor-length")
