@@ -192,7 +192,8 @@ def load_records(library=None):
                      "source": d.get("source", ""), "replaces": d.get("replaces") or spec.get("replaces"),
                      "ok": "not_passed" not in status and "delete" not in status,
                      "checks": d.get("checks_passed", True) is not False, "used_in_sets": used.get(aid, []),
-                     "albedo_lab": d.get("albedo_lab") or (d.get("albedo") or {}).get("median_lab")})
+                     "albedo_lab": d.get("albedo_lab") or (d.get("albedo") or {}).get("median_lab"),
+                     "from_cut": from_cut(root.parent, aid)})
     # a remade record hides the one it replaces only when the remake passed its own checks
     replaced = {r["replaces"]: r["asset_id"] for r in recs if r["replaces"] and r["ok"] and r["checks"]}
     for r in recs:
@@ -276,6 +277,14 @@ def off_size(rec: dict, want_m: list, k: float = None) -> bool:
                 and abs(float(d[2]) / float(want_m[2]) - 1.0) > (SIZE_OFF_K if k is None else k))
 
 
+def from_cut(library: Path, aid: str) -> bool:
+    """Whether a made thing was shaped from a cut of a place's drawing (its references hold "source_*" pictures):
+    that place's own thing, with whatever stood round it in the cut, and no near match by words for another
+    piece (12-04: the study's desk made with its chair and books in it came back for the desk drawn alone)."""
+    d = Path(library) / "_refs" / re.sub(r"_tr$", "", str(aid))
+    return d.is_dir() and any(d.glob("source_*"))
+
+
 def shrunk(rec: dict) -> bool:
     """A library record whose model is far smaller than the size it was made at (its measured footprint against
     its size_m): never placed, made again."""
@@ -348,7 +357,8 @@ def lookup(piece, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted=F
     want_ = generation_request(piece, K).get("want_m") if piece.get("kind") in K and \
         K[piece["kind"]].get("sized_by") != "longest" else None
     out = [s for s in (score_record(piece, r, K, table, allow_scripted) for r in records
-                       if not shrunk(r) and not (want_ and off_size(r, want_, NEAR_SIZE_OFF_K))) if s]
+                       if not shrunk(r) and not r.get("from_cut")
+                       and not (want_ and off_size(r, want_, NEAR_SIZE_OFF_K))) if s]
     out = [s for s in out if s["score"] >= threshold]
     # equal scores: a piece an accepted set already uses first, then one that passed its checks, then by id
     return sorted(out, key=lambda s: (-s["score"], not s["why"]["used_in_sets"], not s["why"]["checks_passed"],
