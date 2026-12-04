@@ -755,7 +755,7 @@ SHEET_SIZE = (1344, 768)
 FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: the whole of it filling the picture "
               "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
 FLAT_K = 0.25
-SHEET_CUT_REV = 2          # 2: a cut holding another of the place's things is not used (12-04)
+SHEET_CUT_REV = 3          # 2: a cut holding another of the place's things is not used; 3: nor one overlapping it (12-04)
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
 OPEN_WORDS = ("{room} Part of it: {inside} A wide view of the whole place from well back, at eye level: open ground in "

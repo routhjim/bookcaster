@@ -21,6 +21,9 @@ boxes = {"p1": "[300, 400, 650, 600]", "p2": "[420, 380, 520, 560]", "p6": "[50,
 ans = lambda asks: {a["id"]: {"seen": "yes", "box": boxes[a["id"]]} for a in asks}   # noqa: E731
 got = CO.sheet_props(pic, spec, ans, d / "cuts")
 assert "p1" not in got, got                  # (the desk's cut holds the chair: drawn from its words)
-assert "p2" in got and "p6" in got, got      # (the chair and the bookcase stand alone in theirs)
-assert CO.inside_share([420, 380, 520, 560], [300, 400, 650, 600]) > 0.5
+assert "p2" not in got, got                  # (the chair's cut shows much of the desk too)
+assert "p6" in got, got                      # (the bookcase stands alone in its own)
+assert CO.inside_share([420, 380, 520, 560], [300, 400, 650, 600]) > CO.HOLDS_K
+# a thing barely touching the cut's edge does not spoil it
+assert CO.inside_share([640, 100, 900, 600], [300, 400, 650, 600]) < CO.HOLDS_K
 print("ok")
