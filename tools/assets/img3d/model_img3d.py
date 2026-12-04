@@ -70,10 +70,22 @@ ob.data.transform(Matrix.Rotation(math.radians(yaw), 4, "Z"))
 zs = [v.co.z for v in ob.data.vertices]
 h = max(zs) - min(zs)
 want_h = float(SPEC.get("height_m") or SPEC["size_m"][2])
+FLAT_K = 0.25               # a thing whose height is under this share of its footprint's longest side is flat
+xs_, ys_ = [v.co.x for v in ob.data.vertices], [v.co.y for v in ob.data.vertices]
+span_ = max(max(xs_) - min(xs_), max(ys_) - min(ys_))
+sz_ = [float(v) for v in SPEC.get("size_m") or [0, 0, 0]]
+flat_ = not SPEC.get("longest_m") and not SPEC.get("height_m") and len(sz_) >= 3 and sz_[2] < FLAT_K * max(sz_[:2])
 if SPEC.get("longest_m"):               # a thing sized by its longest side, whichever way up it came
-    xs_, ys_ = [v.co.x for v in ob.data.vertices], [v.co.y for v in ob.data.vertices]
-    want_h = float(SPEC["longest_m"]) * h / max(h, max(xs_) - min(xs_), max(ys_) - min(ys_))
+    want_h = float(SPEC["longest_m"]) * h / max(h, span_)
+elif flat_ and span_ > 0:
+    # a flat thing (a rug, a sheaf of papers) by its footprint: by its 2 cm height, the shape model's few
+    # centimetres of relief made a rug 3 cm across (12-04)
+    want_h = max(sz_[:2]) * h / span_
 ob.data.transform(Matrix.Scale(want_h / h, 4))
+if flat_ and want_h > 2 * sz_[2]:
+    # ... and no thicker than twice what it should be (a rug's drawn folds are no 20 cm of pile)
+    ob.data.transform(Matrix.Scale(2 * sz_[2] / want_h, 4, (0.0, 0.0, 1.0)))
+    want_h = 2 * sz_[2]
 ob.data.update()
 # a cabin people sit inside is opened where they look out: the shape model closes a canopy with a solid skin, and from
 # the seats nothing outside could be seen; the faces inside the spec's "sight_cut_m" box (asset frame, metres) go
