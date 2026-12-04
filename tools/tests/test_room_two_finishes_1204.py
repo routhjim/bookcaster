@@ -212,3 +212,11 @@ gl = WL.free_patch(lw, WL.ROOM_PARTS_WALL_BAND, [[0.5, 0.6, 0.55, 0.65]], tmpd /
 pc_ = WL.patch_colour(gl[0])
 assert int(pc_[1:3], 16) < 120, pc_                                         # (not the sconce's 150)
 print("ok wall middle")
+# a doorway has its door in it, closed, in the wall's material (an open one does not)
+od = WP._Out()
+WP.room(od, {"name": "r", "at": [0, 0, 0], "size_m": [4, 7, 2.6], "wall": "w", "roof": "none",
+             "doors": [{"side": "north", "at_m": 1.2, "width_m": 0.8, "height_m": 2.0},
+                       {"side": "east", "at_m": 0, "width_m": 1.0, "height_m": 2.0, "open": True}]})
+leaves = [b for b in od.structure if "_door_" in b["name"]]
+assert len(leaves) == 1 and leaves[0]["name"].endswith("north") and leaves[0]["material"] == "w", leaves
+print("ok door leaf")
