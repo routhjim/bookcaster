@@ -65,7 +65,7 @@ assert room_["windows"][0]["at_m"] == -1.0, room_["windows"]
 cur = next(p for p in cw["pieces"] if "curtain" in p.get("look", "")) if any("curtain" in p.get("look", "") for p in cw["pieces"]) \
     else next(p for p in cw["_solid_world"]["parts"] if "curtain" in p["name"])
 y_ = (cur.get("at_xy") or cur.get("at"))[1]
-assert abs(abs(y_ - (-1.0)) - (0.55 + 0.6)) < 1e-6, y_                                 # (beside it, not over it)
+assert abs(abs(y_ - (-1.0)) - (0.55 + PB.CURTAIN_OFF_M)) < 1e-6, y_                    # (beside it, not over it)
 print("ok windows")
 # a window measured as a thing on a raised part of the floor is a window: its sill that height, at least half
 # as wide as it is tall in a side wall
@@ -74,3 +74,15 @@ dt = {"room_m": [4.67, 6.57, 2.33], "things": {"seen:0": {"kind": "window", "xy"
 wt = PB.measured_windows(dt, [4.67, 6.57, 2.6])
 assert len(wt) == 1 and wt[0]["side"] == "west" and wt[0]["z_m"] == 0.524 and wt[0]["width_m"] >= 0.55 * 1.613 - 1e-3, wt
 print("ok raised windows")
+# every window has a curtain drawn back on either side of it, twins of the room's curtain; its words the drawing's
+cp = {"stage_m": [5, 4, 3], "spots": {},
+      "parts": [{"kind": "room", "name": "s", "at": [0, 0, 0], "size_m": [5, 4, 3],
+                 "windows": [{"side": "west", "at_m": -0.5, "width_m": 1.0}, {"side": "east", "at_m": 0.5, "width_m": 1.0}]},
+                {"kind": "block", "name": "curtain_east", "at": [2.4, 3.0, 0], "size_m": [0.1, 1.2, 2.5], "material": "canvas"}]}
+cs = PB.with_world({"pieces": [], "period_words": "", "_sheet_shows": ["curtains; 2; left and right; 1.2; fabric, red"]}, cp)
+curt = [p for p in cs["pieces"] if "curtain" in p.get("look", "")]
+assert len(curt) == 4 and len({p["id"] for p in curt}) == 4, curt
+assert all("fabric, red" in p["look"] and "canvas" not in p["look"] for p in curt)
+west = sorted(p["at_xy"][1] for p in curt if p["at_xy"][0] < 0)
+assert west == [-1.3, 0.3], west                                            # (either side of the west window)
+print("ok curtains")

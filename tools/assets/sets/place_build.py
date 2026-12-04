@@ -2008,6 +2008,18 @@ def front_clear(plan: dict) -> dict:
     return dict(plan, parts=out, spots=ss)
 
 
+def sheet_words(shows: list | None, name: str) -> str:
+    """What the place's drawing was read to show of a thing ("curtains; 2; left and right; 1.2; fabric, red" ->
+    "fabric, red"), by the last word of its name; "" when the sheet does not name it. (12-04: the study's crimson
+    velvet curtains were made of the plan's "canvas", beige.)"""
+    want = (_thing_words(name) or [""])[-1]
+    for ln in shows or []:
+        f_ = [x.strip() for x in str(ln).split(";")]
+        if len(f_) >= 5 and want and (_thing_words(f_[0]) or [""])[-1] == want:
+            return ", ".join(x for x in f_[4:] if x)
+    return ""
+
+
 def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
     """(the pieces to make for the plan's things, the plan less the solids whose model is in the library).
     `sources`: {piece id: picture}, each thing's own picture cut from the place's sheet (scenes/concept.py
@@ -2052,7 +2064,8 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
             # is, the same thing again (its look and its picture)
             fx = (-1.0 if at[0] > 0 else 1.0) if sz[0] < sz[1] else 0.0
             fy = 0.0 if fx else (-1.0 if at[1] > 0 else 1.0)
-            mat = str(p.get("material") or "").replace("_", " ").strip()
+            mat = sheet_words(sp.get("_sheet_shows"), p.get("name") or "") or \
+                str(p.get("material") or "").replace("_", " ").strip()
             twin = next((q for q in sp.get("pieces") or [] if q.get("kind") == kd and q.get("look")), None)
             piece = {"id": f"w{i}", "kind": kd, "look": kd + (f", of {mat}" if mat else "") + (f"; {per}" if per else ""),
                      "phrases": [], "against": "free", "longest_m": round(max(sz), 2),
@@ -2071,8 +2084,10 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
             continue
         name = str(p["name"]).strip()
         words = PROP_WORDS.get(p["kind"], "{name}").format(name=name, lying=", lying down" if p.get("lying") else "")
+        said_ = sheet_words(sp.get("_sheet_shows"), name)
         mat = str(p.get("material") or "").replace("_", " ").strip()
-        look = words + (f", of {mat}" if mat and mat not in name else "") + (f"; {per}" if per else "")
+        look = words + (f", {said_}" if said_ else f", of {mat}" if mat and mat not in name else "") + \
+            (f"; {per}" if per else "")
         yaw = math.radians(float(p.get("yaw_deg") or 0.0))
         piece = {"id": f"w{i}", "kind": "work_piece", "look": look, "phrases": [], "against": "free",
                  "longest_m": round(max(sz), 2), "at_xy": [float(at[0]), float(at[1])],
@@ -2244,6 +2259,41 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
     return out
 
 
+CURTAIN_OFF_M = 0.3      # a curtain hangs drawn back this far beside its window's edge (to its middle)
+
+
+def curtains_at_windows(pieces: list, plan: dict) -> list:
+    """Each window of the room with a curtain drawn back on either side of it, made as the room's own curtain is
+    (twins of it, as many as are wanted): placed one by one where the plan or the drawing's measure had them, the
+    study's two curtains hung both on one wall, one before its back wall, its other window bare (12-04)."""
+    rooms = [p for p in plan.get("parts") or [] if p.get("kind") == "room" and isinstance(p.get("size_m"), list)]
+    cur = [p for p in pieces if p.get("kind") == "curtain" or
+           (p.get("kind") == "work_piece" and re.search(r"curtain|drape", str(p.get("look") or ""), re.I))]
+    if not rooms or not cur:
+        return pieces
+    W, D = (float(v) for v in rooms[0]["size_m"][:2])
+    wins = [w for w in rooms[0].get("windows") or [] if w.get("side") in ("north", "east", "west")]
+    if not wins:
+        return pieces
+    slots = []
+    for w in wins:
+        a, half = float(w.get("at_m") or 0.0), float(w.get("width_m") or 1.0) / 2 + CURTAIN_OFF_M
+        for sg in (-1.0, 1.0):
+            if w["side"] == "north":
+                slots.append(([round(a + sg * half, 3), round(D / 2 - 0.12, 3)], [0.0, -1.0]))
+            else:
+                x = -W / 2 + 0.12 if w["side"] == "west" else W / 2 - 0.12
+                slots.append(([round(x, 3), round(a + sg * half, 3)], [1.0 if w["side"] == "west" else -1.0, 0.0]))
+    first, out, n = cur[0], [p for p in pieces if p not in cur], 0
+    for k, (xy, f_) in enumerate(slots):
+        base = cur[k] if k < len(cur) else dict(first, id=f"{first['id']}x{k}", _twin_of=first["id"])
+        out.append(dict(base, at_xy=xy, facing_xy=f_, look=first.get("look"),
+                        **({"source": first["source"]} if first.get("source") else {}),
+                        **({"_seen_size_m": first["_seen_size_m"]} if first.get("_seen_size_m") else {})))
+        n += 1
+    return out
+
+
 def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
@@ -2286,6 +2336,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     by_id = {p.get("id"): p for p in sp["pieces"]}
     sp["pieces"] = [dict(p, **{k: by_id[p["_twin_of"]][k] for k in ("source", "_seen_size_m") if by_id[p["_twin_of"]].get(k)})
                     if p.get("_twin_of") in by_id else p for p in sp["pieces"]]
+    sp["pieces"] = curtains_at_windows(sp["pieces"], plan)
     if (depth or {}).get("eye"):
         sp["_sheet_eye"] = depth["eye"]          # (where the drawing was seen from: a camera stands there)
         sp["_sheet_hfov"] = depth.get("hfov_deg")
@@ -2888,6 +2939,9 @@ def main():
     if "--world-plan" in a:                            # the place's own solid world (scenes/world_plan.py)
         srcs = json.loads(Path(a[a.index("--sheet-props") + 1]).read_text()) if "--sheet-props" in a else None
         dep = json.loads(Path(a[a.index("--sheet-depth") + 1]).read_text()) if "--sheet-depth" in a else None
+        shp = Path(a[a.index("--world-plan") + 1]).with_name("world_sheet.json")
+        if shp.exists():                               # (what its drawing was read to show: each thing's words)
+            spec["_sheet_shows"] = json.loads(shp.read_text()).get("shows") or []
         spec = with_world(spec, json.loads(Path(a[a.index("--world-plan") + 1]).read_text()), sources=srcs,
                           depth=dep)
     if "--time" in a:                                  # the place's time of day (scenes/place_spec.py time_of_day)
