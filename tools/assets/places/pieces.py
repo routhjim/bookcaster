@@ -264,6 +264,17 @@ REMAKES_MOST = 3    # how many times a shrunk thing is made again
 SHRUNK_K = 0.3      # a made thing whose footprint is under this share of the size it was made at came out shrunk
 
 
+SIZE_OFF_K = 0.15   # a made thing whose height is off the height it is wanted at by more than this share
+
+
+def off_size(rec: dict, want_m: list) -> bool:
+    """A library record made at another height than the one it is wanted at now (its measured height against the
+    size asked): not placed, made at the size wanted."""
+    d = rec.get("dims_m")
+    return bool(d and want_m and len(d) >= 3 and len(want_m) >= 3 and float(want_m[2]) > 0
+                and abs(float(d[2]) / float(want_m[2]) - 1.0) > SIZE_OFF_K)
+
+
 def shrunk(rec: dict) -> bool:
     """A library record whose model is far smaller than the size it was made at (its measured footprint against
     its size_m): never placed, made again."""
@@ -439,6 +450,7 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
                     + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else "")
                     + (f" thin {thin_m}" if thin_m else "") + ((" remade" if piece["_remake"] in (True, 1) else f" remade {piece['_remake']}")
                        if piece.get("_remake") else "")
+                    + (" at " + " ".join(f"{float(v):.2f}" for v in piece["_at_size"]) if piece.get("_at_size") else "")
                     + (" fit " + " ".join(f"{float(v):.2f}" for v in piece["_seen_size_m"])
                        if boxy(kind, K) and len(piece.get("_seen_size_m") or []) == 3 else ""))
     tools = Path(tools or HERE.parent)
@@ -724,6 +736,13 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 # the asset already made from that same picture serves, never a near match by words. So is a thing
                 # worn or carried: a kind that holds any object, where a near match by words is another object
                 want = generation_request(p, K)["asset_id"]
+                size_ = generation_request(p, K)["size_m"]
+                if K[p["kind"]].get("sized_by") != "longest" and \
+                        any(r["asset_id"] == want and off_size(r, size_) for r in records):
+                    # (made at another size than it is wanted at now: the study's chairs, made 1.12 and 1.16 m
+                    # tall from an older reading of the drawing, stood over its 0.75 m desk, 12-04)
+                    p = dict(p, _at_size=size_)
+                    want = generation_request(p, K)["asset_id"]
                 n_ = 0
                 while n_ < REMAKES_MOST and any(r["asset_id"] == want and shrunk(r) for r in records):
                     # (the one made from it came out shrunk, a rug 3 cm across: it is made again, 12-04)
