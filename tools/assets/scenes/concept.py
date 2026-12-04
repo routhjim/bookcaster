@@ -596,6 +596,23 @@ PROP_SEEN_ASK = ("Is there a {n} in this picture, whole and clear to see? Answer
 
 
 BOX_SIDE = 1280           # the long side a sheet is shown to the judge at, to find where its things are
+FACING_KINDS = ("chair", "armchair", "desk_chair", "sofa", "settee", "bench", "stool", "rocking_chair")
+FACING_ASK = ("Which way does this {n} face, as seen in this picture? Answer with one of: front (toward the viewer), "
+              "front-left, left, front-right, right, back (away from the viewer).")
+# (the way each answer turns a thing, in the room's frame: x to the picture's right, y away from the eye)
+FACINGS = {"front-left": [-0.707, -0.707], "front-right": [0.707, -0.707], "front": [0.0, -1.0], "left": [-1.0, 0.0],
+           "right": [1.0, 0.0], "back": [0.0, 1.0]}
+
+
+def facing_of(txt):
+    """The judge's word for which way a thing faces as a direction on the floor, or None."""
+    t = re.sub(r"[^a-z\- ]", "", str(txt or "").lower()).replace(" ", "-")
+    for w in ("front-left", "front-right", "front", "left", "right", "back"):     # (the longer words first)
+        if w in t:
+            return FACINGS[w]
+    return None
+
+
 ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth")
 ALL_BOX_ASK = ("Locate each {n} in this picture, every one of them. Answer only with their bounding boxes as a list "
                "[[x1, y1, x2, y2], ...], one box for each {n}, each number from 0 to 1000: thousandths of the "
@@ -685,6 +702,15 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     shared = {k for k, b in boxes.items() for q, c in boxes.items()
               if b and c and q != k and box_iou(b, c) >= SHARED_IOU
               and (kind_of.get(q) != kind_of.get(k) or list(boxes).index(q) < list(boxes).index(k))}
+    # which way each seat faces, asked of its own cut (a chair turned toward the fire was built square to the eye,
+    # 12-04): front, front-left, left, front-right, right or back, as the picture shows it
+    seats = [p for p in pieces if boxes.get(p["id"]) and p.get("kind") in FACING_KINDS]
+    fa = ask([{"id": p["id"], "image": str(picture), "max_new_tokens": 6, "max_side": 640,
+               "crop": [max(0.0, boxes[p["id"]][0] - 0.03), max(0.0, boxes[p["id"]][1] - 0.03),
+                        min(1.0, boxes[p["id"]][2] + 0.03), min(1.0, boxes[p["id"]][3] + 0.03)],
+               "ask": {"facing": FACING_ASK.format(n=plain_name(p))}} for p in seats]) if seats else {}
+    facing = {p["id"]: facing_of((fa.get(p["id"]) or {}).get("facing")) for p in seats}
+    facing = {k: v for k, v in facing.items() if v}
     wins = []
     for k in WINDOW_ASKS:
         g = a.get(k) or {}
@@ -692,7 +718,8 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
         if b and not any(same_place(b, w["box"], 0.6) for w in wins):
             wins.append({"kind": "window", "box": b})
     (out_dir / "boxes.json").write_text(json.dumps(
-        {"space": "room", "seen": wins, "spec": {k: {"box": b} for k, b in boxes.items() if b and k not in shared},
+        {"space": "room", "seen": wins, "facing": facing,
+         "spec": {k: {"box": b} for k, b in boxes.items() if b and k not in shared},
          "_spec_kinds": {p["id"]: p.get("kind") for p in pieces}}, indent=1))
     for p in pieces:
         box = boxes.get(p["id"])

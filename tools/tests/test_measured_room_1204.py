@@ -8,6 +8,7 @@ A = Path(__file__).resolve().parents[1] / "assets"
 for sub in ("sets", "", "places", "scenes"):
     sys.path.insert(0, str(A / sub))
 import place_build as PB  # noqa: E402
+sys.path.insert(0, str(A / "scenes"))
 
 plan = {"stage_m": [8, 6.5, 3.2], "spots": {"p9": {"at": [2.0, -1.0]}},
         "parts": [{"kind": "room", "name": "study", "at": [0, 0, 0], "size_m": [8, 6.5, 3.2],
@@ -155,3 +156,13 @@ bks = {p["id"]: p for p in tw3["pieces"] if p["kind"] == "bookcase"}
 assert bks["w1"]["_seen_size_m"] == [1.4, 0.4, 2.4] and bks["p6"]["_seen_size_m"] == [1.0, 0.4, 2.0], bks
 assert bks["p6"].get("_sheet_said") and "dark brown" in bks["p6"]["look"], bks["p6"]
 print("ok twin size")
+# a seat turned as its drawing shows it (asked of its own cut); one against a wall faces the room as before
+import concept as _CO
+assert _CO.facing_of("Front-left.") == [-0.707, -0.707] and _CO.facing_of("right") == [1.0, 0.0] and _CO.facing_of("?") is None
+fp = PB.measured_pieces([{"id": "p7", "kind": "armchair", "at_xy": [0, 0], "facing_xy": [0, -1]},
+                         {"id": "p6", "kind": "bookcase", "at_xy": [0, 0]}],
+                        {"room_m": [5, 4, 3], "facings": {"p7": [0.707, -0.707], "p6": [1.0, 0.0]},
+                         "things": {"spec:p7": {"xy": [-1, 0], "facing": [0, -1], "size_m": [0.8, 0.8, 0.9]},
+                                    "spec:p6": {"xy": [1.8, 1], "facing": [0, -1], "size_m": [1, 0.4, 2], "against": "north"}}})
+assert fp[0]["facing_xy"] == [0.707, -0.707] and fp[1]["facing_xy"] == [0.0, -1.0], fp
+print("ok facing")

@@ -2343,6 +2343,9 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
             moved[p.get("id")] = (list(p["at_xy"][:2]), q["at_xy"])
         if t.get("facing"):
             q["facing_xy"] = [round(float(v), 3) for v in t["facing"][:2]]
+        fc = ((depth or {}).get("facings") or {}).get(p.get("id"))
+        if fc and not wall:
+            q["facing_xy"] = [round(float(v), 3) for v in fc]   # (turned as the drawing has it: a free thing)
         if t.get("size_m") and len(t["size_m"]) == 3:
             q["_seen_size_m"] = [round(float(v), 3) for v in t["size_m"]]
             if isinstance(t.get("raised_m"), (int, float)) and \

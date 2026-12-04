@@ -760,7 +760,7 @@ FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: th
               "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
 FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
-SHEET_CUT_REV = 10         # 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
+SHEET_CUT_REV = 11         # 11: seats' facing asked; 10: 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
 #                            4: every box kept, for the sheet to be measured (12-04)
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
@@ -1643,6 +1643,7 @@ class Story:
                                if isinstance(v, dict) and v.get("box")}
                 # (and the windows': a wall's bare patch is cut clear of them too)
                 dp["boxes"].update({f"_window{i}": w["box"] for i, w in enumerate(bj.get("seen") or []) if w.get("box")})
+                dp["facings"] = bj.get("facing") or {}        # (which way each seat faces, as the drawing has it)
             except (OSError, ValueError):
                 pass
             out.write_text(json.dumps(dp, indent=1))
