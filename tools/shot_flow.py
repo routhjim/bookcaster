@@ -6745,6 +6745,9 @@ def _plan_sig(book: Path, stem: str) -> str:
 
 PLAN_ROOTS = ("run", "wardrobe", "direct", "place_sheets", "describe_places", "keys_judged", "sheet")
 RENDER_SIDE = {"_render"}       # the render owns its own staleness (key, prompt, seed, frames, voice cut per clip)
+# the stamp's own machinery and the file's text it reads from: never part of what a plan came from (12-03: the
+# whole file's text, reached through them, would make every edit anywhere a new plan)
+STAMP_SELF = {"_plan_code", "_plan_reach", "_source_of", "_SRC_AT_START", "_SRC_DEFS"}
 
 
 def _plan_code() -> str:
@@ -6786,7 +6789,7 @@ def _plan_reach() -> set:
     g, seen, todo, keep = globals(), set(), list(PLAN_ROOTS), set()
     while todo:
         n = todo.pop()
-        if n in seen or n in RENDER_SIDE or n not in g:
+        if n in seen or n in RENDER_SIDE or n in STAMP_SELF or n not in g:
             continue
         seen.add(n)
         v = g[n]
