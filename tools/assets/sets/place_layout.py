@@ -1430,6 +1430,9 @@ def order_of(ctx: Ctx) -> list:
         grp = 0 if pid in ctx.fire else 1 if pid in ctx.companion else \
             5 if ctx.pieces[pid].get("_at_tables") is not None else 4 if pid in ctx.optional else \
             2 if ctx.pieces[pid].get("at_xy") and pid not in ctx.work else 3
+        if ctx.pieces[pid].get("at_xy") and (ctx.pieces[pid].get("at_z") is not None
+                                             or ctx.pieces[pid]["kind"] in SURFACE_KINDS):
+            grp = 6          # (a small thing at a spot after all it may stand on: the mantel clock after its fireplace)
         return (grp, r, 0 if at else 1, -round(size[0] * size[1], 3), -len(ctx.partners.get(pid, ())), pid)
 
     return sorted(ctx.pieces, key=key)
