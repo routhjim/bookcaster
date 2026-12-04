@@ -1609,8 +1609,14 @@ class Story:
             line(C.IMAGE_STATION, "shape", f"sheet_depth_{self.places[place]['slug']}", d / "world_sheet_depth.log",
                  [py, HERE / "img3d" / "concept_depth.py", d / "world_sheet.png", boxes, kept])
         if kept.exists():
-            shutil.copy2(kept, out)
-            dp = json.loads(out.read_text())
+            dp = json.loads(kept.read_text())
+            # (with where the drawing shows each piece: the set's blocks are fitted to those, sets/blocks.py)
+            try:
+                dp["boxes"] = {k: v["box"] for k, v in (json.loads(Path(boxes).read_text()).get("spec") or {}).items()
+                               if isinstance(v, dict) and v.get("box")}
+            except (OSError, ValueError):
+                pass
+            out.write_text(json.dumps(dp, indent=1))
             log(f"{place}: its sheet measured: room {dp.get('room_m')}, {len(dp.get('things') or {})} thing(s) placed")
         else:
             out.unlink(missing_ok=True)
