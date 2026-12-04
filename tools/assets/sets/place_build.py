@@ -2245,6 +2245,37 @@ def measured_windows(depth: dict | None, room_m: list) -> list:
     return out
 
 
+BLOCK_BETTER = 0.1      # a fitted block is taken when it matches the drawing's box by this much more than the measure
+
+
+def blocked(pieces: list, depth: dict | None) -> list:
+    """Each piece whose box the drawing shows, a block of its size, seen from the drawing's camera (sets/blocks.py):
+    of where the measure stood it and where a block of its size is seen as its box, the one seen nearer its box.
+    The measure takes one point, the floor under its box's bottom: a desk before a fireplace hid its foot and the
+    fireplace stood in the middle of the room (12-04)."""
+    bx = (depth or {}).get("boxes") or {}
+    if not bx:
+        return pieces
+    import blocks as BK
+    cam = BK.camera(depth)
+    out = []
+    for p in pieces:
+        b = bx.get(p.get("id"))
+        size = p.get("_seen_size_m") or ((L.PK.get(p.get("kind")) or {}).get("size_m"))
+        if not b or not size or not p.get("at_xy") or p.get("at_z") is not None or p.get("hangs_m"):
+            out.append(p)
+            continue
+        f_ = p.get("facing_xy") or [0.0, -1.0]
+        now = BK.iou(BK.seen_box(cam, p["at_xy"][:2], size, f_), b)
+        xy = BK.fit(cam, b, size, f_)
+        new = BK.iou(BK.seen_box(cam, xy, size, f_), b) if xy else 0.0
+        if xy and new >= now + BLOCK_BETTER:
+            out.append(dict(p, at_xy=xy, _block_iou=round(new, 3)))
+        else:
+            out.append(dict(p, _block_iou=round(now, 3)))
+    return out
+
+
 def measured_pieces(pieces: list, depth: dict | None) -> list:
     """Each piece where its drawing has it, as big as it shows it (concept_depth "things": "spec:<id>" with "xy",
     "facing", "size_m", "against"): the plan's spots and sizes were the language model's guesses."""
@@ -2448,7 +2479,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     # (the place's own pieces too: each shaped from its picture in the sheet, where the sheet shows it)
     sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
-    sp["pieces"] = measured_pieces(sp["pieces"], depth)
+    sp["pieces"] = blocked(measured_pieces(sp["pieces"], depth), depth)
     # (and a twin its twin's picture and measured size, after the measuring: made once, the same thing twice)
     by_id = {p.get("id"): p for p in sp["pieces"]}
     sp["pieces"] = [dict(p, **{k: by_id[p["_twin_of"]][k] for k in ("source", "_seen_size_m") if by_id[p["_twin_of"]].get(k)})
@@ -2467,6 +2498,9 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     if (depth or {}).get("eye"):
         sp["_sheet_eye"] = depth["eye"]          # (where the drawing was seen from: a camera stands there)
         sp["_sheet_hfov"] = depth.get("hfov_deg")
+        if depth.get("boxes"):                   # (and where it shows each piece: the set's blocks checked against it)
+            sp["_sheet_boxes"] = depth["boxes"]
+            sp["_sheet_cam"] = {"eye": depth["eye"], "hfov_deg": depth.get("hfov_deg")}
     return sp
 
 
@@ -3053,7 +3087,27 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
               **({"picture_left": spec["_picture_left"]} if spec.get("_picture_left") else {}),
               **({"picture_refused": [n for n in lay.get("refused") or [] if n.get("what") != "repeated"]}
                  if lay.get("refused") else {})}
+    if spec.get("_sheet_boxes") and spec.get("_sheet_cam"):
+        report["blocks"] = blocks_seen(lay, spec)
     return out, ss["named_places"], report
+
+
+def blocks_seen(lay: dict, spec: dict) -> dict:
+    """{piece id: {"name", "box", "seen", "iou"}}: each laid piece's block seen from its drawing's camera, against its
+    box in the drawing (sets/blocks.py): how well the set stands as its drawing does, thing by thing."""
+    import blocks as BK
+    cam = BK.camera(spec["_sheet_cam"])
+    out = {}
+    for q in lay.get("pieces") or []:
+        b = spec["_sheet_boxes"].get(q.get("id"))
+        if not b or not q.get("position") or not q.get("size_m"):
+            continue
+        pos = q["position"][:2]
+        sz = list(q["size_m"][:3])
+        z0 = float(q.get("on_z_m") or q.get("z_m") or 0.0)
+        seen = BK.seen_box(cam, pos, [sz[0], sz[1], sz[2] + z0], q.get("facing") or (0.0, -1.0))
+        out[q["id"]] = {"name": q.get("name") or q["id"], "box": b, "seen": seen, "iou": round(BK.iou(seen, b), 3)}
+    return out
 
 
 def main():
@@ -3078,6 +3132,7 @@ def main():
         shp = Path(a[a.index("--world-plan") + 1]).with_name("world_sheet.json")
         if shp.exists():                               # (what its drawing was read to show: each thing's words)
             spec["_sheet_shows"] = json.loads(shp.read_text()).get("shows") or []
+            spec["_sheet_png"] = str(shp.with_suffix(".png"))
         spec = with_world(spec, json.loads(Path(a[a.index("--world-plan") + 1]).read_text()), sources=srcs,
                           depth=dep)
     if "--time" in a:                                  # the place's time of day (scenes/place_spec.py time_of_day)
@@ -3098,6 +3153,11 @@ def main():
         (d / "spec.json").write_text(json.dumps(out, indent=1))
         (d / "named_places.json").write_text(json.dumps(named, indent=1))
         (d / "place_build_report.json").write_text(json.dumps(report, indent=1))
+        if report.get("blocks") and spec.get("_sheet_png") and Path(spec["_sheet_png"]).exists():
+            # (the drawing with each piece's box in it and its block as the set stands it: blocks.png)
+            import blocks as BK
+            BK.overlay(Path(spec["_sheet_png"]), BK.camera(spec["_sheet_cam"]), list(report["blocks"].values()),
+                       d / "blocks.png")
         print("written", d)
     return 0
 
