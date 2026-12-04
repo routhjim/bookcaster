@@ -84,5 +84,21 @@ curt = [p for p in cs["pieces"] if "curtain" in p.get("look", "")]
 assert len(curt) == 4 and len({p["id"] for p in curt}) == 4, curt
 assert all("fabric, red" in p["look"] and "canvas" not in p["look"] for p in curt)
 west = sorted(p["at_xy"][1] for p in curt if p["at_xy"][0] < 0)
-assert west == [-1.3, 0.3], west                                            # (either side of the west window)
+assert west == [-1.05, 0.05], west                                          # (over either edge of the west window)
+assert all(p["_seen_size_m"][2] > 1.5 for p in curt)                         # (from the floor to its rod)
 print("ok curtains")
+# a thing not measured moves with the measured one the plan stood nearest it (the desk chair with its desk)
+mv = PB.measured_pieces([{"id": "p1", "kind": "writing_desk", "at_xy": [0.0, -1.0]},
+                         {"id": "p2", "kind": "desk_chair", "at_xy": [0.0, -0.4]},
+                         {"id": "p9", "kind": "armchair", "at_xy": [-2.4, 1.9]}],
+                        {"room_m": [5, 4, 3], "things": {"spec:p1": {"xy": [0.2, 0.5], "facing": [0, -1],
+                                                                       "size_m": [1.5, 0.8, 0.76]}}})
+by_ = {p["id"]: p for p in mv}
+assert by_["p2"]["at_xy"] == [0.2, 1.1], by_["p2"]                          # (as far as its desk moved)
+assert by_["p9"]["at_xy"] == [-2.4, 1.9]                                     # (too far from it: where it was)
+# a floor thing measured standing up off the floor (its foot hidden) is as tall as from the floor to its top
+bc = PB.measured_pieces([{"id": "p6", "kind": "bookcase", "at_xy": [0, 0]}],
+                        {"room_m": [5, 4, 3], "things": {"spec:p6": {"xy": [-1.5, 1.8], "facing": [0, -1],
+                                                                       "size_m": [1.2, 0.4, 1.34], "raised_m": 0.7}}})
+assert bc[0]["_seen_size_m"][2] == 2.04, bc
+print("ok follow")
