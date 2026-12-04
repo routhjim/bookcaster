@@ -264,15 +264,16 @@ REMAKES_MOST = 3    # how many times a shrunk thing is made again
 SHRUNK_K = 0.3      # a made thing whose footprint is under this share of the size it was made at came out shrunk
 
 
+NEAR_SIZE_OFF_K = 0.25   # ... and for a near match by words, made for another piece
 SIZE_OFF_K = 0.15   # a made thing whose height is off the height it is wanted at by more than this share
 
 
-def off_size(rec: dict, want_m: list) -> bool:
+def off_size(rec: dict, want_m: list, k: float = None) -> bool:
     """A library record made at another height than the one it is wanted at now (its measured height against the
     size asked): not placed, made at the size wanted."""
     d = rec.get("dims_m")
     return bool(d and want_m and len(d) >= 3 and len(want_m) >= 3 and float(want_m[2]) > 0
-                and abs(float(d[2]) / float(want_m[2]) - 1.0) > SIZE_OFF_K)
+                and abs(float(d[2]) / float(want_m[2]) - 1.0) > (SIZE_OFF_K if k is None else k))
 
 
 def shrunk(rec: dict) -> bool:
@@ -343,7 +344,11 @@ def lookup(piece, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted=F
     id, so the answer is the same every time)."""
     K = K or kinds()
     table = _syn_table(K, phrase_only())
-    out = [s for s in (score_record(piece, r, K, table, allow_scripted) for r in records if not shrunk(r)) if s]
+    # (made at another size than it is wanted at is no match: the study's 1.16 m armchair, wanted 0.9, 12-04)
+    want_ = generation_request(piece, K).get("want_m") if piece.get("kind") in K and \
+        K[piece["kind"]].get("sized_by") != "longest" else None
+    out = [s for s in (score_record(piece, r, K, table, allow_scripted) for r in records
+                       if not shrunk(r) and not (want_ and off_size(r, want_, NEAR_SIZE_OFF_K))) if s]
     out = [s for s in out if s["score"] >= threshold]
     # equal scores: a piece an accepted set already uses first, then one that passed its checks, then by id
     return sorted(out, key=lambda s: (-s["score"], not s["why"]["used_in_sets"], not s["why"]["checks_passed"],
@@ -628,7 +633,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
              "argv": line + ["--line-cmd", C.IMAGE_STATION, "shape", "--id", f"gen_shape_{aid}", "--log",
                              str(work / f"{aid}.log"), "--", python, str(tools / "img3d" / "shell_one.py"), aid],
              "result_id": f"{aid}_tr", "gate": "the asset's own checks pass", "on_fail": "re-draw with the next seed"}]
-        return {"kind": kind, "look": look, "size_m": d["size_m"], "needs": needs, "asset_id": f"{aid}_tr",
+        return {"kind": kind, "look": look, "size_m": d["size_m"], "want_m": spec["size_m"], "needs": needs,
+                "asset_id": f"{aid}_tr",
                 "dry_run": True, "plan": {"draw_id": aid, "max_redraws": MAX_REDRAWS, "steps": steps}}
     if d.get("made_as") == "shell":
         # a thing people sit inside is made from within: one panorama of its inside from its seat, then a shell of
@@ -656,7 +662,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
              "on_fail": "re-draw with the next seed"},
             {"step": "measure_seat", "what": "the seat under the panorama's eye, written into the record",
              "gate": "a seat box is found", "on_fail": "re-draw with the next seed"}]
-        return {"kind": kind, "look": look, "size_m": d["size_m"], "needs": needs, "asset_id": f"{aid}_tr",
+        return {"kind": kind, "look": look, "size_m": d["size_m"], "want_m": spec["size_m"], "needs": needs,
+                "asset_id": f"{aid}_tr",
                 "dry_run": True, "plan": {"draw_id": aid, "max_redraws": MAX_REDRAWS, "steps": steps}}
     steps = [
         {"step": "draw", "what": "the reference set (a 2x2 turnaround sheet cut into four views) from the look line",
@@ -686,7 +693,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
         steps.append({"step": f"measure_{n}", "what": f"the {n} box measured from the exported mesh and written "
                       f"into the record's \"{n}\" block", "gate": f"a {n} box is found",
                       "on_fail": "re-draw with the next seed"})
-    return {"kind": kind, "look": look, "size_m": d["size_m"], "needs": needs, "asset_id": f"{aid}_tr",
+    return {"kind": kind, "look": look, "size_m": d["size_m"], "want_m": spec["size_m"], "needs": needs,
+            "asset_id": f"{aid}_tr",
             "dry_run": True, "plan": {"draw_id": aid, "max_redraws": MAX_REDRAWS, "steps": steps}}
 
 
@@ -736,7 +744,7 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 # the asset already made from that same picture serves, never a near match by words. So is a thing
                 # worn or carried: a kind that holds any object, where a near match by words is another object
                 want = generation_request(p, K)["asset_id"]
-                size_ = generation_request(p, K)["size_m"]
+                size_ = generation_request(p, K).get("want_m")
                 if K[p["kind"]].get("sized_by") != "longest" and \
                         any(r["asset_id"] == want and off_size(r, size_) for r in records):
                     # (made at another size than it is wanted at now: the study's chairs, made 1.12 and 1.16 m
