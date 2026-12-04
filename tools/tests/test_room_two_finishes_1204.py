@@ -169,3 +169,20 @@ pw = PB.bare_walls({"parts": [{"kind": "room", "size_m": [5, 4, 3]}], "materials
                    {"_sheet_png": str(wp)}, {"boxes": {"p1": [0.5, 0.1, 0.62, 0.5]}})
 assert pw["materials"]["room_wall"]["preset"] == "picture" and pw["materials"]["room_wall"]["texture"]
 print("ok free wall")
+# the floor cut only where it is the colour the drawing's words name for it (not an unboxed curtain's hem)
+(tmpd / "world_sheet.said.txt").write_text("A room. The floor is wide oak boards.")
+fs = tmpd / "world_sheet.png"
+_fi = Image.new("RGB", (1000, 600), (70, 90, 60))
+_D.Draw(_fi).rectangle([0, 430, 1000, 600], fill=(110, 20, 30))          # (a burgundy hem across the floor)
+_fi.save(fs)
+pf = PB.bare_walls({"parts": [{"kind": "room", "size_m": [5, 4, 3]}], "materials": {"room_wall": {"like": "plaster"},
+                                                                                    "room_floor": {"like": "planks"}}},
+                   {"_sheet_png": str(fs)}, {"boxes": {"p1": [0.5, 0.1, 0.62, 0.5]}})
+assert pf["materials"]["room_floor"] == {"like": "planks"}, pf["materials"]["room_floor"]
+_D.Draw(_fi).rectangle([0, 430, 1000, 600], fill=(150, 120, 90))         # (oak boards: taken)
+_fi.save(fs)
+pf = PB.bare_walls({"parts": [{"kind": "room", "size_m": [5, 4, 3]}], "materials": {"room_wall": {"like": "plaster"},
+                                                                                    "room_floor": {"like": "planks"}}},
+                   {"_sheet_png": str(fs)}, {"boxes": {"p1": [0.5, 0.1, 0.62, 0.5]}})
+assert pf["materials"]["room_floor"].get("texture"), pf["materials"]["room_floor"]
+print("ok free floor")

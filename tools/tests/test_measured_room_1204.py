@@ -173,3 +173,10 @@ hp = PB.measured_pieces([{"id": "p4", "kind": "locker", "at_xy": [0, 0]}],
                                                    "size_m": [0.47, 0.15, 0.82]}}})
 assert hp[0]["hangs_m"] == 1.25 and hp[0]["at_xy"] == [-1.6, 0.9] and hp[0]["_seen_size_m"] == [0.47, 0.282, 0.82], hp
 print("ok hung measured")
+# a seat against a wall is turned too, unless the turn faces it into (or along) its wall
+fw = PB.measured_pieces([{"id": "p7", "kind": "armchair", "at_xy": [0, 0]}, {"id": "p8", "kind": "chair", "at_xy": [0, 0]}],
+                        {"room_m": [5, 4, 3], "facings": {"p7": [0.707, -0.707], "p8": [-1.0, 0.0]},
+                         "things": {"spec:p7": {"xy": [-2.2, 0], "facing": [1, 0], "size_m": [0.8, 0.8, 0.9], "against": "west"},
+                                    "spec:p8": {"xy": [-2.2, 1], "facing": [1, 0], "size_m": [0.5, 0.5, 0.9], "against": "west"}}})
+assert fw[0]["facing_xy"] == [0.707, -0.707] and fw[1]["facing_xy"] == [1.0, 0.0], fw
+print("ok seat at wall")
