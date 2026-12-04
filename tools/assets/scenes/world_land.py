@@ -239,7 +239,8 @@ def said_colour(said: str, k: str):
     except ImportError:
         return None
     toks = re.findall(r"[a-z]+", tail)
-    labs = [PC.COLOURS[t] for t in toks if t in PC.COLOURS and t not in NOT_COLOURS]
+    # (a wood's name is no colour for a wall's paper; for a floor of boards it is: "wide oak boards" are oak's)
+    labs = [PC.COLOURS[t] for t in toks if t in PC.COLOURS and (k == "floor" or t not in NOT_COLOURS)]
     if not labs:
         return None
     lab = list(labs[0])
