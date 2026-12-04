@@ -207,3 +207,10 @@ f1, f2 = PB._foot(fo[0]), PB._foot(fo[1])
 assert min(f1[3], f2[3]) - max(f1[1], f2[1]) <= 0.05 or min(f1[2], f2[2]) - max(f1[0], f2[0]) <= 0.05, (f1, f2)
 assert f2[3] <= 7.7 / 2, f2
 print("ok clear of")
+# a side-wall thing cut by the picture's edge keeps its far end and grows toward the eye
+se = PB.measured_pieces([{"id": "w4", "kind": "bookcase", "at_xy": [0, 0]}],
+                        {"room_m": [4.3, 6.6, 2.5], "boxes": {"w4": [0.0, 0.04, 0.09, 0.86]},
+                         "things": {"spec:w4": {"xy": [-2.04, 1.15], "facing": [1, 0], "size_m": [0.41, 0.178, 2.0],
+                                                "against": "west"}}})
+assert se[0]["at_xy"] == [-1.955, 0.805], se
+print("ok edge grows")
