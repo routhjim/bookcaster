@@ -751,6 +751,10 @@ SHEET_SAID_INSIDE = ("The finished film set of a place indoors{hour}, {period}dr
                      "floor clear in the middle, the back wall and both side walls with every thing named standing "
                      "whole and clear to see, none left out, the roof's timbers overhead. Empty: no people. {style}")
 SHEET_SIZE = (1344, 768)
+# a flat thing's own picture, seen from straight above (story_keys flat_pieces)
+FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: the whole of it filling the picture "
+              "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
+FLAT_K = 0.25
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
 OPEN_WORDS = ("{room} Part of it: {inside} A wide view of the whole place from well back, at eye level: open ground in "
@@ -1493,6 +1497,53 @@ class Story:
         tmp.replace(sp)
         return len(json.loads(sp.read_text()))
 
+    def flat_pieces(self, place) -> int:
+        """A place's flat things (a rug, a mat: a kind far lower than its footprint) are a slab of their size with
+        a picture of each drawn for it from straight above (places/piece_parts.py flat_mesh), listed with the
+        solid pieces: no shape model is run for them (12-04: shaped from its picture at a slant, the study's rug
+        came out first 3 cm across, then a board). -> how many."""
+        d = self.d(place)
+        try:
+            spec = json.loads((d / "place_spec_c.json").read_text())
+        except (OSError, ValueError):
+            return 0
+        sys.path.insert(0, str(HERE / "places"))
+        import piece_parts as PP
+        import pieces as PC
+        K = PC.kinds()
+        pf = self.book / "period.txt"
+        per = pf.read_text().strip() if pf.exists() else ""
+        sp = d / "solid_pieces.json"
+        listed = json.loads(sp.read_text()) if sp.exists() else {}
+        n = 0
+        for p in (spec.get("sheet", spec)).get("pieces") or []:
+            k = K.get(p.get("kind")) or {}
+            sz = k.get("size_m")
+            if not p.get("id") or k.get("placement") != "floor" or not sz or float(sz[2]) >= FLAT_K * max(sz[:2]):
+                continue
+            look = str(p.get("look") or "").split(";")[0].strip()
+            words = FLAT_WORDS.format(kind=str(p["kind"]).replace("_", " "), look=look,
+                                      period=f", {per}" if per else "")
+            pid = f"flat_{self.prefix}_{self.places[place]['slug']}_{p['id']}_{hashlib.sha1(words.encode()).hexdigest()[:8]}"
+            pic = C.LIBRARY / "_refs" / pid / "picture.png"
+            if not pic.exists():
+                line(C.IMAGE_STATION, "refs", f"draw_{pid}", d / "flat_pieces.log",
+                     [PY, HERE / "refs" / "ref_draw.py", "picture", pid, "--desc", words, "--size", 1024, 1024,
+                      "--seed", 11])
+            if not pic.exists():
+                log(f"{place}: no picture of its {p['kind']} could be drawn (flat_pieces.log); shaped from its own")
+                continue
+            glb = d / "flat" / f"{p['id']}_{pid[-8:]}.glb"
+            size = [float(v) for v in sz]
+            if not glb.exists():
+                PP.write_glb(PP.flat_mesh(size, pic), glb)
+            listed[p["id"]] = {"glb": str(glb), "size_m": size, "parts": []}
+            n += 1
+        if n:
+            sp.write_text(json.dumps(listed, indent=1))
+            log(f"{place}: {n} flat thing(s) laid as a slab with their own picture")
+        return n
+
     def sheet_props(self, place) -> None:
         """Each piece of a place whose world was written from its drawn sheet is cut out of that sheet where the
         sheet shows it (scenes/concept.py sheet_props), to be shaped from its own picture: world_sheet_props.json,
@@ -1522,6 +1573,7 @@ class Story:
         if REAL_PROPS:
             (d / "solid_pieces.json").unlink(missing_ok=True)
             self.sheet_props(place)
+            self.flat_pieces(place)
             self._build(place, "--emit", d / "place_spec_c.json")
             rc = sh([PY, HERE / "places" / "generate.py", d / "place_spec_c.json"], d / "generate.log")
             if not rc:

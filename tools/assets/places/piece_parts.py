@@ -376,15 +376,36 @@ def mesh(parts: list) -> dict:
 
 
 TILE_PX = 32
+FLAT_PX = 1024                   # the side a flat thing's own picture is laid at
+FLAT_EDGE = 0.01                 # of its picture, the rim its sides take their colour from
+
+
+def flat_mesh(size_m: list, picture) -> dict:
+    """A flat thing (a rug, a mat) as a slab of its size with its own picture over its top, seen from above; its
+    sides take the picture's rim (12-04: shaped from a drawing at a slant, the study's rug came out a board)."""
+    from PIL import Image
+    sx, sy, sz = (float(v) for v in size_m)
+    v, n, t = _box_mesh({"size_m": [sx, sy, sz], "at": [0.0, 0.0, 0.0], "shape": "box"})
+    uv = []
+    for k in range(len(v)):
+        x, y, z = v[k]
+        if n[k] == (0, 0, 1):                                   # the top: the whole picture, its top to the back
+            uv.append((x / sx + 0.5, 0.5 - y / sy))
+        else:                                                    # the sides and under: the picture's rim
+            uv.append((min(max(x / sx + 0.5, 0.0), 1.0), FLAT_EDGE))
+    im = Image.open(picture).convert("RGB").resize((FLAT_PX, FLAT_PX))
+    return {"v": v, "n": n, "uv": uv, "tri": t, "image": im, "size_m": [round(sx, 3), round(sy, 3), round(sz, 3)]}
 
 
 def write_glb(m: dict, out: Path) -> None:
     """The mesh as a .glb (written y-up, as the asset chain reads one), its colours as its base-colour picture."""
     from PIL import Image
-    g = m["grid"]
-    im = Image.new("RGB", (g * TILE_PX, g * TILE_PX), "#808080")
-    for i, c in enumerate(m["colours"]):
-        im.paste(c, (i % g * TILE_PX, i // g * TILE_PX, (i % g + 1) * TILE_PX, (i // g + 1) * TILE_PX))
+    g = m.get("grid") or 1
+    im = m.get("image")                     # (a picture laid over it: flat_mesh)
+    if im is None:
+        im = Image.new("RGB", (g * TILE_PX, g * TILE_PX), "#808080")
+        for i, c in enumerate(m["colours"]):
+            im.paste(c, (i % g * TILE_PX, i // g * TILE_PX, (i % g + 1) * TILE_PX, (i // g + 1) * TILE_PX))
     png = BytesIO()
     im.save(png, "PNG")
     yup = lambda p: (p[0], p[2], -p[1])                                     # noqa: E731
@@ -406,7 +427,9 @@ def write_glb(m: dict, out: Path) -> None:
                                      "material": 0}]}],
          "materials": [{"name": "piece", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0,
                                                                  "roughnessFactor": 0.8}}],
-         "textures": [{"source": 0, "sampler": 0}], "samplers": [{"magFilter": 9728, "minFilter": 9728}],
+         "textures": [{"source": 0, "sampler": 0}],
+         "samplers": [{"magFilter": 9729, "minFilter": 9729} if m.get("image") is not None
+                      else {"magFilter": 9728, "minFilter": 9728}],
          "images": [{"bufferView": 4, "mimeType": "image/png"}],
          "accessors": [
              {"bufferView": 0, "componentType": 5126, "count": len(m["v"]), "type": "VEC3",
