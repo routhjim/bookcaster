@@ -70,6 +70,7 @@ ob.data.transform(Matrix.Rotation(math.radians(yaw), 4, "Z"))
 zs = [v.co.z for v in ob.data.vertices]
 h = max(zs) - min(zs)
 want_h = float(SPEC.get("height_m") or SPEC["size_m"][2])
+TINT_MOST = 4.0             # a made thing's colours are moved toward its words' colour by at most this factor
 FIT_K = (0.7, 1.6)          # how far a box of furniture is stretched or drawn in each way to its footprint
 FLAT_K = 0.25               # a thing whose height is under this share of its footprint's longest side is flat
 sz_ = [float(v) for v in SPEC.get("size_m") or [0, 0, 0]]
@@ -190,6 +191,27 @@ for m in ob.data.materials:
         break
 if src is None:
     raise RuntimeError("the .glb has no base-colour image")
+tint = SPEC.get("tint_rgb")
+if tint and len(tint) == 3:
+    # the colour its words name ("dark brown"): the picture's colours moved so their middle is that colour, each
+    # pixel by the same factor per channel, its grain and detail kept, by at most TINT_MOST either way (the shape
+    # model's textures come out paler and greyer than they were drawn: the study's dark oak bookcases were pale
+    # grey, 12-04)
+    import numpy as np
+    src.colorspace_settings.name = "sRGB"   # (set after, it would load the picture again and lose the tint)
+    px = np.empty(len(src.pixels), dtype=np.float32)
+    src.pixels.foreach_get(px)
+    px = px.reshape(-1, 4)
+    seen = px[px[:, 3] > 0.5][:, :3]
+    seen = seen[seen.sum(1) > 0.05] if len(seen) else seen
+    if len(seen) > 64:
+        mid = np.median(seen, axis=0)
+        want = np.array([float(v) / 255.0 for v in tint], dtype=np.float32)   # (a byte image's pixels are sRGB)
+        k = np.clip(want / np.maximum(mid, 1e-3), 1.0 / TINT_MOST, TINT_MOST)
+        px[:, :3] = np.clip(px[:, :3] * k, 0.0, 1.0)
+        src.pixels.foreach_set(px.ravel())
+        src.pack()                          # (kept as tinted: an unpacked picture is read again from its file)
+        print(f"[img3d model] tinted toward {list(tint)}: x {[round(float(v), 2) for v in k]}")
 m = bpy.data.materials.new(f"img3d_{aid}")
 m.use_nodes = True
 nt = m.node_tree
