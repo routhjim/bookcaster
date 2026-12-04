@@ -265,15 +265,20 @@ REMAKES_MOST = 3    # how many times a shrunk thing is made again
 SHRUNK_K = 0.3      # a made thing whose footprint is under this share of the size it was made at came out shrunk
 
 
-NEAR_SIZE_OFF_K = 0.25   # ... and for a near match by words, made for another piece
+NEAR_SIZE_OFF_K = 0.15   # ... and for a near match by words, made for another piece (0.25 let a 1.5 m desk
+#                          stand for the 1.96 m one the study's drawing measures, 12-04)
 SIZE_OFF_K = 0.15   # a made thing whose height is off the height it is wanted at by more than this share
 
 
-def off_size(rec: dict, want_m: list, k: float = None) -> bool:
+def off_size(rec: dict, want_m: list, k: float = None, longest: float = None) -> bool:
     """A library record made at another height than the one it is wanted at now (its measured height against the
     size asked): not placed, made at the size wanted."""
     d = rec.get("dims_m")
     k = SIZE_OFF_K if k is None else k
+    if longest and d and len(d) >= 3:
+        # a thing known by its longest side (a work piece: a fireplace, a curtain): that side (the study's 1.2 m
+        # fireplace stood for the 2.7 m one its drawing measures, 12-04)
+        return abs(max(float(v) for v in d[:3]) / float(longest) - 1.0) > k
     if not (d and want_m and len(d) >= 3 and len(want_m) >= 3 and float(want_m[2]) > 0):
         return False
     # (its height, and its footprint's longest side: a 1.0 m library desk stood for a 1.5 m one, the things put on
@@ -760,8 +765,9 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 # worn or carried: a kind that holds any object, where a near match by words is another object
                 want = generation_request(p, K)["asset_id"]
                 size_ = generation_request(p, K).get("want_m")
-                if K[p["kind"]].get("sized_by") != "longest" and \
-                        any(r["asset_id"] == want and off_size(r, size_) for r in records):
+                lng_ = p.get("longest_m") if K[p["kind"]].get("sized_by") == "longest" else None
+                if (K[p["kind"]].get("sized_by") != "longest" or lng_) and \
+                        any(r["asset_id"] == want and off_size(r, size_, longest=lng_) for r in records):
                     # (made at another size than it is wanted at now: the study's chairs, made 1.12 and 1.16 m
                     # tall from an older reading of the drawing, stood over its 0.75 m desk, 12-04)
                     p = dict(p, _at_size=size_)
