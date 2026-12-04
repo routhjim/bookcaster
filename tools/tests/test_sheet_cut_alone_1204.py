@@ -59,3 +59,21 @@ assert nm == {"p6": "bookcase furthest to the left", "w3": "bookcase furthest to
 n3 = CO.asked_names([{"id": f"c{i}", "kind": "chair", "at_xy": [float(i), 0]} for i in range(3)])
 assert n3["c1"] == "second chair from the left"
 print("ok ordinals")
+# several of one name are asked for all at once, one box each, kept left to right as the plan stands them
+spec4 = {"pieces": [{"id": "p6", "kind": "bookcase", "look": "bookcase", "at_xy": [-1.6, 1.2]},
+                    {"id": "w4", "kind": "bookcase", "look": "bookcase", "at_xy": [-0.8, 3.0]}]}
+def ans4(asks):
+    out = {}
+    for a in asks:
+        if a["id"] == "_all_bookcase":
+            out[a["id"]] = {"boxes": "[[150, 100, 350, 690], [0, 0, 110, 860]]"}
+        elif a["id"] == "p6":
+            out[a["id"]] = {"seen": "yes", "box": "[0, 0, 110, 860]"}
+        else:
+            out[a["id"]] = {"seen": "no"}
+    return out
+CO.sheet_props(pic, spec4, ans4, d / "cuts4")
+k4 = _j.loads((d / "cuts4" / "boxes.json").read_text())["spec"]
+assert k4["p6"]["box"] == [0.0, 0.0, 0.11, 0.86] and k4["w4"]["box"] == [0.15, 0.1, 0.35, 0.69], k4
+assert CO.boxes_of_list("[[1,2,300,400],[500,500,900,990]]") == [[0.001, 0.002, 0.3, 0.4], [0.5, 0.5, 0.9, 0.99]]
+print("ok all at once")

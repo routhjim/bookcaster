@@ -596,6 +596,27 @@ PROP_SEEN_ASK = ("Is there a {n} in this picture, whole and clear to see? Answer
 
 
 ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth")
+ALL_BOX_ASK = ("Locate each {n} in this picture, every one of them. Answer only with their bounding boxes as a list "
+               "[[x1, y1, x2, y2], ...], one box for each {n}, each number from 0 to 1000: thousandths of the "
+               "picture's width (x) and height (y), x1 y1 the top left corner.")
+
+
+def groups_of(pieces: list) -> dict:
+    out = {}
+    for p in pieces:
+        out.setdefault(plain_name(p), []).append(p)
+    return out
+
+
+def boxes_of_list(txt) -> list:
+    """Every box in the judge's answer (groups of four numbers), each as box_of has it."""
+    v = [int(x) for x in re.findall(r"\d+", str(txt or ""))]
+    out = []
+    for i in range(0, len(v) - 3, 4):
+        b = box_of(" ".join(str(x) for x in v[i:i + 4]))
+        if b:
+            out.append(b)
+    return out
 
 
 def asked_names(pieces: list) -> dict:
@@ -632,11 +653,23 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
             # (and the room's windows, each wall's: measured into the room where the drawing has them, 12-04: the
             # study's were put by the plan's guess in the middle of its side walls, out of the drawing's view)
             + [{"id": k, "image": str(picture), "max_new_tokens": 30,
-                "ask": {"seen": PROP_SEEN_ASK.format(n=w), "box": BOX_ASK.format(n=w)}} for k, w in WINDOW_ASKS.items()])
+                "ask": {"seen": PROP_SEEN_ASK.format(n=w), "box": BOX_ASK.format(n=w)}} for k, w in WINDOW_ASKS.items()]
+            # (and several of one name all at once, one box each: asked one by one by their places, the judge found one
+            # of the study's two bookcases and not the other, 12-04)
+            + [{"id": f"_all_{nm}", "image": str(picture), "max_new_tokens": 160, "ask": {"boxes": ALL_BOX_ASK.format(n=nm)}}
+               for nm, ps in groups_of(pieces).items() if len(ps) > 1])
     out_dir.mkdir(parents=True, exist_ok=True)
     out, taken = {}, []
     boxes = {p["id"]: box_of((a.get(p["id"]) or {}).get("box"))
              for p in pieces if str((a.get(p["id"]) or {}).get("seen") or "").strip().lower().startswith("y")}
+    for nm, ps in groups_of(pieces).items():
+        if len(ps) < 2:
+            continue
+        found = sorted(boxes_of_list((a.get(f"_all_{nm}") or {}).get("boxes")), key=lambda b: (b[0] + b[2]) / 2)
+        if len(found) >= len(ps):
+            # each its own, left to right as the plan stands them (all of them found: the one answer is kept)
+            for p, b in zip(sorted(ps, key=lambda q: (float((q.get("at_xy") or [0.0])[0]), q["id"])), found):
+                boxes[p["id"]] = b
     # every box found, used for a cut or not: where each thing stands in the sheet, for the sheet to be measured
     # into the room (img3d/concept_depth.py; story_keys sheet_depth)
     # (one box the judge gave two things is neither's to be measured by: the study's desk chair was given its
