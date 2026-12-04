@@ -70,6 +70,7 @@ ob.data.transform(Matrix.Rotation(math.radians(yaw), 4, "Z"))
 zs = [v.co.z for v in ob.data.vertices]
 h = max(zs) - min(zs)
 want_h = float(SPEC.get("height_m") or SPEC["size_m"][2])
+TINT_FROM_PCT = 50          # a made thing's colour is the middle of its picture's lighter half
 TINT_MOST = 4.0             # a made thing's colours are moved toward its words' colour by at most this factor
 FIT_K = (0.7, 1.6)          # how far a box of furniture is stretched or drawn in each way to its footprint
 FLAT_K = 0.25               # a thing whose height is under this share of its footprint's longest side is flat
@@ -205,7 +206,10 @@ if tint and len(tint) == 3:
     seen = px[px[:, 3] > 0.5][:, :3]
     seen = seen[seen.sum(1) > 0.05] if len(seen) else seen
     if len(seen) > 64:
-        mid = np.median(seen, axis=0)
+        # (its surfaces' colour: the lighter part of its picture, not the middle; the dark of a bookcase's insides
+        # and the gaps between its books took the middle, and its pale frame was never darkened, 12-04)
+        lum_ = seen @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
+        mid = np.median(seen[lum_ >= np.percentile(lum_, TINT_FROM_PCT)], axis=0)
         want = np.array([float(v) / 255.0 for v in tint], dtype=np.float32)   # (a byte image's pixels are sRGB)
         # (only darkened or deepened, never lightened: a texture already darker than the words, its median the dark
         # of a bookcase's insides, was lightened 1.7 times and stood pale; a desk lightened 2.2 times in its red

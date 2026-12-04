@@ -122,3 +122,19 @@ mt = PB.mirrored_twins([{"id": "p6", "kind": "bookcase", "at_xy": [-1.6, 3.0], "
                        {"things": {"spec:p6": {}, "spec:w1": {}}})
 assert mt[2]["at_xy"] == [1.8, 3.0] and mt[2]["facing_xy"] == [0, -1], mt[2]
 print("ok chairs")
+# a plan part of a wall kind up on a wall (the study's "picture_frame") hangs as a piece of that kind
+assert PB.kind_word("picture_frame") == "picture" and PB.kind_word("bookshelf_east") == "bookcase"
+pf = {"stage_m": [5, 4, 3], "spots": {},
+      "parts": [{"kind": "room", "name": "s", "at": [0, 0, 0], "size_m": [5, 4, 3]},
+                {"kind": "block", "name": "picture_frame", "at": [2.4, 1.0, 1.5], "size_m": [0.05, 0.6, 0.8]}]}
+pr2, rest2 = PB.world_props({"period_words": "", "_sheet_shows": ["picture; 1; right; 0.1; wood and canvas, framed"]}, pf,
+                            records=[])
+pic = next(p for p in pr2 if p["kind"] == "picture")
+assert pic["hangs_m"] == 1.5 and pic["at_xy"] == [2.4, 1.0] and "wood and canvas" in pic["look"], pic
+assert "picture_frame" not in [p["name"] for p in rest2["parts"]]
+# hung where the plan has it, on the nearest wall
+lay = {"size_m": [5, 4, 3], "openings": [], "pieces": []}
+PB.hang(lay, [dict(pic, id="w1")], {"w1": {"size_m": [0.7, 0.05, 0.55], "asset": "a"}}, None)
+hp = lay["pieces"][0]
+assert abs(hp["position"][0] - (2.5 - 0.035)) < 1e-3 and abs(hp["position"][1] - 1.0) < 1e-3 and hp["z_m"] == 1.5, hp
+print("ok picture")
