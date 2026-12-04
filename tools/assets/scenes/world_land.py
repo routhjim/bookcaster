@@ -14,8 +14,10 @@ lies behind that camera is not in the picture: it is laid as what lies before it
 """
 import hashlib
 import math
+import os
 import random
 import re
+import sys
 
 COLS = ("left", "centre", "right")
 ROWS = ("near", "middle", "far")
@@ -285,7 +287,7 @@ def even_patches(picture, part, k: int = 3, share: float = None, scored: bool = 
     return [(sc, b) for (sc, _, _), b in zip(out, boxes)] if scored else boxes
 
 
-def free_patch(picture, part, avoid: list, out) -> tuple | None:
+def free_patch(picture, part, avoid: list, out, near: str | None = None) -> tuple | None:
     """The evenest square patch of a part of a picture that overlaps none of the boxes to avoid (everything the
     sheet shows: its pieces, its windows), cut into a seamless tile as swatch() does: -> (file, side as a share of
     the picture's height), or None. Bare wall by construction, not by a question (12-04: asked, the judge called a
@@ -301,8 +303,24 @@ def free_patch(picture, part, avoid: list, out) -> tuple | None:
     # (the evenest of every size, together: largest first, a bookcase the judge gave no box held the one large
     # patch clear of every box, and the paper between the boxes was never tried)
     for _, b in cands:
-        return swatch(picture, (b[0], b[2], b[1], b[3]), out)
+        got = swatch(picture, (b[0], b[2], b[1], b[3]), out)
+        # near: the colour the drawing's words name for it ("#rrggbb"): a patch far from it is something unboxed
+        # standing there (the study's floor patch was its curtains' burgundy hem, 12-04)
+        if not near or not got or _lab_dist(patch_colour(got[0]), near) <= FREE_NEAR_DE:
+            return got
     return None
+
+
+FREE_NEAR_DE = 30.0     # a patch this far (CIE76) from the colour named for it is not it
+
+
+def _lab_dist(a, b) -> float:
+    if not a or not b:
+        return 0.0
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "places"))
+    import pieces as PC
+    h = lambda x: tuple(int(x[i:i + 2], 16) for i in (1, 3, 5))   # noqa: E731
+    return math.dist(PC._srgb_lab(h(a)), PC._srgb_lab(h(b)))
 
 
 def room_swatches(picture, room_h: float, out_dir, bare: dict | None = None) -> dict:

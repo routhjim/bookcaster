@@ -2358,8 +2358,10 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
         if t.get("facing"):
             q["facing_xy"] = [round(float(v), 3) for v in t["facing"][:2]]
         fc = ((depth or {}).get("facings") or {}).get(p.get("id"))
-        if fc and not wall:
-            q["facing_xy"] = [round(float(v), 3) for v in fc]   # (turned as the drawing has it: a free thing)
+        # (turned as the drawing has it, a seat against a wall too, unless that turns it into its wall: the study's
+        # armchair, before its side bookcase, angled toward the fire, was built square to the eye, 12-04)
+        if fc and (not wall or float(fc[WALL_SIDE[wall][0]]) * -WALL_SIDE[wall][1] > 0):
+            q["facing_xy"] = [round(float(v), 3) for v in fc]
         if t.get("size_m") and len(t["size_m"]) == 3:
             q["_seen_size_m"] = [round(float(v), 3) for v in t["size_m"]]
             if isinstance(t.get("raised_m"), (int, float)) and \
@@ -2525,12 +2527,27 @@ def bare_walls(plan: dict, sp: dict, depth: dict | None) -> dict:
     H = float(rooms[0]["size_m"][2]) if rooms and len(rooms[0].get("size_m") or []) > 2 else 3.0
     got = WLD.free_patch(png, WLD.ROOM_PARTS_WALL_BAND, list(bx.values()),
                          Path(png).with_name("world_sheet_swatches") / "wall_free.png")
-    if not got:
-        return plan
-    m = got[1] / WLD.ROOM_WALL_SHARE * H
-    wall = dict(mats["room_wall"], preset="picture", texture=str(got[0]), tile_m=round(max(0.6, m), 2))
-    wall.pop("color", None)
-    return dict(plan, materials=dict(mats, room_wall=wall))
+    mats = dict(mats)
+    if got:
+        m = got[1] / WLD.ROOM_WALL_SHARE * H
+        wall = dict(mats["room_wall"], preset="picture", texture=str(got[0]), tile_m=round(max(0.6, m), 2))
+        wall.pop("color", None)
+        mats["room_wall"] = wall
+    # ... and its floor the drawing's own bare floor, where nothing stands (the quarters' grey waxed boards were laid
+    # as orange planks: a floor's named wood stood for its colour, 12-04)
+    sd = Path(png).with_name("world_sheet.said.txt")
+    near = WLD.said_colour(sd.read_text(), "floor") if sd.exists() else None
+    fl = WLD.free_patch(png, FLOOR_BAND, list(bx.values()), Path(png).with_name("world_sheet_swatches") / "floor_free.png",
+                        near=near)
+    if fl and "room_floor" in mats and not mats["room_floor"].get("texture"):
+        floor = dict(mats["room_floor"], preset="picture", texture=str(fl[0]), tile_m=FLOOR_TILE_M)
+        floor.pop("color", None)
+        mats["room_floor"] = floor
+    return dict(plan, materials=mats)
+
+
+FLOOR_BAND = (0.1, 0.9, 0.72, 1.0)   # where a room's sheet shows its floor (x from, x to, y from, y to)
+FLOOR_TILE_M = 1.2                   # its patch laid this many metres to a repeat
 
 
 def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) -> dict:
