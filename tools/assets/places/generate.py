@@ -816,11 +816,16 @@ def shape_first(uniq: list, start=subprocess.Popen, work: Path | None = None, po
     shutil.rmtree(claims, ignore_errors=True)
     ra = [sys.executable, str(HERE.parent / "run_asset.py")]
     ids = {card: f"gen_shape_batch_{card}_{tag}" for card in SHAPE_CARDS}
-    procs = {card: start(ra + ["--line-cmd", card, "shape", "--id", ids[card], "--log",
-                               str(work / f"shape_batch_{tag}_{card}.log"), "--"] + line_env()
-                         + [sys.executable, str(HERE.parent / "img3d" / "shape_batch.py"), str(jf), str(claims), card]
-                         + (["--drawn", str(drawn)] if drawn is not None else []))
-             for card in SHAPE_CARDS}
+    def launch(card):
+        return start(ra + ["--line-cmd", card, "shape", "--id", ids[card], "--log",
+                           str(work / f"shape_batch_{tag}_{card}.log"), "--"] + line_env()
+                     + [sys.executable, str(HERE.parent / "img3d" / "shape_batch.py"), str(jf), str(claims), card]
+                     + (["--drawn", str(drawn)] if drawn is not None else []))
+    # the drawing card's entry starts only once the drawing is over: started beside it, it could take the card
+    # first and wait there for the pictures that card was to draw (12-03: the Baker Street study's props, both
+    # cards held 25 minutes, the drawing queued behind them)
+    pending = ["image"] if drawn is not None and not drawn.exists() and "image" in SHAPE_CARDS else []
+    procs = {card: launch(card) for card in SHAPE_CARDS if card not in pending}
 
     def owner(jid):
         try:
@@ -830,9 +835,14 @@ def shape_first(uniq: list, start=subprocess.Popen, work: Path | None = None, po
     def settled(r):                          # taken, or never to be drawn (the drawing is over without it)
         return owner(r["id"]) is not None or (
             (drawn is None or drawn.exists()) and not Path(r["image"]).exists())
-    while any(p.poll() is None for p in procs.values()):
+    while pending or any(p.poll() is None for p in procs.values()):
         time.sleep(poll_s)
-        if not all(settled(r) for r in rows):
+        if pending and drawn.exists():
+            if not all(owner(r["id"]) is not None or Path(r["out"]).exists() or not Path(r["image"]).exists()
+                       for r in rows):
+                procs.update({card: launch(card) for card in pending})
+            pending = []
+        if pending or not all(settled(r) for r in rows):
             continue
         for card, p in procs.items():
             # (every job taken: an entry that holds none still in hand has nothing left to do; if it has not
