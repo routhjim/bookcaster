@@ -2495,6 +2495,7 @@ def desk_chairs(pieces: list) -> list:
     return out
 
 
+WORN_FILL_K = 6000          # a room whose walls wear their drawing is lit near white
 SHEET_K = (2700, 7500)       # a room's fill light is kept between these, its drawing's own light's colour
 
 
@@ -2737,11 +2738,16 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
         # keys' painter finishes well, 11-30.)
         st = plan["stage_m"]
         nx, ny = max(1, round(st[0] / INSIDE_FILL_M)), max(1, round(st[1] / INSIDE_FILL_M))
+        # (walls wearing the drawing's own picture carry its light's colour already: lit white, they show it as
+        # drawn; lit in the drawing's colour again, the study's green paper stood ochre, 12-04)
+        worn = any(str(k).endswith("room_wall") and (m or {}).get("preset") == "picture"
+                   for k, m in (out.get("materials") or {}).items())
+        fill_k = WORN_FILL_K if worn else sheet_kelvin(spec.get("_sheet_png"))
         fill = [{"type": "point", "position": [round(-st[0] / 2 + st[0] * (i + 0.5) / nx, 3),
                                                 round(-st[1] / 2 + st[1] * (j + 0.5) / ny, 3),
                                                 round(max(1.8, float(st[2]) - 0.5), 3)],
                  "lumens": INSIDE_FILL_LM if dark else INSIDE_FILL_LM * 2,
-                 "kelvin": sheet_kelvin(spec.get("_sheet_png")) or (INSIDE_FILL_K if dark else 4500),
+                 "kelvin": fill_k or (INSIDE_FILL_K if dark else 4500),
                  "radius_m": 8.8, "source_radius_m": 0.3, "shadows": True} for i in range(nx) for j in range(ny)]
         # ... and a little haze in the air: lamp light is seen in it, and the far wall stands back from the near things
         out["lights"] = [{"type": "sky", "intensity": INSIDE_SKY}, dict(INSIDE_HAZE)] + own + w["lights"] + fill

@@ -613,6 +613,8 @@ def facing_of(txt):
     return None
 
 
+GROUP_RETRY_SIDES = (960, 1600)   # the picture's long side for a group's second and third asking
+
 ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth")
 ALL_BOX_ASK = ("Locate each {n} in this picture, every one of them. Answer only with their bounding boxes as a list "
                "[[x1, y1, x2, y2], ...], one box for each {n}, each number from 0 to 1000: thousandths of the "
@@ -682,10 +684,19 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     out, taken = {}, []
     boxes = {p["id"]: box_of((a.get(p["id"]) or {}).get("box"))
              for p in pieces if str((a.get(p["id"]) or {}).get("seen") or "").strip().lower().startswith("y")}
+    # (one answer that found fewer than the place has is asked again at other sizes, the fullest answer kept: one
+    # reading of the study's sheet gave one bookcase of its two, and the other was measured nowhere, 12-04)
+    short = [nm for nm, ps in groups_of(pieces).items()
+             if len(ps) > 1 and len(boxes_of_list((a.get(f"_all_{nm}") or {}).get("boxes"))) < len(ps)]
+    more = ask([{"id": f"_all_{nm}@{sd}", "image": str(picture), "max_new_tokens": 160, "max_side": sd,
+                 "ask": {"boxes": ALL_BOX_ASK.format(n=nm)}} for nm in short for sd in GROUP_RETRY_SIDES]) if short else {}
     for nm, ps in groups_of(pieces).items():
         if len(ps) < 2:
             continue
-        found = sorted(boxes_of_list((a.get(f"_all_{nm}") or {}).get("boxes")), key=lambda b: (b[0] + b[2]) / 2)
+        tries = [boxes_of_list((a.get(f"_all_{nm}") or {}).get("boxes"))] + \
+                [boxes_of_list((more.get(f"_all_{nm}@{sd}") or {}).get("boxes")) for sd in GROUP_RETRY_SIDES]
+        best = max(tries, key=lambda t: (min(len(t), len(ps)), -len(t)))
+        found = sorted(best, key=lambda b: (b[0] + b[2]) / 2)
         if len(found) >= len(ps):
             # each its own, left to right as the plan stands them (all of them found: the one answer is kept)
             for p, b in zip(sorted(ps, key=lambda q: (float((q.get("at_xy") or [0.0])[0]), q["id"])), found):
