@@ -180,3 +180,9 @@ fw = PB.measured_pieces([{"id": "p7", "kind": "armchair", "at_xy": [0, 0]}, {"id
                                     "spec:p8": {"xy": [-2.2, 1], "facing": [1, 0], "size_m": [0.5, 0.5, 0.9], "against": "west"}}})
 assert fw[0]["facing_xy"] == [0.707, -0.707] and fw[1]["facing_xy"] == [1.0, 0.0], fw
 print("ok seat at wall")
+# a thing against a side wall keeps its measured height, its kind's footprint to that height, its back to the wall
+sw = PB.measured_pieces([{"id": "w4", "kind": "bookcase", "at_xy": [0, 0]}],
+                        {"room_m": [4.3, 6.6, 2.5], "things": {"spec:w4": {"xy": [-2.04, 1.15], "facing": [1, 0],
+                                                                         "size_m": [0.41, 0.178, 2.0], "against": "west"}}})
+assert sw[0]["_seen_size_m"] == [1.1, 0.35, 2.0] and sw[0]["at_xy"] == [-1.955, 1.15], sw
+print("ok side wall footprint")

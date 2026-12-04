@@ -2370,6 +2370,16 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
                 # from the floor to its measured top (the study's bookcases, behind its armchair and desk, were
                 # measured standing 0.7 m up and 1.3 m tall; in its drawing they reach nearly to its ceiling, 12-04)
                 q["_seen_size_m"][2] = round(q["_seen_size_m"][2] + float(t["raised_m"]), 3)
+            ks = (L.PK.get(p.get("kind")) or {}).get("size_m")
+            if wall in ("east", "west") and p.get("kind") != "work_piece" and ks and len(ks) >= 3 and float(ks[2]) > 0:
+                # seen near edge on, a thing against a side wall gives its height and no footprint: its kind's, to that
+                # height (the study's side bookcase was measured 0.41 by 0.18 m; no shape fitted it, and it was left
+                # out of its set, 12-04)
+                k_ = q["_seen_size_m"][2] / float(ks[2])
+                q["_seen_size_m"][:2] = [round(float(ks[0]) * k_, 3), round(float(ks[1]) * k_, 3)]
+                if W and D:                         # (its back to the wall at that depth)
+                    ax, sg = WALL_SIDE[wall]
+                    q["at_xy"][ax] = round(sg * ((W, D)[ax] / 2 - min(q["_seen_size_m"][1], 1.0) / 2 - 0.02), 3)
             if p.get("kind") == "work_piece":
                 # (its depth is no measure, only its kind's ratio: no deeper than WORK_DEEP_K of its width)
                 q["_seen_size_m"][1] = round(min(q["_seen_size_m"][1], WORK_DEEP_K * q["_seen_size_m"][0]), 3)
