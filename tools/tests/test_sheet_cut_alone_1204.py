@@ -34,3 +34,15 @@ CO.sheet_props(pic, spec, ans, d / "cuts2")
 seen = _j.loads((d / "cuts2" / "boxes.json").read_text())["seen"]
 assert len(seen) == 2 and all(w["kind"] == "window" for w in seen), seen     # (the back one is the left one again)
 print("ok")
+# a box inside another (a lamp on a desk, a desk on a rug) is no shared box: both are measured
+boxes2 = {"p1": "[300, 400, 650, 600]", "w7": "[560, 380, 600, 460]", "p8": "[50, 380, 900, 990]",
+          "p2": "[135, 497, 298, 822]", "p7": "[135, 497, 298, 820]"}
+spec2 = {"pieces": [{"id": "p1", "kind": "writing_desk", "look": "desk"}, {"id": "w7", "kind": "lamp", "look": "lamp"},
+                    {"id": "p8", "kind": "rug", "look": "rug"}, {"id": "p2", "kind": "desk_chair", "look": "chair"},
+                    {"id": "p7", "kind": "armchair", "look": "armchair"}]}
+ans2 = lambda asks: {a["id"]: {"seen": "yes" if a["id"] in boxes2 else "no", "box": boxes2.get(a["id"], "")}  # noqa: E731
+                     for a in asks}
+CO.sheet_props(pic, spec2, ans2, d / "cuts3")
+kept2 = _j.loads((d / "cuts3" / "boxes.json").read_text())["spec"]
+assert {"p1", "w7", "p8"} <= set(kept2) and "p2" not in kept2 and "p7" not in kept2, sorted(kept2)
+print("ok shared iou")
