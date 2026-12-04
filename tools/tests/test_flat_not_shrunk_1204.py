@@ -32,3 +32,9 @@ assert P.resolve([piece], ok, K)["pieces"][0]["asset_id"] == want
 assert not P.lookup({"kind": "rug", "look": "rug"}, [dict(base, asset_id="r", size_m=[2.4, 1.6, 0.02],
                                                           dims_m=[0.03, 0.02, 0.02], tags=["rug"])], K, 0.0)
 print("ok")
+# the remake came out shrunk too: made a second time, under a third id
+recs2 = [dict(base, asset_id=want, size_m=[2.4, 1.6, 0.02], dims_m=[0.026, 0.013, 0.02]),
+         dict(base, asset_id=again, size_m=[2.4, 1.6, 0.02], dims_m=[0.024, 0.01, 0.02])]
+r3 = P.resolve([piece], recs2, K)["pieces"][0]
+assert r3["status"] == "generate" and r3["request"]["asset_id"] not in (want, again), r3
+print("ok again")

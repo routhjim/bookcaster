@@ -250,6 +250,7 @@ def seat_too_narrow(rec: dict) -> bool:
     return isinstance(w, (int, float)) and float(w) < SEAT_FIT_W_M
 
 
+REMAKES_MOST = 3    # how many times a shrunk thing is made again
 SHRUNK_K = 0.3      # a made thing whose footprint is under this share of the size it was made at came out shrunk
 
 
@@ -426,7 +427,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     thin_m = pole_thin_m(look) if d.get("sized_by") == "longest" else None
     aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem if piece.get("source") else "")
                     + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else "")
-                    + (f" thin {thin_m}" if thin_m else "") + (" remade" if piece.get("_remake") else ""))
+                    + (f" thin {thin_m}" if thin_m else "") + ((" remade" if piece["_remake"] in (True, 1) else f" remade {piece['_remake']}")
+                       if piece.get("_remake") else ""))
     tools = Path(tools or HERE.parent)
     work = Path(work or (C.UE_HOME / "lab" / "img3d_props"))
     name = kind.replace("_", " ")
@@ -708,13 +710,15 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 # the asset already made from that same picture serves, never a near match by words. So is a thing
                 # worn or carried: a kind that holds any object, where a near match by words is another object
                 want = generation_request(p, K)["asset_id"]
-                if any(r["asset_id"] == want and shrunk(r) for r in records):
+                n_ = 0
+                while n_ < REMAKES_MOST and any(r["asset_id"] == want and shrunk(r) for r in records):
                     # (the one made from it came out shrunk, a rug 3 cm across: it is made again, 12-04)
-                    p = dict(p, _remake=True)
+                    n_ += 1
+                    p = dict(p, _remake=n_)
                     want = generation_request(p, K)["asset_id"]
                 hits = [h for h in hits if h["asset_id"] == want] or \
                     [{"asset_id": want, "score": 1.0, "why": "made from this piece's own picture", "others": []}
-                     for r in records if r["asset_id"] == want
+                     for r in records if r["asset_id"] == want and not shrunk(r)
                      and not (K[p["kind"]].get("made_as") == "shell"
                               and shell_too_big(r.get("size_m"), K[p["kind"]].get("size_m")))
                      and not (K[p["kind"]].get("needs") == "seat" and seat_too_narrow(r))][:1]
