@@ -722,7 +722,9 @@ BARE_ASKS = {
     "floor": ("Locate a stretch of the room's bare floor with nothing on it: not a rug or carpet, not furniture, "
               "not a shadow under something." + _BOX_ONLY),
 }
-BARE_REV = 2      # 2: a patterned paper is a wall (rooms read before are read again)
+BARE_TRIES = 3    # the evenest patches tried beside the judge's own for each surface
+BARE_WHERE = {"wall": (0.0, 1.0, 0.08, 0.5), "low": (0.0, 1.0, 0.5, 0.72), "floor": (0.0, 1.0, 0.72, 1.0)}
+BARE_REV = 3      # 3: several patches tried; 2: a patterned paper is a wall (rooms read before are read again)
 # (a patterned paper is a wall's own surface: asked whether it was "a plain surface", the judge refused the study's
 # green damask, and its walls were a flat colour, 12-04)
 PLAIN_ASK = ("Is this picture all one surface of a wall or a floor: wallpaper (plain or patterned), plaster, wood "
@@ -745,18 +747,25 @@ def read_bare(picture: Path, ask) -> dict:
     # study's "bare wall" was its curtains, and its walls were hung with them)
     import world_land as WL
     tmp = Path(picture).with_name(Path(picture).stem + "_bare")
+    # each surface's candidates: the judge's box, then the evenest patches of where that surface is in a room's
+    # sheet; the first seen plain is kept (one box held a candlestick, and the study's papered walls were never cut)
+    cands = {}
+    for k in BARE_ASKS:
+        if k == "low" and not out["two"]:
+            continue
+        cands[k] = ([out[k]] if out[k] else []) + WL.even_patches(picture, BARE_WHERE[k], BARE_TRIES)
     cuts = {}
-    for k in BARE_ASKS:
-        if out[k] and (k != "low" or out["two"]):
-            b = out[k]
-            got = WL.swatch(picture, (b[0], b[2], b[1], b[3]), tmp / f"{k}.png")
+    for k, bs in cands.items():
+        for j, b in enumerate(bs):
+            got = WL.swatch(picture, (b[0], b[2], b[1], b[3]), tmp / f"{k}_{j}.png")
             if got:
-                cuts[k] = got[0]
-    seen = ask([{"id": k, "image": str(f), "max_new_tokens": 4, "ask": {"plain": PLAIN_ASK}} for k, f in cuts.items()]) \
-        if cuts else {}
+                cuts[f"{k}|{j}"] = (got[0], b)
+    seen = ask([{"id": c, "image": str(f), "max_new_tokens": 4, "ask": {"plain": PLAIN_ASK}}
+                for c, (f, _) in cuts.items()]) if cuts else {}
     for k in BARE_ASKS:
-        if k not in cuts or not str((seen.get(k) or {}).get("plain") or "").strip().lower().startswith("y"):
-            out[k] = None
+        ok = [c for c in sorted(cuts, key=lambda c: int(c.split("|")[1])) if c.split("|")[0] == k
+              and str((seen.get(c) or {}).get("plain") or "").strip().lower().startswith("y")]
+        out[k] = cuts[ok[0]][1] if ok else None
     out["checked"] = BARE_REV
     return out
 

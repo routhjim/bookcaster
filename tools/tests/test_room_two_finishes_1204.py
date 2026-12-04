@@ -56,7 +56,8 @@ pic = tmpd / "sheet.png"
 Image.new("RGB", (800, 450), (180, 160, 120)).save(pic)
 ans = {"bare": {"wall": "[50, 200, 400, 600]", "low": "none", "floor": "[0, 700, 500, 990]"}, "two": {"two": "Yes."},
        "wall": {"plain": "Yes"}, "floor": {"plain": "No, a rug."}}
-r = CO.read_bare(pic, lambda asks: {a["id"]: ans.get(a["id"]) for a in asks})
+r = CO.read_bare(pic, lambda asks: {a["id"]: ans.get(a["id"].split("|")[0] if "|" in a["id"] and a["id"].split("|")[1] == "0"
+                                                       else a["id"], {"plain": "no"}) for a in asks})
 # (the wall's patch was seen plain: kept; the floor's was a rug: none; no lower band was found)
 assert r["wall"] == [0.05, 0.2, 0.4, 0.6] and r["low"] is None and r["floor"] is None, r
 assert r["two"] is True and r["checked"] == CO.BARE_REV
@@ -133,3 +134,20 @@ assert outc.startswith("#"), outc
 g6 = WL.finish_room(plan, {"said": said2, "bare": {"checked": True}}, {}, {"roof": {"texture": str(fl), "tile_m": 1.0}})
 assert g6["materials"]["room_roof"]["like"] == "plaster" and "texture" not in g6["materials"]["room_roof"], g6["materials"]
 print("ok path")
+# the judge's patch refused (a candlestick in it), an even patch of the wall seen plain: that one is cut
+ans3 = {"bare": {"wall": "[50, 200, 400, 600]", "low": "none", "floor": "none"}, "two": {"two": "no"}}
+def judge3(asks):
+    out = {}
+    for a in asks:
+        if a["id"] in ans3:
+            out[a["id"]] = ans3[a["id"]]
+        elif a["id"] == "wall|0":
+            out[a["id"]] = {"plain": "No, a candlestick."}
+        elif a["id"].startswith("wall|"):
+            out[a["id"]] = {"plain": "Yes."}
+        else:
+            out[a["id"]] = {"plain": "no"}
+    return out
+r3 = CO.read_bare(pic, judge3)
+assert r3["wall"] and r3["wall"] != [0.05, 0.2, 0.4, 0.6] and r3["floor"] is None, r3
+print("ok tries")
