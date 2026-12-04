@@ -122,3 +122,17 @@ pr_, rest_ = PB.world_props({"period_words": ""}, pp, records=ready_)
 names_ = [p["name"] for p in rest_["parts"]]
 assert "fireplace" not in names_ and "mantelpiece" not in names_, names_   # (the made fireplace has its mantel)
 print("ok mantel")
+# a second thing of a kind the place already has is made as that one is: the same look, the same picture
+tw_plan = {"stage_m": [5, 4, 3], "spots": {"p6": {"at": [-1.5, 1.7]}},
+           "parts": [{"kind": "room", "name": "r", "at": [0, 0, 0], "size_m": [5, 4, 3]},
+                     {"kind": "block", "name": "bookshelf_west", "at": [-1.5, 1.7, 0], "size_m": [1.2, 0.4, 2.0]},
+                     {"kind": "block", "name": "bookshelf_east", "at": [1.5, 1.7, 0], "size_m": [1.2, 0.4, 2.0]},
+                     {"kind": "block", "name": "side_table", "at": [1.0, -0.5, 0], "size_m": [0.6, 0.6, 0.7]}]}
+tw_sp = {"period_words": "", "pieces": [{"id": "p6", "kind": "bookcase", "look": "glazed oak bookcase",
+                                         "source": "/x/p6.png"}]}
+w_ = PB.with_world(tw_sp, tw_plan)
+bk = [p for p in w_["pieces"] if p["kind"] == "bookcase"]
+assert len(bk) == 2 and bk[0]["look"] == bk[1]["look"] == "glazed oak bookcase", bk
+assert all(p.get("source") == "/x/p6.png" for p in bk), bk
+assert any(p["kind"] == "table" for p in w_["pieces"]), [p["kind"] for p in w_["pieces"]]   # (a known kind: itself)
+print("ok twins")

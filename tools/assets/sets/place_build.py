@@ -2041,17 +2041,22 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
             found.append((math.hypot(at[0], at[1]), P.generation_request(piece, K)["asset_id"] in have, i, piece))
             continue
         kd = (_thing_words(p.get("name") or "") or [""])[-1]
-        if wall_shaped(p, sz) and kd != "work_piece" and (L.PK.get(kd) or {}).get("placement") in ("floor", "wall"):
-            # a thing of a known kind the plan draws thin and long (a bookcase along a wall) is that thing, not a
-            # wall: a piece of its kind, facing the room (12-04: the study's second bookcase stood as a bare board)
+        if kd != "work_piece" and (L.PK.get(kd) or {}).get("placement") == "floor" or \
+                wall_shaped(p, sz) and kd != "work_piece" and (L.PK.get(kd) or {}).get("placement") == "wall":
+            # a thing of a known kind is that thing, not a plain solid nor a work piece of its own drawing: a piece of
+            # its kind, facing the room (12-04: the study's second bookcase stood as a bare board, then as an open
+            # shelf beside the first one's glazed doors). One the place has already of its kind is made as that one
+            # is, the same thing again (its look and its picture)
             fx = (-1.0 if at[0] > 0 else 1.0) if sz[0] < sz[1] else 0.0
             fy = 0.0 if fx else (-1.0 if at[1] > 0 else 1.0)
             mat = str(p.get("material") or "").replace("_", " ").strip()
+            twin = next((q for q in sp.get("pieces") or [] if q.get("kind") == kd and q.get("look")), None)
             piece = {"id": f"w{i}", "kind": kd, "look": kd + (f", of {mat}" if mat else "") + (f"; {per}" if per else ""),
                      "phrases": [], "against": "free", "longest_m": round(max(sz), 2),
                      "at_xy": [float(at[0]), float(at[1])], "facing_xy": [fx, fy], "_real": True, "_world_part": i,
                      **({"_seen_size_m": own_frame(p["size_m"][:3], [fx, fy])}
-                        if isinstance(p.get("size_m"), list) and len(p["size_m"]) >= 3 else {})}
+                        if isinstance(p.get("size_m"), list) and len(p["size_m"]) >= 3 else {}),
+                     **({"look": twin["look"], "_twin_of": twin["id"]} if twin else {})}
             found.append((math.hypot(at[0], at[1]), True, i, piece))
             continue
         if wall_shaped(p, sz):
@@ -2238,6 +2243,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
     sp["pieces"] = measured_pieces(sp["pieces"], depth)
+    # (and a twin its twin's picture and measured size, after the measuring: made once, the same thing twice)
+    by_id = {p.get("id"): p for p in sp["pieces"]}
+    sp["pieces"] = [dict(p, **{k: by_id[p["_twin_of"]][k] for k in ("source", "_seen_size_m") if by_id[p["_twin_of"]].get(k)})
+                    if p.get("_twin_of") in by_id else p for p in sp["pieces"]]
     if (depth or {}).get("eye"):
         sp["_sheet_eye"] = depth["eye"]          # (where the drawing was seen from: a camera stands there)
         sp["_sheet_hfov"] = depth.get("hfov_deg")
