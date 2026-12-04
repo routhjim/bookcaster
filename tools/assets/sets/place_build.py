@@ -1813,7 +1813,7 @@ def same_things(sp: dict, plan: dict) -> dict:
         if _raised(p) is not None:
             spot["z"] = round(_raised(p), 3)
         if isinstance(p.get("size_m"), list) and len(p["size_m"]) >= 2:
-            spot["size_m"] = [float(v) for v in p["size_m"][:2]]       # (how much floor it takes: front_clear)
+            spot["size_m"] = [float(v) for v in p["size_m"][:3]]       # (how much floor it takes: front_clear)
         if p.get("yaw_deg") is not None:
             yaw = math.radians(float(p["yaw_deg"]))
             spot["facing"] = [round(-math.sin(yaw), 3), round(-math.cos(yaw), 3)]
@@ -2089,7 +2089,11 @@ def with_world(sp: dict, plan: dict, sources=None) -> dict:
     spots = plan.get("spots") or {}
     sp["pieces"] = [dict(p, at_xy=[float(v) for v in spots[p["id"]]["at"][:2]],
                          **({"facing_xy": spots[p["id"]]["facing"]} if spots[p["id"]].get("facing") else {}),
-                         **({"at_z": spots[p["id"]]["z"]} if spots[p["id"]].get("z") is not None else {}))
+                         **({"at_z": spots[p["id"]]["z"]} if spots[p["id"]].get("z") is not None else {}),
+                         # (as big as the plan drew it from the drawing: the study's "large writing desk" was made
+                         # at a desk's usual size and stood as a small cabinet among its chairs, 12-04)
+                         **({"_seen_size_m": spots[p["id"]]["size_m"]} if len(spots[p["id"]].get("size_m") or []) == 3
+                            and not p.get("_seen_size_m") else {}))
                     if p.get("id") in spots and p.get("kind") != "terrain" else p
                     for p in sp.get("pieces") or [] if p.get("kind") != "terrain"] + props
     # (a thing the plan stands on its solids, a mantel, a desk, stands there: it hangs on no post)
