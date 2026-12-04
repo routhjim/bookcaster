@@ -186,3 +186,10 @@ pf = PB.bare_walls({"parts": [{"kind": "room", "size_m": [5, 4, 3]}], "materials
                    {"_sheet_png": str(fs)}, {"boxes": {"p1": [0.5, 0.1, 0.62, 0.5]}})
 assert pf["materials"]["room_floor"].get("texture"), pf["materials"]["room_floor"]
 print("ok free floor")
+# a ceiling finished "as the walls" wears the walls' material
+(tmpd / "world_sheet.said.txt").write_text("A room. The floor is wide oak boards. The ceiling is low, finished in the same grey wood as the walls.")
+pr = PB.bare_walls({"parts": [{"kind": "room", "size_m": [5, 4, 3]}], "materials": {"room_wall": {"like": "plaster"},
+                    "room_floor": {"like": "planks"}, "room_roof": {"like": "plaster", "color": "#463c28"}}},
+                   {"_sheet_png": str(fs)}, {"boxes": {"p1": [0.5, 0.1, 0.62, 0.5]}})
+assert pr["materials"]["room_roof"] == pr["materials"]["room_wall"], pr["materials"]
+print("ok roof as walls")

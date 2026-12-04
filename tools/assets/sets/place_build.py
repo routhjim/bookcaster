@@ -2315,6 +2315,7 @@ def blocked(pieces: list, depth: dict | None) -> list:
     return out
 
 
+SIDE_K = (0.7, 1.3)      # a side wall's thing: its kind's footprint scaled by its height, within these
 HUNG_DEEP_M = 0.5        # a thing the drawing shows hung on a wall stands no deeper off it than this
 
 
@@ -2353,6 +2354,10 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
             deep = min(sz[1], 1.0)                  # (its depth off the wall: a kind's ratio can make it deep)
             xy[ax] = round(sg * (half - deep / 2 - 0.02), 3)
         q = dict(p, at_xy=[round(v, 3) for v in xy], _measured=True)
+        if isinstance(q.get("hangs_m"), (int, float)) and not t.get("raised_m") and p.get("kind") != "window":
+            # the drawing has it down to the floor: the plan's hanging height is dropped (the quarters' curtain, hung
+            # from 2 m by the plan and 2.5 m long, showed half a metre of itself under the ceiling, 12-04)
+            q.pop("hangs_m")
         if p.get("at_xy") and p.get("at_z") is None:
             moved[p.get("id")] = (list(p["at_xy"][:2]), q["at_xy"])
         if t.get("facing"):
@@ -2375,7 +2380,9 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
                 # seen near edge on, a thing against a side wall gives its height and no footprint: its kind's, to that
                 # height (the study's side bookcase was measured 0.41 by 0.18 m; no shape fitted it, and it was left
                 # out of its set, 12-04)
-                k_ = q["_seen_size_m"][2] / float(ks[2])
+                # (scaled by its height within SIDE_K: a fold-down table measured with the half metre it is raised
+                # off the floor came out 2.3 by 1.5 m, 12-04)
+                k_ = min(max(q["_seen_size_m"][2] / float(ks[2]), SIDE_K[0]), SIDE_K[1])
                 q["_seen_size_m"][:2] = [round(float(ks[0]) * k_, 3), round(float(ks[1]) * k_, 3)]
                 if W and D:                         # (its back to the wall at that depth)
                     ax, sg = WALL_SIDE[wall]
@@ -2547,7 +2554,11 @@ def bare_walls(plan: dict, sp: dict, depth: dict | None) -> dict:
     # ... and its floor the drawing's own bare floor, where nothing stands (the quarters' grey waxed boards were laid
     # as orange planks: a floor's named wood stood for its colour, 12-04)
     sd = Path(png).with_name("world_sheet.said.txt")
-    near = WLD.said_colour(sd.read_text(), "floor") if sd.exists() else None
+    said = sd.read_text() if sd.exists() else ""
+    near = WLD.said_colour(said, "floor") if said else None
+    # (a ceiling the drawing's words finish "as the walls" wears the walls': the quarters' was a brown guess, 12-04)
+    if got and "room_roof" in mats and re.search(r"\bas the walls?\b", WLD.said_statement(said, "roof")):
+        mats["room_roof"] = dict(mats["room_wall"])
     fl = WLD.free_patch(png, FLOOR_BAND, list(bx.values()), Path(png).with_name("world_sheet_swatches") / "floor_free.png",
                         near=near)
     if fl and "room_floor" in mats and not mats["room_floor"].get("texture"):
