@@ -97,3 +97,10 @@ pcs3 = PB.blocked([{"id": "w1", "kind": "work_piece", "at_xy": [0.0, 3.0], "_see
                   {"eye": [0.3, -2.8, 1.4], "hfov_deg": 65, "room_m": [5, 7, 3], "boxes": {"w1": fpb, "p3": ckb}})
 assert "hangs_m" not in pcs3[1] and abs(pcs3[1]["at_z"] - 1.6) < 1e-6, pcs3[1]
 print("ok hung on host")
+# a room's fill light in its drawing's colour: a grey drawing near daylight, a warm one a lamp's
+from PIL import Image as _I
+import tempfile as _t, os as _o
+_d = _t.mkdtemp()
+_I.new("RGB", (64, 36), (90, 90, 92)).save(_o.path.join(_d, "g.png")); _I.new("RGB", (64, 36), (120, 80, 40)).save(_o.path.join(_d, "w.png"))
+assert PB.sheet_kelvin(_o.path.join(_d, "g.png")) > 6000 and PB.sheet_kelvin(_o.path.join(_d, "w.png")) == 2700 and PB.sheet_kelvin("/no.png") is None
+print("ok kelvin")

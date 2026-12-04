@@ -2479,6 +2479,23 @@ def desk_chairs(pieces: list) -> list:
     return out
 
 
+SHEET_K = (2700, 7500)       # a room's fill light is kept between these, its drawing's own light's colour
+
+
+def sheet_kelvin(png) -> int | None:
+    """The colour of a drawn room's light, as its drawing has it: its middle red over its middle blue, as a colour
+    temperature (a grey drawing near daylight's, a warm one toward a lamp's). (12-04: the space quarters, grey steel
+    in their drawing, were lit by a warm fill and stood beige.) None without the drawing."""
+    try:
+        from PIL import Image, ImageStat
+        st = ImageStat.Stat(Image.open(png).convert("RGB").resize((96, 54)))
+    except Exception:                    # noqa: BLE001  (no drawing: the fill's own colour)
+        return None
+    r, _, b = st.median
+    rb = (r + 1.0) / (b + 1.0)
+    return int(max(SHEET_K[0], min(SHEET_K[1], 6500 - (rb - 1.0) * 6000)))
+
+
 def bare_walls(plan: dict, sp: dict, depth: dict | None) -> dict:
     """A drawn room's walls wear their drawing's own wall: the evenest patch of its upper wall that none of the
     things the drawing shows stands over (their boxes, the windows'), cut into a tile (scenes/world_land.py
@@ -2692,7 +2709,8 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
         fill = [{"type": "point", "position": [round(-st[0] / 2 + st[0] * (i + 0.5) / nx, 3),
                                                 round(-st[1] / 2 + st[1] * (j + 0.5) / ny, 3),
                                                 round(max(1.8, float(st[2]) - 0.5), 3)],
-                 "lumens": INSIDE_FILL_LM if dark else INSIDE_FILL_LM * 2, "kelvin": INSIDE_FILL_K if dark else 4500,
+                 "lumens": INSIDE_FILL_LM if dark else INSIDE_FILL_LM * 2,
+                 "kelvin": sheet_kelvin(spec.get("_sheet_png")) or (INSIDE_FILL_K if dark else 4500),
                  "radius_m": 8.8, "source_radius_m": 0.3, "shadows": True} for i in range(nx) for j in range(ny)]
         # ... and a little haze in the air: lamp light is seen in it, and the far wall stands back from the near things
         out["lights"] = [{"type": "sky", "intensity": INSIDE_SKY}, dict(INSIDE_HAZE)] + own + w["lights"] + fill
