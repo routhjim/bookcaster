@@ -702,7 +702,9 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
             fq, lq, rq = bq, np.array([bq[0] - abs(rq[0] - lq[0]) * k / 2, yo, 0.0]), np.array([bq[0] + abs(rq[0] - lq[0]) * k / 2, yo, 0.0])
             foot = bv * (yo / den)
             raised[key] = round(float(bq[2]), 3)
-        width = max(0.2, float(abs(rq[0] - lq[0])))
+        # (its width the floor's distance between its bottom corners, not across the picture alone: a bookcase
+        # against a side wall, seen near edge on, was measured 0.38 m wide, its depth taken for its width, 12-04)
+        width = max(0.2, float(math.hypot(rq[0] - lq[0], rq[1] - lq[1])))
         # its top: the ray through the box's top middle, at the depth of its front foot
         tv = ray(intr, (x0 + x1) / 2, y0)
         tq = to_room((tv * ((foot @ axes[1]) / max(1e-6, tv @ axes[1])))[None], axes, d)[0]
