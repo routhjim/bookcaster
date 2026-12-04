@@ -2435,7 +2435,8 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     # armchair, its box shared, was the library's plain grey one where its drawing has a dark frame and a patterned
     # seat (12-04)
     sp["pieces"] = [dict(p, look=f"{p['look'].split(';')[0].rstrip('. ')}, {sw}" + (";" + p["look"].split(";", 1)[1]
-                                                                                     if ";" in p["look"] else ""))
+                                                                                     if ";" in p["look"] else ""),
+                         _own_words=True)       # (made from them: no near match of words stands for it)
                     if not p.get("source") and p.get("look") and p.get("kind") not in ("work_piece", "terrain")
                     and (sw := sheet_words(sp.get("_sheet_shows"), p.get("kind") or "")) and sw not in p["look"]
                     else p for p in sp["pieces"]]

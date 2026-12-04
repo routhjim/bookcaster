@@ -136,3 +136,8 @@ assert len(bk) == 2 and bk[0]["look"] == bk[1]["look"] == "glazed oak bookcase",
 assert all(p.get("source") == "/x/p6.png" for p in bk), bk
 assert any(p["kind"] == "table" for p in w_["pieces"]), [p["kind"] for p in w_["pieces"]]   # (a known kind: itself)
 print("ok twins")
+# a work piece host is as tall as its own model (it has no kind's height): the clock on a 1.74 m fireplace
+fire_wp = dict(fire, kind="work_piece", size_m=[2.1, 1.27, 1.74], rect=(-1.05, 2.13, 1.05, 3.4))
+ck3 = L.pinned_on(ctx, "clock", (0.0, 2.87), {"fire": fire_wp})
+assert ck3["on"] == "fire" and abs(ck3["on_z_m"] - 1.74) < 1e-6, ck3
+print("ok work host")

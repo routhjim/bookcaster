@@ -169,6 +169,12 @@ def load_records(library=None):
                 if a and sp.parent.name not in used.setdefault(a, []):
                     used[a].append(sp.parent.name)
     recs = []
+    cache_p = root.parent / "_albedo_cache.json"
+    try:
+        cache = json.loads(cache_p.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    n_cache = len(cache)
     for f in sorted(root.glob("*/asset.json")) + sorted((root.parent / "vehicle").glob("*/asset.json")):
         try:
             d = json.loads(f.read_text())
@@ -192,8 +198,14 @@ def load_records(library=None):
                      "source": d.get("source", ""), "replaces": d.get("replaces") or spec.get("replaces"),
                      "ok": "not_passed" not in status and "delete" not in status,
                      "checks": d.get("checks_passed", True) is not False, "used_in_sets": used.get(aid, []),
-                     "albedo_lab": d.get("albedo_lab") or (d.get("albedo") or {}).get("median_lab"),
+                     "albedo_lab": d.get("albedo_lab") or (d.get("albedo") or {}).get("median_lab")
+                     or texture_lab(f.parent, cache),
                      "from_cut": from_cut(root.parent, aid)})
+    if len(cache) != n_cache:
+        try:
+            cache_p.write_text(json.dumps(cache))
+        except OSError:
+            pass
     # a remade record hides the one it replaces only when the remake passed its own checks
     replaced = {r["replaces"]: r["asset_id"] for r in recs if r["replaces"] and r["ok"] and r["checks"]}
     for r in recs:
@@ -215,6 +227,45 @@ def record_kinds(rec, K=None, table=None):
     ks = by_id | {k for k in by_words if any(satisfies(k, i, K) for i in by_id)} if by_id else by_words
     # only the most specific kinds stay: a wing-back is not also listed as a plain chair
     return sorted(k for k in ks if not any(o != k and satisfies(o, k, K) for o in ks))
+
+
+def _srgb_lab(rgb) -> tuple:
+    """An sRGB colour (0-255) as CIE Lab (D65)."""
+    def lin(c):
+        c = c / 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(float(v)) for v in rgb[:3])
+    x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+
+    def fn(t):
+        return t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+    fx, fy, fz = fn(x), fn(y), fn(z)
+    return (round(116 * fy - 16, 1), round(500 * (fx - fy), 1), round(200 * (fy - fz), 1))
+
+
+def texture_lab(asset_dir: Path, cache: dict):
+    """A made thing's colour (Lab) as its base-colour texture has it (its median), cached by the texture's time;
+    None without one. (Records with no colour of their own matched any colour the words asked: a grey armchair
+    stood for a dark brown patterned one, 12-04.)"""
+    tex = sorted(Path(asset_dir).glob("textures/*BaseColor*.png"))
+    if not tex:
+        return None
+    key, mt = str(tex[0]), tex[0].stat().st_mtime
+    hit = cache.get(key)
+    if hit and hit[0] == mt:
+        return hit[1]
+    try:
+        from PIL import Image
+        im = Image.open(tex[0]).convert("RGB").resize((48, 48))
+        px = sorted(im.getdata(), key=lambda p: sum(p))
+        px = [p for p in px if sum(p) > 30] or px                   # (the atlas's black gaps are no colour)
+        lab = list(_srgb_lab(px[len(px) // 2]))
+    except Exception:                       # noqa: BLE001  (an unreadable texture: no colour known)
+        return None
+    cache[key] = [mt, lab]
+    return lab
 
 
 def _lab_of_words(tokens):
@@ -761,7 +812,7 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 hits = [h for h in hits if "panorama_shell" in (next((r for r in records
                         if r["asset_id"] == h["asset_id"]), {}).get("tags") or [])
                         and not next((r for r in records if r["asset_id"] == h["asset_id"]), {}).get("panorama_people")]
-            elif p.get("source") or p.get("_dressing") or K[p["kind"]].get("sized_by") == "longest" or \
+            elif p.get("source") or p.get("_dressing") or p.get("_own_words") or K[p["kind"]].get("sized_by") == "longest" or \
                     K[p["kind"]].get("made_as") == "world" or p.get("kind") == "bystander" or \
                     (isinstance(p.get("relief"), dict) and p["relief"].get("solid")):
                 # (and a piece built from plain solids for this place, places/piece_parts.py: that build serves)

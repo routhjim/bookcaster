@@ -87,3 +87,11 @@ rq = P.generation_request(fm, K)
 sp_ = next(st for st in rq["plan"]["steps"] if st["step"] == "spec")["spec"]
 assert sp_.get("fit_box") and "longest_m" not in sp_ and sp_["size_m"] == [2.7, 1.2, 1.6], sp_
 print("ok box")
+# a piece made from its drawing's words takes no near match of words: made as said
+ow = {"id": "p7", "kind": "armchair", "look": "armchair, dark brown and patterned", "_own_words": True}
+grey = dict(base, asset_id="armchair_grey", tags=["armchair"], description="armchair: armchair", size_m=[0.85, 0.85, 1.0],
+            dims_m=[0.85, 0.85, 1.0], checks=True)
+ro = P.resolve([ow], [grey], K)["pieces"][0]
+assert ro["status"] == "generate", ro
+assert P._srgb_lab((255, 255, 255))[0] > 99 and abs(P._srgb_lab((128, 128, 128))[1]) < 1
+print("ok own words")
