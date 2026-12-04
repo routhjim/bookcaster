@@ -749,7 +749,7 @@ SHEET_SAID = ("The finished film set of a place{hour}, {period}drawn rich and fu
 SHEET_SAID_INSIDE = ("The finished film set of a place indoors{hour}, {period}drawn rich and full of things: {said} "
                      "Seen from where its fourth wall would be, at eye level, a wide view of the whole room: the "
                      "floor clear in the middle, the back wall and both side walls with every thing named standing "
-                     "whole and clear to see, none left out, the roof's timbers overhead. Empty: no people. {style}")
+                     "whole and clear to see, none left out, the ceiling overhead. Empty: no people. {style}")
 SHEET_SIZE = (1344, 768)
 # a flat thing's own picture, seen from straight above (story_keys flat_pieces)
 FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: the whole of it filling the picture "
