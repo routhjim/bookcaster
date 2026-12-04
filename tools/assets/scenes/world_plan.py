@@ -851,6 +851,8 @@ def inputs_key(spec: dict, concept: dict | None, time: str, mood: str = "", peri
     asked every place's plan again). WORLD_ASK_REV is raised by hand when a change must reach the plans made."""
     s = spec.get("sheet", spec)
     mine = {k: v for k, v in s.items() if not str(k).startswith("_")}
+    # (where the sheet shows its surfaces bare is for the finish, cut after the plan: no new plan for it)
+    concept = {k: v for k, v in concept.items() if k != "bare"} if isinstance(concept, dict) else concept
     return hashlib.sha256(json.dumps([WORLD_ASK_REV, mine, concept, time, mood, period], sort_keys=True,
                                      default=str).encode()).hexdigest()[:24]
 
