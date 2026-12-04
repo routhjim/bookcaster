@@ -252,7 +252,15 @@ def finish_room(plan: dict, read: dict, cols: dict = None, swatches: dict = None
         m = f"room_{k}"
         said = said_finish(read.get("said") or read.get("ground") or "", k) if k != "roof" and k not in swatches \
             and checked else None
-        if said:
+        floor_said = said_finish(read.get("said") or read.get("ground") or "", "floor") if k == "floor" else None
+        if floor_said and k in swatches:
+            # a floor is seen at a slant in its drawing: cut out, its boards ran askew and its shadows tiled into
+            # blotches (12-04). The material its words name, in the colour of the bare patch
+            mats[m] = {"like": floor_said, "grime": 0.1}
+            col = patch_colour(swatches[k].get("texture"))
+            if col:
+                mats[m].update(color=_lit(col, 70.0))
+        elif said:
             # no bare stretch of it in the drawing: the surface its words name, in that material's own look (the
             # colour of a fixed part of the picture was the curtains' or the chimney's)
             mats[m] = {"like": said, "grime": 0.1}
@@ -274,6 +282,17 @@ def finish_room(plan: dict, read: dict, cols: dict = None, swatches: dict = None
     # (the ground the room stands on shows through at its floor's own level: it is the floor's too)
     ground = [dict(g, material="room_floor") if not i else dict(g) for i, g in enumerate(plan.get("ground") or [])]
     return dict(plan, materials=mats, ground=ground, parts=[room if p is rooms[0] else p for p in plan["parts"]])
+
+
+def patch_colour(path) -> str | None:
+    """The middle colour of a cut patch (its median), or None."""
+    try:
+        from PIL import Image
+        im = Image.open(path).convert("RGB").resize((32, 32))
+    except Exception:                     # noqa: BLE001  (no patch: no colour)
+        return None
+    px = sorted(im.getdata(), key=sum)
+    return "#%02x%02x%02x" % px[len(px) // 2]
 
 
 def _lit(hexc: str, least: float = 70.0) -> str:

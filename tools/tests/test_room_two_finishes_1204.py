@@ -81,3 +81,13 @@ assert g2["parts"][0]["dado"]["material"] == "room_wall_low" and g2["materials"]
 c = {"shows": ["desk"], "said": "a study"}
 assert WPL.inputs_key({}, c, "", "", "") == WPL.inputs_key({}, dict(c, bare={"wall": [0, 0, 1, 1]}), "", "", "")
 print("ok")
+
+# a floor cut from the drawing is laid as the material its words name, in the patch's colour, not as the patch
+fl = tmpd / "floor.png"
+Image.new("RGB", (64, 64), (120, 80, 50)).save(fl)
+g3 = WL.finish_room(plan, {"said": said, "bare": {"checked": True}}, {},
+                    {"floor": {"texture": str(fl), "tile_m": 0.6}, "wall": {"texture": "w.png", "tile_m": 1.0}})
+m3 = g3["materials"]["room_floor"]
+assert m3["like"] == "planks" and "texture" not in m3 and m3["color"].startswith("#"), m3
+assert g3["materials"]["room_wall"]["texture"] == "w.png"         # (a wall faces the viewer: its patch is laid)
+print("ok floor")
