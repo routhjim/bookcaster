@@ -2091,6 +2091,7 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
             (f"; {per}" if per else "")
         yaw = math.radians(float(p.get("yaw_deg") or 0.0))
         piece = {"id": f"w{i}", "kind": "work_piece", "look": look, "phrases": [], "against": "free",
+                 **({"_sheet_said": True} if said_ else {}),
                  "longest_m": round(max(sz), 2), "at_xy": [float(at[0]), float(at[1])],
                  "facing_xy": [round(-math.sin(yaw), 3), round(-math.cos(yaw), 3)] if p.get("yaw_deg") else [0.0, -1.0],
                  "_real": True, "_world_part": i}

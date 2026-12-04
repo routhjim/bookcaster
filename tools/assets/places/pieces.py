@@ -268,6 +268,25 @@ def texture_lab(asset_dir: Path, cache: dict):
     return lab
 
 
+def _lab_srgb(lab) -> list:
+    """CIE Lab (D65) as sRGB 0-255."""
+    L, a, b = (float(v) for v in lab)
+    fy = (L + 16) / 116
+    fx, fz = fy + a / 500, fy - b / 200
+
+    def inv(t):
+        return t ** 3 if t ** 3 > 0.008856 else (t - 16 / 116) / 7.787
+    x, y, z = inv(fx) * 0.95047, inv(fy), inv(fz) * 1.08883
+    r = 3.2406 * x - 1.5372 * y - 0.4986 * z
+    g = -0.9689 * x + 1.8758 * y + 0.0415 * z
+    b_ = 0.0557 * x - 0.2040 * y + 1.0570 * z
+
+    def gam(c):
+        c = max(0.0, min(1.0, c))
+        return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1 / 2.4) - 0.055
+    return [int(round(255 * gam(c))) for c in (r, g, b_)]
+
+
 def _lab_of_words(tokens):
     labs = [COLOURS[t] for t in tokens if t in COLOURS]
     if not labs:
@@ -321,7 +340,7 @@ NEAR_SIZE_OFF_K = 0.15   # ... and for a near match by words, made for another p
 SIZE_OFF_K = 0.15   # a made thing whose height is off the height it is wanted at by more than this share
 
 
-def off_size(rec: dict, want_m: list, k: float = None, longest: float = None) -> bool:
+def off_size(rec: dict, want_m: list, k: float = None, longest: float = None, footprint: bool = True) -> bool:
     """A library record made at another height than the one it is wanted at now (its measured height against the
     size asked): not placed, made at the size wanted."""
     d = rec.get("dims_m")
@@ -335,7 +354,8 @@ def off_size(rec: dict, want_m: list, k: float = None, longest: float = None) ->
     # (its height, and its footprint's longest side: a 1.0 m library desk stood for a 1.5 m one, the things put on
     # it hanging off its back, 12-04)
     long_w, long_d = max(float(v) for v in want_m[:2]), max(float(v) for v in d[:2])
-    return abs(float(d[2]) / float(want_m[2]) - 1.0) > k or (long_w > 0 and abs(long_d / long_w - 1.0) > k)
+    return abs(float(d[2]) / float(want_m[2]) - 1.0) > k or \
+        (footprint and long_w > 0 and abs(long_d / long_w - 1.0) > k)
 
 
 def from_cut(library: Path, aid: str) -> bool:
@@ -417,9 +437,10 @@ def lookup(piece, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted=F
     # (made at another size than it is wanted at is no match: the study's 1.16 m armchair, wanted 0.9, 12-04)
     want_ = generation_request(piece, K).get("want_m") if piece.get("kind") in K and \
         K[piece["kind"]].get("sized_by") != "longest" else None
+    fp_ = piece.get("kind") in K and (boxy(piece["kind"], K) or piece["kind"] == "work_piece")
     out = [s for s in (score_record(piece, r, K, table, allow_scripted) for r in records
                        if not shrunk(r) and not r.get("from_cut")
-                       and not (want_ and off_size(r, want_, NEAR_SIZE_OFF_K))) if s]
+                       and not (want_ and off_size(r, want_, NEAR_SIZE_OFF_K, footprint=fp_))) if s]
     out = [s for s in out if s["score"] >= threshold]
     # equal scores: a piece an accepted set already uses first, then one that passed its checks, then by id
     return sorted(out, key=lambda s: (-s["score"], not s["why"]["used_in_sets"], not s["why"]["checks_passed"],
@@ -527,6 +548,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
                     + (f" thin {thin_m}" if thin_m else "") + ((" remade" if piece["_remake"] in (True, 1) else f" remade {piece['_remake']}")
                        if piece.get("_remake") else "")
                     + (" at " + " ".join(f"{float(v):.2f}" for v in piece["_at_size"]) if piece.get("_at_size") else "")
+                    + (" tinted" if (piece.get("_own_words") or piece.get("_sheet_said"))
+                       and _lab_of_words(_tokens(piece.get("look") or "")) else "")
                     + (" fit " + " ".join(f"{float(v):.2f}" for v in piece["_seen_size_m"])
                        if boxy(kind, K) and len(piece.get("_seen_size_m") or []) == 3 else ""))
     tools = Path(tools or HERE.parent)
@@ -561,6 +584,10 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
             "source": "generated", "piece_kind": kind, "look": look}
     if boxy(kind, K):
         spec["fit_box"] = True
+    # (a thing its place's drawing describes, made in the colour its words name: the shape model pales it)
+    want_lab = _lab_of_words(_tokens(look)) if (piece.get("_own_words") or piece.get("_sheet_said")) else None
+    if want_lab:
+        spec["tint_rgb"] = _lab_srgb(want_lab)
     if d.get("sized_by") == "longest":
         # (shaped at the coarser setting: it is small in any frame, and the finer one took eight minutes a thing)
         # ... and it keeps the generator's own front (-Y): the rule that takes a piece's flat end for its back is
@@ -827,8 +854,11 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 size_ = generation_request(p, K).get("want_m")
                 lng_ = p.get("longest_m") if K[p["kind"]].get("sized_by") == "longest" \
                     and len(p.get("_seen_size_m") or []) != 3 else None
+                # (its footprint only where it is stretched to one, a box of furniture: the shape model's own
+                # proportions stand for the rest, and an armchair 0.68 m wide for 0.8 was made again and again)
+                fp_ = boxy(p["kind"], K) or p["kind"] == "work_piece"
                 if (K[p["kind"]].get("sized_by") != "longest" or lng_ or len(p.get("_seen_size_m") or []) == 3) and \
-                        any(r["asset_id"] == want and off_size(r, size_, longest=lng_) for r in records):
+                        any(r["asset_id"] == want and off_size(r, size_, longest=lng_, footprint=fp_) for r in records):
                     # (made at another size than it is wanted at now: the study's chairs, made 1.12 and 1.16 m
                     # tall from an older reading of the drawing, stood over its 0.75 m desk, 12-04)
                     p = dict(p, _at_size=size_)

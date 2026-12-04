@@ -95,3 +95,12 @@ ro = P.resolve([ow], [grey], K)["pieces"][0]
 assert ro["status"] == "generate", ro
 assert P._srgb_lab((255, 255, 255))[0] > 99 and abs(P._srgb_lab((128, 128, 128))[1]) < 1
 print("ok own words")
+# a thing its drawing describes is made in the colour its words name (tinted), under its own id
+tw_ = {"id": "p6", "kind": "bookcase", "look": "tall bookcase, wood, dark brown", "_own_words": True}
+rq_ = P.generation_request(tw_, K)
+sp2 = next(st for st in rq_["plan"]["steps"] if st["step"] == "spec")["spec"]
+assert sp2["tint_rgb"] == P._lab_srgb(P.COLOURS["brown"]) and rq_["asset_id"] != P.generation_request(
+    dict(tw_, _own_words=False), K)["asset_id"]
+assert "tint_rgb" not in next(st for st in P.generation_request(dict(tw_, _own_words=False), K)["plan"]["steps"]
+                              if st["step"] == "spec")["spec"]
+print("ok tint")
