@@ -1751,6 +1751,105 @@ def own_parts(sp: dict, plan: dict) -> dict:
     return dict(plan, parts=keep)
 
 
+# words naming one kind of thing (a spec's "bookcase" is the plan's "bookshelf_west")
+SAME_THING = {"bookshelf": "bookcase", "bookshelves": "bookcase", "shelves": "bookcase", "shelf": "bookcase",
+              "carpet": "rug", "mat": "rug", "settee": "sofa", "couch": "sofa", "cupboard": "cabinet",
+              "wardrobe": "cabinet", "armoire": "cabinet", "cot": "bed", "bedstead": "bed", "hearth": "fireplace"}
+
+
+def _thing_words(name: str) -> list:
+    ws = re.sub(r"[^a-z ]", " ", str(name).replace("_", " ").lower()).split()
+    ws = [w for w in ws if w not in ("west", "east", "north", "south", "left", "right", "back", "front", "centre",
+                                     "center", "small", "large", "big", "old", "main")]
+    def one(w):
+        s = w[:-1] if w.endswith("s") and len(w) > 3 and not w.endswith("ss") else w
+        return SAME_THING.get(w) or SAME_THING.get(s) or s
+    return [one(w) for w in ws]
+
+
+def same_things(sp: dict, plan: dict) -> dict:
+    """The plan less the floor parts that are a spec piece over again, each such piece standing where that part
+    stands (the plan's parts are laid out together from the place's drawing; its spots for the pieces are not).
+    A piece and a part are one thing when the part's last word is the piece's (a "writing_desk" part and a
+    "writing_desk" or "desk" piece; a "bookshelf_west" part and a "bookcase" piece). (12-03: the Baker Street
+    study was built twice over: two desks, three chairs, the plan's rug a floor of its own, the desk on the
+    armchair; and nothing stood where the drawing had it.)"""
+    parts = list(plan.get("parts") or [])
+    spots = dict(plan.get("spots") or {})
+    taken = set()
+    for pc in sp.get("pieces") or []:
+        if pc.get("kind") in ("terrain",) or not pc.get("id"):
+            continue
+        pw = _thing_words(pc.get("kind") or "")
+        if not pw:
+            continue
+        here = (spots.get(pc["id"]) or {}).get("at")
+        best = None
+        for i, p in enumerate(parts):
+            at = p.get("at")
+            if i in taken or p.get("kind") == "room" or not isinstance(at, list) or len(at) < 2:
+                continue
+            if len(at) > 2 and abs(float(at[2] or 0)) > 0.05:            # (what stands on something else)
+                continue
+            nw = _thing_words(p.get("name") or "")
+            if not nw or nw[-1] != pw[-1]:
+                continue
+            d = math.hypot(at[0] - here[0], at[1] - here[1]) if here else 0.0
+            if best is None or d < best[0]:
+                best = (d, i)
+        if best is None:
+            continue
+        p = parts[best[1]]
+        taken.add(best[1])
+        spot = {"at": [float(p["at"][0]), float(p["at"][1])]}
+        if p.get("yaw_deg") is not None:
+            yaw = math.radians(float(p["yaw_deg"]))
+            spot["facing"] = [round(-math.sin(yaw), 3), round(-math.cos(yaw), 3)]
+        elif (spots.get(pc["id"]) or {}).get("facing"):
+            spot["facing"] = spots[pc["id"]]["facing"]
+        spots[pc["id"]] = spot
+    return dict(plan, parts=[p for i, p in enumerate(parts) if i not in taken], spots=spots)
+
+
+def curtains_aside(plan: dict) -> dict:
+    """A curtain the plan hangs in front of one of its room's windows hangs beside it, drawn back (12-03: the
+    Baker Street study's two curtains stood right over its two windows, and the room had none to be seen)."""
+    rooms = [p for p in plan.get("parts") or [] if p.get("kind") == "room" and isinstance(p.get("size_m"), list)]
+    if not rooms:
+        return plan
+    rm = rooms[0]
+    ox, oy = (float(v) for v in (rm.get("at") or [0, 0])[:2])
+    w, d = float(rm["size_m"][0]), float(rm["size_m"][1])
+    wins = []
+    for wn in rm.get("windows") or []:
+        s, a, wd = wn.get("side"), float(wn.get("at_m") or 0), float(wn.get("width_m") or 1.0)
+        if s in ("west", "east"):
+            wins.append(("y", ox + (-w / 2 if s == "west" else w / 2), oy + a, wd))
+        elif s == "north":
+            wins.append(("x", oy + d / 2, ox + a, wd))
+    out, used = [], {}
+    for p in plan.get("parts") or []:
+        at, sz = p.get("at"), p.get("size_m")
+        if not re.search(r"curtain|drape", str(p.get("name") or ""), re.I) or not isinstance(at, list) \
+                or not isinstance(sz, list) or len(at) < 2 or len(sz) < 2:
+            out.append(p)
+            continue
+        for k, (ax, wall, mid, wd) in enumerate(wins):
+            across, along = (at[0], at[1]) if ax == "y" else (at[1], at[0])
+            span = float(sz[1] if ax == "y" else sz[0])
+            if abs(across - wall) > 0.6 or abs(along - mid) >= (wd + span) / 2:
+                continue
+            side = 1 if used.get(k, 0) % 2 == 0 else -1        # (a second curtain of one window: its other side)
+            used[k] = used.get(k, 0) + 1
+            new = mid + side * (wd / 2 + span / 2)
+            at = list(at)
+            at[1 if ax == "y" else 0] = round(new, 3)
+            p = dict(p, at=at)
+            break
+        out.append(p)
+    return dict(plan, parts=out)
+
+
 def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
     """(the pieces to make for the plan's things, the plan less the solids whose model is in the library).
     `sources`: {piece id: picture}, each thing's own picture cut from the place's sheet (scenes/concept.py
@@ -1806,7 +1905,7 @@ def with_world(sp: dict, plan: dict, sources=None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
     piece the plan gives a spot stands there."""
-    plan = own_parts(sp, plan)
+    plan = curtains_aside(same_things(sp, own_parts(sp, plan)))
     props, plan = world_props(sp, plan, sources=sources)
     sp = dict(sp, kind="outdoors", openings=[], outside="", _open_top=True, _edge_m=STAGE_NO_EDGE_M,
               _picture_stage=True, _solid_world=plan,
