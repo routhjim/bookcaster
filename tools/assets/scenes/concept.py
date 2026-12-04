@@ -171,7 +171,25 @@ def plain_name(p: dict) -> str:
     look begins with the thing's own name) by that name; else the kind's own words."""
     if p.get("kind") in ("work_piece", "landmark") and str(p.get("look") or "").strip():
         return str(p["look"]).split(",")[0].strip().lower()
+    # (by its own words' name for it where that is one of its kind's names: the quarters' two beds, "narrow bunk"s in
+    # their words and drawn as bunks, asked for as "bed", were given one box for both, 12-04)
+    own = re.split(r",|;| of | with | in | on ", str(p.get("look") or "").lower())[0].split()
+    names = kind_names(p.get("kind") or "")
+    w = own[-1].strip(".") if own else ""
+    if w in names:
+        return w[:-1] if w.endswith("s") and w[:-1] in names else w      # (one of them: "curtain", not "curtains")
     return (p.get("kind") or "").replace("_", " ")
+
+
+def kind_names(kind: str) -> set:
+    """A kind's one-word names (places/piece_kinds: its synonyms), or none."""
+    try:
+        sys.path.insert(0, str(HERE.parents[0] / "places"))
+        import pieces as PC
+        syn = (PC.kinds().get(kind) or {}).get("synonyms") or []
+    except Exception:                    # noqa: BLE001  (no kinds: the kind's own name)
+        return set()
+    return {str(w).lower() for w in syn if " " not in str(w)}
 PIECE_AREA = 0.02
 ROOM_PIECE_AREA = 0.004          # a thing of a room's picture this much of it or more is built (its own cut-out)
 ROOM_OWN = re.compile(r"\b(walls?|floors?|ceilings?|roofs?|beams?|rafters?|trusses|arch(?:es)?|pillars?|columns?|steps?|"
