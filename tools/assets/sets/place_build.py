@@ -1775,8 +1775,15 @@ def same_things(sp: dict, plan: dict) -> dict:
     study was built twice over: two desks, three chairs, the plan's rug a floor of its own, the desk on the
     armchair; and nothing stood where the drawing had it.)"""
     parts = list(plan.get("parts") or [])
+    # what the plan stands inside another of its things (lower than that thing's top) is that thing's own: the
+    # books of the plan's "bookshelf_west" are the bookcase's, its model has them (12-04: they took the place of
+    # the books on the desk)
+    inside = {i for i, p in enumerate(parts) if _raised(p) is not None and any(
+        h is not p and h.get("kind") != "room" and _raised(h) is None and isinstance(h.get("size_m"), list)
+        and len(h["size_m"]) > 2 and isinstance(h.get("at"), list) and _within(p["at"], h)
+        and _raised(p) < float(h["size_m"][2]) - INSIDE_M for h in parts)}
     spots = dict(plan.get("spots") or {})
-    taken = set()
+    taken, of = set(inside), {}
     for pc in sp.get("pieces") or []:
         if pc.get("kind") in ("terrain",) or not pc.get("id"):
             continue
@@ -1789,8 +1796,8 @@ def same_things(sp: dict, plan: dict) -> dict:
             at = p.get("at")
             if i in taken or p.get("kind") == "room" or not isinstance(at, list) or len(at) < 2:
                 continue
-            if len(at) > 2 and abs(float(at[2] or 0)) > 0.05:            # (what stands on something else)
-                continue
+            # (what stands on something else is the piece too, at its height: the study's mantel clock was the
+            # spec's clock on a post and the plan's iron box on the mantel, both, 12-04)
             nw = _thing_words(p.get("name") or "")
             if not nw or nw[-1] != pw[-1]:
                 continue
@@ -1801,14 +1808,69 @@ def same_things(sp: dict, plan: dict) -> dict:
             continue
         p = parts[best[1]]
         taken.add(best[1])
+        of[pc["id"]] = p
         spot = {"at": [float(p["at"][0]), float(p["at"][1])]}
+        if _raised(p) is not None:
+            spot["z"] = round(_raised(p), 3)
         if p.get("yaw_deg") is not None:
             yaw = math.radians(float(p["yaw_deg"]))
             spot["facing"] = [round(-math.sin(yaw), 3), round(-math.cos(yaw), 3)]
         elif (spots.get(pc["id"]) or {}).get("facing"):
             spot["facing"] = spots[pc["id"]]["facing"]
         spots[pc["id"]] = spot
+    spots = seats_out(sp, spots, of)
     return dict(plan, parts=[p for i, p in enumerate(parts) if i not in taken], spots=spots)
+
+
+INSIDE_M = 0.1                   # a raised part this far below the top of the thing under it is inside that thing
+SEAT_WORDS = ("chair", "stool", "seat", "bench")
+TABLE_WORDS = ("desk", "table", "bureau", "counter")
+SEAT_TUCK_M = 0.3                # a seat drawn up to a desk: its middle this far out from the desk's edge
+
+
+def seats_out(sp: dict, spots: dict, of: dict) -> dict:
+    """A seat whose spot lies inside a desk or table's footprint drawn out to that edge of it which is nearer,
+    facing it (12-04: the plan stood the study's desk chair inside the desk)."""
+    tables = {pid: p for pid, p in of.items() if _raised(p) is None and isinstance(p.get("size_m"), list)
+              and (_thing_words(p.get("name") or "") or [""])[-1] in TABLE_WORDS}
+    out = dict(spots)
+    for pc in sp.get("pieces") or []:
+        pid = pc.get("id")
+        if pid not in out or pid in tables or (_thing_words(pc.get("kind") or "") or [""])[-1] not in SEAT_WORDS:
+            continue
+        at = out[pid]["at"]
+        for t in tables.values():
+            if not _within(at, t):
+                continue
+            cx, cy = float(t["at"][0]), float(t["at"][1])
+            hx, hy = float(t["size_m"][0]) / 2, float(t["size_m"][1]) / 2
+            if hx >= hy:                                    # (out from a long side)
+                s = 1.0 if at[1] >= cy else -1.0
+                new, face = [at[0], round(cy + s * (hy + SEAT_TUCK_M), 3)], [0.0, -s]
+            else:
+                s = 1.0 if at[0] >= cx else -1.0
+                new, face = [round(cx + s * (hx + SEAT_TUCK_M), 3), at[1]], [-s, 0.0]
+            out[pid] = dict(out[pid], at=new, facing=face)
+            break
+    return out
+
+
+RAISED_M = 0.05                  # a part whose foot is higher than this stands on something else
+
+
+def _raised(p: dict):
+    """How high a plan part stands off the floor (on a desk, a mantel), or None when it stands on the floor."""
+    at = p.get("at")
+    if isinstance(at, list) and len(at) > 2 and float(at[2] or 0) > RAISED_M:
+        return float(at[2])
+    return None
+
+
+def _within(at: list, host: dict) -> bool:
+    """Whether a point is over a part's footprint (its "at" is its foot's middle; unturned, as the plan writes)."""
+    sz = host.get("size_m") or [0, 0]
+    return abs(float(at[0]) - float(host["at"][0])) <= float(sz[0]) / 2 + 1e-6 and \
+        abs(float(at[1]) - float(host["at"][1])) <= float(sz[1]) / 2 + 1e-6
 
 
 def curtains_aside(plan: dict) -> dict:
@@ -1867,9 +1929,36 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
         at = p.get("at")
         if p.get("kind") not in PROP_KINDS or not p.get("name") or not isinstance(at, list) or len(at) < 2:
             continue
-        if len(at) > 2 and abs(float(at[2] or 0)) > 0.05:          # (what stands on something else stays its solid)
-            continue
         sz = _prop_size(p)
+        if _raised(p) is not None:
+            # a small thing standing on something else is a piece of its own kind, at its height (the study's lamp
+            # was an iron box on the desk, 12-04); a raised part that is no such thing (a mantel shelf, a loft)
+            # stays its solid
+            kd = (_thing_words(p.get("name") or "") or [""])[-1]
+            if (L.PK.get(kd) or {}).get("placement") != "surface":
+                continue
+            yaw = math.radians(float(p.get("yaw_deg") or 0.0))
+            look = kd + (f", of {str(p.get('material')).replace('_', ' ')}" if p.get("material") else "") + \
+                (f"; {per}" if per else "")
+            piece = {"id": f"w{i}", "kind": kd, "look": look, "phrases": [], "against": "free",
+                     "longest_m": round(max(sz), 2), "at_xy": [float(at[0]), float(at[1])],
+                     "at_z": round(_raised(p), 3),
+                     "facing_xy": [round(-math.sin(yaw), 3), round(-math.cos(yaw), 3)] if p.get("yaw_deg") else [0.0, -1.0],
+                     "_real": True, "_world_part": i}
+            found.append((math.hypot(at[0], at[1]), P.generation_request(piece, K)["asset_id"] in have, i, piece))
+            continue
+        kd = (_thing_words(p.get("name") or "") or [""])[-1]
+        if wall_shaped(p, sz) and kd != "work_piece" and (L.PK.get(kd) or {}).get("placement") in ("floor", "wall"):
+            # a thing of a known kind the plan draws thin and long (a bookcase along a wall) is that thing, not a
+            # wall: a piece of its kind, facing the room (12-04: the study's second bookcase stood as a bare board)
+            fx = (-1.0 if at[0] > 0 else 1.0) if sz[0] < sz[1] else 0.0
+            fy = 0.0 if fx else (-1.0 if at[1] > 0 else 1.0)
+            mat = str(p.get("material") or "").replace("_", " ").strip()
+            piece = {"id": f"w{i}", "kind": kd, "look": kd + (f", of {mat}" if mat else "") + (f"; {per}" if per else ""),
+                     "phrases": [], "against": "free", "longest_m": round(max(sz), 2),
+                     "at_xy": [float(at[0]), float(at[1])], "facing_xy": [fx, fy], "_real": True, "_world_part": i}
+            found.append((math.hypot(at[0], at[1]), True, i, piece))
+            continue
         if wall_shaped(p, sz):
             # (a wall, a fence run, a ledge: part of what stands there, not a thing to draw and shape. Asked for by its
             # longest side alone, a pen's 6 m wall was drawn as a stone texture and stood as a 6 m white slab, 12-01)
@@ -1892,7 +1981,7 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
         found.append((math.hypot(at[0], at[1]), ready, i, piece))
     new, pieces, gone = 0, [], set()
     for _, ready, i, piece in sorted(found, key=lambda t: (t[0], t[2])):
-        if ready:
+        if ready or piece["kind"] != "work_piece":     # (a thing of a known kind: the library's, or made as one)
             pieces.append(piece)
             gone.add(i)
         elif new < PROPS_NEW:
@@ -1918,9 +2007,13 @@ def with_world(sp: dict, plan: dict, sources=None) -> dict:
         sp["named_places"] = {k: ("floor" if v in gone else v) for k, v in sp["named_places"].items()}
     spots = plan.get("spots") or {}
     sp["pieces"] = [dict(p, at_xy=[float(v) for v in spots[p["id"]]["at"][:2]],
-                         **({"facing_xy": spots[p["id"]]["facing"]} if spots[p["id"]].get("facing") else {}))
+                         **({"facing_xy": spots[p["id"]]["facing"]} if spots[p["id"]].get("facing") else {}),
+                         **({"at_z": spots[p["id"]]["z"]} if spots[p["id"]].get("z") is not None else {}))
                     if p.get("id") in spots and p.get("kind") != "terrain" else p
                     for p in sp.get("pieces") or [] if p.get("kind") != "terrain"] + props
+    # (a thing the plan stands on its solids, a mantel, a desk, stands there: it hangs on no post)
+    sp["pieces"] = [{k: v for k, v in p.items() if k != "hangs_m"} if p.get("at_z") is not None else p
+                    for p in sp["pieces"]]
     # (the place's own pieces too: each shaped from its picture in the sheet, where the sheet shows it)
     sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
