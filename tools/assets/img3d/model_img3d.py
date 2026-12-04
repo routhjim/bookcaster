@@ -101,8 +101,9 @@ if SPEC.get("fit_box") and len(sz_) >= 2:
     # a box of a piece of furniture (a desk, a bookcase) stretched to the footprint it was made at, each way within
     # FIT_K: by its height alone, the study's "large writing desk" came out 1.04 m by 0.56, a small cabinet (12-04)
     xs_, ys_ = [v.co.x for v in ob.data.vertices], [v.co.y for v in ob.data.vertices]
-    fx = min(max(sz_[0] / max(max(xs_) - min(xs_), 1e-6), FIT_K[0]), FIT_K[1])
-    fy = min(max(sz_[1] / max(max(ys_) - min(ys_), 1e-6), FIT_K[0]), FIT_K[1])
+    fk_ = SPEC.get("fit_k") or FIT_K
+    fx = min(max(sz_[0] / max(max(xs_) - min(xs_), 1e-6), fk_[0]), fk_[1])
+    fy = min(max(sz_[1] / max(max(ys_) - min(ys_), 1e-6), fk_[0]), fk_[1])
     ob.data.transform(Matrix.Diagonal((fx, fy, 1.0, 1.0)))
     print(f"[img3d model] fitted to its footprint: x {fx:.2f}, y {fy:.2f}")
 ob.data.update()

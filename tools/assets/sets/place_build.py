@@ -2286,9 +2286,10 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
     return out
 
 
-CURTAIN_OFF_M = 0.05     # a curtain's middle this far out from its window's edge: it hangs over the frame's edge
+CURTAIN_OVERLAP_M = 0.1  # a curtain panel covers this much of its window's edge, the glass clear between the pair
 CURTAIN_OVER_M = 0.3     # ... and from a rod this far above the window's head, to the floor
-CURTAIN_W_M = 0.6        # a drawn-back curtain's width
+CURTAIN_W_M = 0.45       # a drawn-back curtain panel's width
+CURTAIN_WORDS = "a single curtain panel, gathered and tied back to one side, hanging from rings"
 
 
 def curtains_at_windows(pieces: list, plan: dict) -> list:
@@ -2306,7 +2307,7 @@ def curtains_at_windows(pieces: list, plan: dict) -> list:
         return pieces
     slots = []
     for w in wins:
-        a, half = float(w.get("at_m") or 0.0), float(w.get("width_m") or 1.0) / 2 + CURTAIN_OFF_M
+        a, half = float(w.get("at_m") or 0.0), float(w.get("width_m") or 1.0) / 2 + CURTAIN_W_M / 2 - CURTAIN_OVERLAP_M
         for sg in (-1.0, 1.0):
             if w["side"] == "north":
                 slots.append(([round(a + sg * half, 3), round(D / 2 - 0.12, 3)], [0.0, -1.0]))
@@ -2321,10 +2322,41 @@ def curtains_at_windows(pieces: list, plan: dict) -> list:
     tall = round(min(H - 0.05, head + CURTAIN_OVER_M), 3)
     for k, (xy, f_) in enumerate(slots):
         base = cur[k] if k < len(cur) else dict(first, id=f"{first['id']}x{k}", _twin_of=first["id"])
-        out.append(dict(base, at_xy=xy, facing_xy=f_, look=first.get("look"),
-                        **({"source": first["source"]} if first.get("source") else {}),
-                        _seen_size_m=[CURTAIN_W_M, 0.25, tall], longest_m=tall))
+        # (one panel, drawn alone from words: a curtain shaped from the sheet, or asked for as "a curtain", came out
+        # a whole dressing, both panels and the rod, 1-1.3 m wide, and two of them hid each window, 12-04)
+        said_ = (first.get("look") or "").split(";")
+        words_ = CURTAIN_WORDS + (", " + said_[0].split(",", 1)[1].strip() if "," in said_[0] else "")
+        out.append(dict({k: v for k, v in base.items() if k != "source"}, at_xy=xy, facing_xy=f_,
+                        look=words_ + (";" + said_[1] if len(said_) > 1 else ""),
+                        _seen_size_m=[CURTAIN_W_M, 0.2, tall], longest_m=tall, _fit_lo=0.25))
         n += 1
+    return out
+
+
+def mirrored_twins(pieces: list, depth: dict | None) -> list:
+    """A twin the drawing was not measured for stands as its measured twin's mirror: on the same wall, facing as
+    it does, across the line down the middle of what stands between them (a fireplace on that wall, else the room's
+    middle). A pair in a drawn room is drawn as a pair: the study's bookcases flank its fireplace on the back wall;
+    the second, placed by the plan's guess, stood on the side wall (12-04)."""
+    th = (depth or {}).get("things") or {}
+    if not th:
+        return pieces
+    by_id = {p.get("id"): p for p in pieces}
+    out = []
+    for p in pieces:
+        tw = by_id.get(p.get("_twin_of"))
+        if not tw or f"spec:{p.get('id')}" in th or f"spec:{tw.get('id')}" not in th or not tw.get("at_xy"):
+            out.append(p)
+            continue
+        f_ = [float(v) for v in (tw.get("facing_xy") or [0.0, -1.0])[:2]]
+        ax = 0 if abs(f_[1]) >= abs(f_[0]) else 1                   # (along its wall: x for a back wall)
+        # the middle between them: a fireplace on its wall, else the room's middle
+        fire = next((q for q in pieces if re.search(r"fireplace|hearth|chimney", str(q.get("look") or ""), re.I)
+                     and q.get("at_xy") and abs(float(q["at_xy"][1 - ax]) - float(tw["at_xy"][1 - ax])) < 1.0), None)
+        mid = float(fire["at_xy"][ax]) if fire else 0.0
+        xy = list(tw["at_xy"][:2])
+        xy[ax] = round(2 * mid - float(xy[ax]), 3)
+        out.append(dict(p, at_xy=xy, facing_xy=list(tw.get("facing_xy") or f_)))
     return out
 
 
@@ -2397,6 +2429,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     by_id = {p.get("id"): p for p in sp["pieces"]}
     sp["pieces"] = [dict(p, **{k: by_id[p["_twin_of"]][k] for k in ("source", "_seen_size_m") if by_id[p["_twin_of"]].get(k)})
                     if p.get("_twin_of") in by_id else p for p in sp["pieces"]]
+    sp["pieces"] = mirrored_twins(sp["pieces"], depth)
     sp["pieces"] = desk_chairs(curtains_at_windows(sp["pieces"], plan))
     # a piece with no picture of its own in the sheet is made as the sheet was read to show it: the study's
     # armchair, its box shared, was the library's plain grey one where its drawing has a dark frame and a patterned

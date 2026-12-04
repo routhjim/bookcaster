@@ -536,6 +536,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
             spec["size_m"] = [round(float(v), 3) for v in seen]
             spec.pop("longest_m", None)
             spec["fit_box"] = True
+            if piece.get("_fit_lo"):            # (a thing that may be drawn in far to its width: a curtain panel)
+                spec["fit_k"] = [float(piece["_fit_lo"]), 1.6]
     if lit:
         spec["regions"] = [dict(FIRE_REGION)]
     if piece.get("seats_abreast"):

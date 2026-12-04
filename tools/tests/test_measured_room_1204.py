@@ -65,7 +65,7 @@ assert room_["windows"][0]["at_m"] == -1.0, room_["windows"]
 cur = next(p for p in cw["pieces"] if "curtain" in p.get("look", "")) if any("curtain" in p.get("look", "") for p in cw["pieces"]) \
     else next(p for p in cw["_solid_world"]["parts"] if "curtain" in p["name"])
 y_ = (cur.get("at_xy") or cur.get("at"))[1]
-assert abs(abs(y_ - (-1.0)) - (0.55 + PB.CURTAIN_OFF_M)) < 1e-6, y_                    # (beside it, not over it)
+assert abs(abs(y_ - (-1.0)) - (0.55 + PB.CURTAIN_W_M / 2 - PB.CURTAIN_OVERLAP_M)) < 1e-6, y_   # (over its edge)
 print("ok windows")
 # a window measured as a thing on a raised part of the floor is a window: its sill that height, at least half
 # as wide as it is tall in a side wall
@@ -82,9 +82,10 @@ cp = {"stage_m": [5, 4, 3], "spots": {},
 cs = PB.with_world({"pieces": [], "period_words": "", "_sheet_shows": ["curtains; 2; left and right; 1.2; fabric, red"]}, cp)
 curt = [p for p in cs["pieces"] if "curtain" in p.get("look", "")]
 assert len(curt) == 4 and len({p["id"] for p in curt}) == 4, curt
-assert all("fabric, red" in p["look"] and "canvas" not in p["look"] for p in curt)
+assert all("fabric, red" in p["look"] and "canvas" not in p["look"] and not p.get("source") for p in curt)
 west = sorted(p["at_xy"][1] for p in curt if p["at_xy"][0] < 0)
-assert west == [-1.05, 0.05], west                                          # (over either edge of the west window)
+assert west == [-1.125, 0.125], west                                        # (over either edge of the west window)
+assert all(p["_seen_size_m"][0] == PB.CURTAIN_W_M and "single curtain panel" in p["look"] for p in curt)
 assert all(p["_seen_size_m"][2] > 1.5 for p in curt)                         # (from the floor to its rod)
 print("ok curtains")
 # a thing not measured moves with the measured one the plan stood nearest it (the desk chair with its desk)
@@ -114,4 +115,10 @@ ww = PB.with_world({"pieces": [{"id": "p7", "kind": "armchair", "look": "Upholst
                    {"stage_m": [5, 4, 3], "spots": {"p7": {"at": [-1, 0]}},
                     "parts": [{"kind": "room", "name": "s", "at": [0, 0, 0], "size_m": [5, 4, 3]}]})
 assert ww["pieces"][0]["look"] == "Upholstered armchair, wood and fabric, dark brown and patterned; 1883", ww["pieces"][0]
+# an unmeasured twin stands as its measured twin's mirror across the fireplace on their wall
+mt = PB.mirrored_twins([{"id": "p6", "kind": "bookcase", "at_xy": [-1.6, 3.0], "facing_xy": [0, -1]},
+                        {"id": "w1", "kind": "work_piece", "look": "fireplace, of stone", "at_xy": [0.1, 2.9]},
+                        {"id": "w3", "kind": "bookcase", "_twin_of": "p6", "at_xy": [2.2, 1.0], "facing_xy": [-1, 0]}],
+                       {"things": {"spec:p6": {}, "spec:w1": {}}})
+assert mt[2]["at_xy"] == [1.8, 3.0] and mt[2]["facing_xy"] == [0, -1], mt[2]
 print("ok chairs")
