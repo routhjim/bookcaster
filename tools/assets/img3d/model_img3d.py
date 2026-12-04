@@ -70,6 +70,7 @@ ob.data.transform(Matrix.Rotation(math.radians(yaw), 4, "Z"))
 zs = [v.co.z for v in ob.data.vertices]
 h = max(zs) - min(zs)
 want_h = float(SPEC.get("height_m") or SPEC["size_m"][2])
+FIT_K = (0.7, 1.6)          # how far a box of furniture is stretched or drawn in each way to its footprint
 FLAT_K = 0.25               # a thing whose height is under this share of its footprint's longest side is flat
 sz_ = [float(v) for v in SPEC.get("size_m") or [0, 0, 0]]
 flat_ = not SPEC.get("longest_m") and len(sz_) >= 3 and sz_[2] < FLAT_K * max(sz_[:2]) and \
@@ -96,6 +97,14 @@ if flat_ and want_h > 2 * sz_[2]:
     # ... and no thicker than twice what it should be (a rug's drawn folds are no 20 cm of pile)
     ob.data.transform(Matrix.Scale(2 * sz_[2] / want_h, 4, (0.0, 0.0, 1.0)))
     want_h = 2 * sz_[2]
+if SPEC.get("fit_box") and len(sz_) >= 2:
+    # a box of a piece of furniture (a desk, a bookcase) stretched to the footprint it was made at, each way within
+    # FIT_K: by its height alone, the study's "large writing desk" came out 1.04 m by 0.56, a small cabinet (12-04)
+    xs_, ys_ = [v.co.x for v in ob.data.vertices], [v.co.y for v in ob.data.vertices]
+    fx = min(max(sz_[0] / max(max(xs_) - min(xs_), 1e-6), FIT_K[0]), FIT_K[1])
+    fy = min(max(sz_[1] / max(max(ys_) - min(ys_), 1e-6), FIT_K[0]), FIT_K[1])
+    ob.data.transform(Matrix.Diagonal((fx, fy, 1.0, 1.0)))
+    print(f"[img3d model] fitted to its footprint: x {fx:.2f}, y {fy:.2f}")
 ob.data.update()
 # a cabin people sit inside is opened where they look out: the shape model closes a canopy with a solid skin, and from
 # the seats nothing outside could be seen; the faces inside the spec's "sight_cut_m" box (asset frame, metres) go

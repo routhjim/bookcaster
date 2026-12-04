@@ -250,6 +250,16 @@ def seat_too_narrow(rec: dict) -> bool:
     return isinstance(w, (int, float)) and float(w) < SEAT_FIT_W_M
 
 
+BOXY = ("desk", "table", "bed", "wardrobe", "bookcase", "cabinet", "dressing_table", "side_table", "chest",
+        "sideboard", "dresser", "counter", "workbench")
+
+
+def boxy(kind: str, K: dict) -> bool:
+    """A kind of furniture that is a box on legs or a plinth (a desk, a table, a bookcase, a bed): its shape is
+    stretched to the footprint it is made at, not scaled by its height alone."""
+    return kind in BOXY or (K.get(kind) or {}).get("parent") in BOXY
+
+
 REMAKES_MOST = 3    # how many times a shrunk thing is made again
 SHRUNK_K = 0.3      # a made thing whose footprint is under this share of the size it was made at came out shrunk
 
@@ -428,7 +438,9 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem if piece.get("source") else "")
                     + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else "")
                     + (f" thin {thin_m}" if thin_m else "") + ((" remade" if piece["_remake"] in (True, 1) else f" remade {piece['_remake']}")
-                       if piece.get("_remake") else ""))
+                       if piece.get("_remake") else "")
+                    + (" fit " + " ".join(f"{float(v):.2f}" for v in piece["_seen_size_m"])
+                       if boxy(kind, K) and len(piece.get("_seen_size_m") or []) == 3 else ""))
     tools = Path(tools or HERE.parent)
     work = Path(work or (C.UE_HOME / "lab" / "img3d_props"))
     name = kind.replace("_", " ")
@@ -459,6 +471,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
             "tags": sorted({kind, *([d["parent"]] if d.get("parent") else []), "generated-on-request"}),
             "tier": "mid", "size_m": size, "size_tolerance": 0.35, "placement": d["placement"],
             "source": "generated", "piece_kind": kind, "look": look}
+    if boxy(kind, K):
+        spec["fit_box"] = True
     if d.get("sized_by") == "longest":
         # (shaped at the coarser setting: it is small in any frame, and the finer one took eight minutes a thing)
         # ... and it keeps the generator's own front (-Y): the rule that takes a piece's flat end for its back is
