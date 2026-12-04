@@ -1041,6 +1041,41 @@ def work_spots(ctx: Ctx, pid: str, placed: dict, relaxed: bool = False) -> list:
     return out
 
 
+PIN_HOST_DZ_M = 0.15  # a host this much lower than the plan's height for the thing is not under it
+PIN_HOST_M = 0.6      # how far a small thing's spot may lie off a surface's edge and still be on that surface
+
+
+def pinned_on(ctx: Ctx, pid: str, pin, placed: dict):
+    """A small thing the picture puts at a spot, stood on what is there: on the placed surface under the spot (or
+    nearest it, within PIN_HOST_M), at that surface's top, inside its edges; else, where the plan gives the spot a
+    height ("at_z": the top of a solid of its world, a mantel), at that height. None: nothing to stand it on.
+    (12-04: the study's papers and books lay on the floor in front of the desk the drawing had them on.)"""
+    f = tuple(ctx.pieces[pid].get("facing_xy") or (0.0, -1.0))
+    size = ctx.size(pid)
+
+    def gap(q):
+        r = q["rect"]
+        return math.hypot(max(r[0] - pin[0], 0.0, pin[0] - r[2]), max(r[1] - pin[1], 0.0, pin[1] - r[3]))
+    hosts = sorted((q for q in placed.values() if not q["flat"] and not q["seat"] and not q.get("on")
+                    and q["kind"] not in PERSON_KINDS and q["size_m"][2] <= 1.2 and gap(q) <= PIN_HOST_M),
+                   key=lambda q: (round(gap(q), 3), q["name"]))
+    z = ctx.pieces[pid].get("at_z")
+    # (a host whose top is well under the plan's height is not what it stands on: the study's clock stood on the
+    # fireplace's model under the plan's mantel shelf)
+    hosts = [q for q in hosts if z is None or (ctx.rule(q["id"]).get("size_m") or [0, 0, q["size_m"][2]])[2]
+             >= float(z) - PIN_HOST_DZ_M]
+    if hosts:
+        hst = hosts[0]
+        r, h = hst["rect"], half_extents(size, f)
+        c = tuple(min(max(pin[k], r[k] + min(h[k], (r[k + 2] - r[k]) / 2)), r[k + 2] - min(h[k], (r[k + 2] - r[k]) / 2))
+                  for k in (0, 1))
+        kz = (ctx.rule(hst["id"]).get("size_m") or [0, 0, hst["size_m"][2]])[2]
+        return make(ctx, pid, c, f, {"on": hst["name"], "on_z_m": min(hst["size_m"][2], kz), "pinned": True})
+    if z is not None:
+        return make(ctx, pid, (pin[0], pin[1]), f, {"on": "world", "on_z_m": round(float(z), 3), "pinned": True})
+    return None
+
+
 def candidates(ctx: Ctx, pid: str, placed: dict, fixed_zones: list, hard: bool = True, relaxed: bool = False) -> list:
     pin = ctx.pieces[pid].get("at_xy")
     if pid in ctx.fire or pid in ctx.companion or pid in ctx.work:
@@ -1075,6 +1110,12 @@ def candidates(ctx: Ctx, pid: str, placed: dict, fixed_zones: list, hard: bool =
             if fits(ctx, dict(cand, zones=[]), placed, fixed_zones) and keeps_off(ctx, cand, placed):
                 got.append(cand)
         return got
+    if pin and (ctx.pieces[pid].get("at_z") is not None or ctx.pieces[pid]["kind"] in SURFACE_KINDS):
+        on = pinned_on(ctx, pid, pin, placed)
+        if on is not None:
+            return [on]
+        if ctx.pieces[pid].get("at_z") is None:
+            pin = None                              # (a small thing with nothing under its spot: on a surface, as usual)
     if pin:
         # where the place's concept picture has it (concept_depth.py): that spot and facing only, kept inside the
         # room; the picture is the place's look, so it stands there even where a rule would want it elsewhere
@@ -1365,6 +1406,9 @@ def order_of(ctx: Ctx) -> list:
         r = rank.get(mode, 1)
         if r < 2 and ctx.rule(pid).get("prefer_beside") and not at:
             r = 2
+        if ctx.pieces[pid].get("at_xy") and (ctx.pieces[pid].get("at_z") is not None
+                                             or ctx.pieces[pid]["kind"] in SURFACE_KINDS):
+            r = 4                                   # (a small thing at a spot stands on what is placed there first)
         # (a piece the concept picture places stands first: the others find their room round it. Placed after its
         # companion, the forge's anvil came down inside the bellows, 11-17)
         # (a fire piece first, what serves it next, then what the picture places; the picture's own pieces last,
