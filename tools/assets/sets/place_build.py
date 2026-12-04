@@ -2336,6 +2336,7 @@ def blocked(pieces: list, depth: dict | None) -> list:
 
 
 RAISED_TALL_K = 1.3      # a floor thing's hidden foot counted in its height only up to this much of its kind's
+EDGE_SHARE = 0.01         # a box this near the picture's side edge is cut by it
 SIDE_K = (0.7, 1.3)      # a side wall's thing: its kind's footprint scaled by its height, within these
 HUNG_DEEP_M = 0.5        # a thing the drawing shows hung on a wall stands no deeper off it than this
 
@@ -2451,7 +2452,14 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
                 # (scaled by its height within SIDE_K: a fold-down table measured with the half metre it is raised
                 # off the floor came out 2.3 by 1.5 m, 12-04)
                 k_ = min(max(q["_seen_size_m"][2] / float(ks[2]), SIDE_K[0]), SIDE_K[1])
+                was_w = q["_seen_size_m"][0]
                 q["_seen_size_m"][:2] = [round(float(ks[0]) * k_, 3), round(float(ks[1]) * k_, 3)]
+                bx_ = ((depth or {}).get("boxes") or {}).get(p.get("id"))
+                if bx_ and (float(bx_[0]) <= EDGE_SHARE or float(bx_[2]) >= 1.0 - EDGE_SHARE):
+                    # cut by the picture's edge, the drawing shows its far end: it keeps that end and grows toward the
+                    # eye, out of the picture (grown about its seen middle, the study's side bookcase stood out into the
+                    # room before its armchair, 12-04)
+                    q["at_xy"][1] = round(q["at_xy"][1] - max(0.0, q["_seen_size_m"][0] - was_w) / 2, 3)
                 if W and D:                         # (its back to the wall at that depth)
                     ax, sg = WALL_SIDE[wall]
                     q["at_xy"][ax] = round(sg * ((W, D)[ax] / 2 - min(q["_seen_size_m"][1], 1.0) / 2 - 0.02), 3)
