@@ -1064,8 +1064,14 @@ def pinned_on(ctx: Ctx, pid: str, pin, placed: dict):
     z = ctx.pieces[pid].get("at_z")
     # (a host whose top is well under the plan's height is not what it stands on: the study's clock stood on the
     # fireplace's model under the plan's mantel shelf)
-    hosts = [q for q in hosts if z is None or (ctx.rule(q["id"]).get("size_m") or [0, 0, q["size_m"][2]])[2]
-             >= float(z) - PIN_HOST_DZ_M]
+    def top(q):
+        # (a host's top: its kind's own height, a record's including what is modelled on it; but a thing of the
+        # picture, a work piece, has no kind's height: its own. A 1.74 m fireplace was taken for its kind's 1 m and
+        # its mantel clock stood inside it, 12-04)
+        if q["kind"] in ("work_piece", "landmark"):
+            return q["size_m"][2]
+        return min(q["size_m"][2], (ctx.rule(q["id"]).get("size_m") or [0, 0, q["size_m"][2]])[2])
+    hosts = [q for q in hosts if z is None or top(q) >= float(z) - PIN_HOST_DZ_M]
     if hosts:
         hst = hosts[0]
         r, h = hst["rect"], half_extents(size, f)
@@ -1082,8 +1088,7 @@ def pinned_on(ctx: Ctx, pid: str, pin, placed: dict):
                 break
             step_ = ((k_ + 1) // 2) * (1 if k_ % 2 else -1) * 0.15
             c = inside(tuple(pin[a] + (step_ if a == along else 0.0) for a in (0, 1)))
-        kz = (ctx.rule(hst["id"]).get("size_m") or [0, 0, hst["size_m"][2]])[2]
-        return make(ctx, pid, c, f, {"on": hst["name"], "on_z_m": min(hst["size_m"][2], kz), "pinned": True})
+        return make(ctx, pid, c, f, {"on": hst["name"], "on_z_m": top(hst), "pinned": True})
     if z is not None:
         return make(ctx, pid, (pin[0], pin[1]), f, {"on": "world", "on_z_m": round(float(z), 3), "pinned": True})
     return None
