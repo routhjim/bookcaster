@@ -1,0 +1,34 @@
+"""12-04: the study's rug was a model 3 cm across (scaled by its 2 cm height): a flat thing is sized by its
+footprint, and a library record far smaller than the size it was made at is never placed but made again.
+Run: python tools/tests/test_flat_not_shrunk_1204.py"""
+import sys
+from pathlib import Path
+A = Path(__file__).resolve().parents[1] / "assets"
+for sub in ("places", "", "sets"):
+    sys.path.insert(0, str(A / sub))
+import pieces as P  # noqa: E402
+
+rug = {"asset_id": "x", "size_m": [2.4, 1.6, 0.02], "dims_m": [0.026, 0.013, 0.02]}
+assert P.shrunk(rug) and not P.shrunk(dict(rug, dims_m=[2.4, 1.6, 0.03])) and not P.shrunk({"size_m": [1, 1, 1]})
+
+K = P.kinds()
+piece = {"id": "p8", "kind": "rug", "look": "patterned wool rug", "source": "/x/p8.png"}
+want = P.generation_request(piece, K)["asset_id"]
+base = {"tags": [], "description": "rug", "look": "", "ok": True, "checks": False, "used_in_sets": [],
+        "source": "generated", "placement": "floor"}
+recs = [dict(base, asset_id=want, size_m=[2.4, 1.6, 0.02], dims_m=[0.026, 0.013, 0.02])]
+r = P.resolve([piece], recs, K)["pieces"][0]
+# the shrunk one is not placed: a new one is asked for, under another id
+assert r["status"] == "generate" and r["request"]["asset_id"] != want, r
+again = r["request"]["asset_id"]
+# once remade (whole), the remade one serves
+recs.append(dict(base, asset_id=again, size_m=[2.4, 1.6, 0.02], dims_m=[2.4, 1.6, 0.03], checks=True))
+r2 = P.resolve([piece], recs, K)["pieces"][0]
+assert r2["status"] == "library" and r2["asset_id"] == again, r2
+# a whole one made from the picture serves as before
+ok = [dict(base, asset_id=want, size_m=[2.4, 1.6, 0.02], dims_m=[2.3, 1.5, 0.02], checks=True)]
+assert P.resolve([piece], ok, K)["pieces"][0]["asset_id"] == want
+# and a shrunk record is no near match by words either
+assert not P.lookup({"kind": "rug", "look": "rug"}, [dict(base, asset_id="r", size_m=[2.4, 1.6, 0.02],
+                                                          dims_m=[0.03, 0.02, 0.02], tags=["rug"])], K, 0.0)
+print("ok")
