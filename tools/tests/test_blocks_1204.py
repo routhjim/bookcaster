@@ -31,3 +31,8 @@ rep = PB.blocks_seen({"pieces": [{"id": "w1", "name": "fireplace", "position": [
                                   "facing": [0, -1]}]}, {"_sheet_boxes": {"w1": fb}, "_sheet_cam": depth})
 assert rep["w1"]["iou"] > 0.99
 print("ok")
+# a raised thing (a lamp on a desk) is seen from the height it stands at, not from the floor
+lo = BK.seen_box(cam, [0.0, 1.0], [0.2, 0.2, 0.5])
+hi = BK.seen_box(cam, [0.0, 1.0], [0.2, 0.2, 0.5], z0=0.76)
+assert hi[3] < lo[3] and abs((hi[3] - hi[1]) - (lo[3] - lo[1])) < 0.02
+print("ok raised")

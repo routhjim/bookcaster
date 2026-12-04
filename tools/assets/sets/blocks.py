@@ -44,7 +44,7 @@ def project(cam: dict, p) -> tuple | None:
     return 0.5 + cam["fx"] * (float(p[0]) - ex) / dy, 0.5 - cam["fy"] * (float(p[2]) - ez) / dy
 
 
-def seen_box(cam: dict, xy, size, facing=(0.0, -1.0)) -> list | None:
+def seen_box(cam: dict, xy, size, facing=(0.0, -1.0), z0: float = 0.0) -> list | None:
     """A block's box in the picture: its eight corners seen, [u0, v0, u1, v1]; None when any is behind the eye."""
     w, d, h = (float(v) for v in size[:3])
     f = facing if facing else (0.0, -1.0)
@@ -55,7 +55,7 @@ def seen_box(cam: dict, xy, size, facing=(0.0, -1.0)) -> list | None:
     for a in (-0.5, 0.5):
         for b in (-0.5, 0.5):
             cx, cy = xy[0] + rx * a * w + fx_ * b * d, xy[1] + ry * a * w + fy_ * b * d
-            for z in (0.0, h):
+            for z in (z0, z0 + h):
                 q = project(cam, (cx, cy, z))
                 if q is None:
                     return None
