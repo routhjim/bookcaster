@@ -2385,7 +2385,8 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
                         max(plan["stage_m"][:2]) / 2 + INSIDE_CAMERA_OFF_M if inside else WORLD_CAMERA_R_M)),
                     **({"inside": True} if inside else {}),
                     "sun_from": "the world's own sky"}
-    out["validation"] = {"figures": [{"position": [0.0, 0.0], "facing": [0, -1]}]}
+    if not any(c.get("name") == "wide_eye" for c in out.get("cameras") or []):
+        out["validation"] = {"figures": [{"position": [0.0, 0.0], "facing": [0, -1]}]}
     return {"world": "solid", "why": "built", "parts": len(plan.get("parts") or []), "solids": len(w["solids"])}
 
 

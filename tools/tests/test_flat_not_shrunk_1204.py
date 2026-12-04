@@ -72,3 +72,12 @@ print("ok cut-made")
 narrow = dict(dk, asset_id="desk_x", from_cut=False, dims_m=[1.01, 0.62, 0.9], size_m=[1.4, 0.75, 0.9])
 assert P.off_size(narrow, [1.5, 0.8, 0.75], 0.25) and not P.off_size(dict(narrow, dims_m=[1.45, 0.8, 0.78]), [1.5, 0.8, 0.75], 0.25)
 print("ok footprint")
+# a thing known by its longest side, made at another length: made again at the length wanted
+fire = {"id": "w1", "kind": "work_piece", "look": "fireplace, of stone", "source": "/x/w1.png", "longest_m": 2.7}
+fw = P.generation_request(fire, K)["asset_id"]
+frs = [dict(base, asset_id=fw, size_m=[1.2, 1.2, 1.2], dims_m=[1.18, 0.64, 1.2], checks=True)]
+rf = P.resolve([fire], frs, K)["pieces"][0]
+assert rf["status"] == "generate" and rf["request"]["asset_id"] != fw, rf
+frs[0]["dims_m"] = [2.65, 0.7, 1.6]
+assert P.resolve([fire], frs, K)["pieces"][0]["asset_id"] == fw
+print("ok longest")
