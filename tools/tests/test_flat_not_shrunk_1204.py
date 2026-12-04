@@ -49,3 +49,10 @@ assert abs(rc["request"]["size_m"][2] - 0.9) < 1e-6
 crecs[0]["dims_m"] = [0.5, 0.5, 0.95]
 assert P.resolve([chair], crecs, K)["pieces"][0]["asset_id"] == cw["asset_id"]
 print("ok size")
+# a near match by words made far taller than wanted is no match
+arm = {"id": "p7", "kind": "armchair", "look": "upholstered armchair", "_seen_size_m": [0.8, 0.8, 0.9]}
+tall = dict(base, asset_id="armchair_x", tags=["armchair"], description="armchair: upholstered armchair",
+            size_m=[1.37, 1.37, 1.16], dims_m=[0.78, 0.83, 1.16], checks=True)
+assert not P.lookup(arm, [tall], K, 0.0)
+assert P.lookup(arm, [dict(tall, dims_m=[0.8, 0.8, 0.95])], K, 0.0)
+print("ok near size")

@@ -358,8 +358,17 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False) -> d
     if (seat.get("inside") or tight) and seat.get("width_m") and steps["spec"]["spec"].get("made_as") != "shell":
         k = max(1.0, min(2.5, SEAT_W_M / float(seat["width_m"])))
         k = k if k > 1.1 else 1.0
-        spec = dict(steps["spec"]["spec"], size_m=[round(v * k, 3) for v in steps["spec"]["spec"]["size_m"]],
-                    **({"sight_cut_m": sight_cut(seat, k)} if seat.get("inside") else {}))
+        if tight and not seat.get("inside"):
+            # a chair too narrow between its arms is made wider and deeper, its height kept (made again larger all
+            # over, the study's 0.9 m desk chair stood 1.11 m tall over its desk, 12-04)
+            dims = (json.loads(record(aid, library).read_text()).get("blender") or {}).get("dims_m") or \
+                steps["spec"]["spec"]["size_m"]
+            sz0 = steps["spec"]["spec"]["size_m"]
+            spec = dict(steps["spec"]["spec"], size_m=[round(float(dims[0]) * k, 3), round(float(dims[1]) * k, 3),
+                                                       sz0[2]], fit_box=True)
+        else:
+            spec = dict(steps["spec"]["spec"], size_m=[round(v * k, 3) for v in steps["spec"]["spec"]["size_m"]],
+                        **({"sight_cut_m": sight_cut(seat, k)} if seat.get("inside") else {}))
         sp.write_text(json.dumps(spec, indent=1))
         import shutil
         shutil.rmtree(library / "prop" / aid, ignore_errors=True)
