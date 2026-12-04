@@ -2245,6 +2245,7 @@ def measured_windows(depth: dict | None, room_m: list) -> list:
     return out
 
 
+SURFACE_Z_M = 0.76      # the height a small thing stands at on whatever is under it, where the plan gives none
 BLOCK_BETTER = 0.1      # a fitted block is taken when it matches the drawing's box by this much more than the measure
 
 
@@ -2262,6 +2263,15 @@ def blocked(pieces: list, depth: dict | None) -> list:
     for p in pieces:
         b = bx.get(p.get("id"))
         size = p.get("_seen_size_m") or ((L.PK.get(p.get("kind")) or {}).get("size_m"))
+        surf = (L.PK.get(p.get("kind")) or {}).get("placement") == "surface"
+        if b and (p.get("at_z") is not None or surf) and not p.get("hangs_m"):
+            # a small thing standing on another (a clock on a mantel, papers on a desk): where the drawing shows its
+            # foot, the middle of its box's bottom, at the height it stands at (the plan's, else a table's top). Set by
+            # the plan, the study's clock stood at the mantel's end and its papers at the desk's back edge (12-04)
+            z = float(p["at_z"]) if p.get("at_z") is not None else SURFACE_Z_M
+            xy = BK.unproject(cam, (b[0] + b[2]) / 2, b[3], z)
+            out.append(dict(p, at_xy=xy) if xy else p)
+            continue
         if not b or not size or not p.get("at_xy") or p.get("at_z") is not None or p.get("hangs_m"):
             out.append(p)
             continue

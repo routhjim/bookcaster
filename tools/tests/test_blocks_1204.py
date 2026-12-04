@@ -69,3 +69,16 @@ ww_ = PB.with_world({"pieces": [], "period_words": ""},
                                                                    "size_m": [5, 4, 3]}]}, depth=dep2)
 assert BK.camera(ww_["_sheet_cam"]).get("exact"), ww_["_sheet_cam"]
 print("ok scored exact")
+# a picture's point back to the room at a height: the exact and the level camera
+for cm in (ecam, cam):
+    for p in ([0.3, 1.5, 0.76], [-0.8, 2.6, 1.3]):
+        uv = BK.project(cm, p)
+        back = BK.unproject(cm, uv[0], uv[1], p[2])
+        assert abs(back[0] - p[0]) < 1e-2 and abs(back[1] - p[1]) < 1e-2, (p, back)
+print("ok unproject")
+# a small thing on another stands where the drawing shows its foot, at its height
+clk = BK.seen_box(cam, [0.6, 3.0], [0.3, 0.1, 0.3], z0=1.3)
+pcs = PB.blocked([{"id": "p3", "kind": "clock", "at_xy": [0.0, 3.0], "at_z": 1.3}],
+                 {"eye": [0.3, -2.8, 1.4], "hfov_deg": 65, "boxes": {"p3": clk}})
+assert abs(pcs[0]["at_xy"][0] - 0.6) < 0.1 and abs(pcs[0]["at_xy"][1] - 2.95) < 0.15, pcs[0]
+print("ok small things")
