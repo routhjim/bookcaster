@@ -751,6 +751,7 @@ SHEET_SAID_INSIDE = ("The finished film set of a place indoors{hour}, {period}dr
                      "floor clear in the middle, the back wall and both side walls with every thing named standing "
                      "whole and clear to see, none left out, the ceiling overhead. Empty: no people. {style}")
 SHEET_SIZE = (1344, 768)
+SHEET_YAW_MOST = 15.0       # a room's sheet whose back wall turns more than this from square is drawn again
 SHEET_SEEDS = (11, 12, 13)   # a room's sheet drawn again with the next seed while it is not seen straight on
 # a flat thing's own picture, seen from straight above (story_keys flat_pieces)
 FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: the whole of it filling the picture "
@@ -1279,7 +1280,7 @@ class Story:
                 # (a sheet read before its land was asked for is read again: the land is laid from it)
                 and json.loads(js.read_text()).get("land_read") == SHEET_LAND_READ
                 # (a room's sheet read before it was asked whether it is seen straight on is read again)
-                and (not inside or "frontal" in json.loads(js.read_text()))):
+                and (not inside or "back_yaw_deg" in json.loads(js.read_text()))):
             for k_, seed in enumerate(SHEET_SEEDS):
                 png.unlink(missing_ok=True)
                 js.unlink(missing_ok=True)
@@ -1299,7 +1300,14 @@ class Story:
                     log(f"{place}: its world sheet could not be read (world_sheet.log); its world is written from its words")
                     return None
                 # a room drawn into a corner, not straight on, is drawn again: its measure takes the back wall to
-                # face the eye (the study's Victorian sheet looked into its corner, 12-04)
+                # face the eye (the study's Victorian sheet looked into its corner, 12-04). Its turn is measured
+                # from the drawing's depth (its back wall's line across the floor), not asked: the vision model
+                # called a corner view straight on and a straight one not
+                if inside:
+                    yaw = self.sheet_yaw(place, png)
+                    if yaw is not None:
+                        js.write_text(json.dumps(dict(json.loads(js.read_text()), frontal=abs(yaw) <= SHEET_YAW_MOST,
+                                                      back_yaw_deg=yaw), indent=1))
                 if not inside or json.loads(js.read_text()).get("frontal", True) or k_ == len(SHEET_SEEDS) - 1:
                     break
                 log(f"{place}: its world sheet is not seen straight on: drawn again")
@@ -1589,6 +1597,21 @@ class Story:
             shutil.copy2(kept, out)
             log(f"{place}: {len(json.loads(out.read_text()))} piece(s) are shaped from their own picture in its sheet")
         self.sheet_depth(place, kept.with_suffix("") / "boxes.json")
+
+    def sheet_yaw(self, place, png):
+        """How far a room's sheet turns its back wall from square to the eye (degrees, img3d/concept_depth.py on the
+        room alone), or None when it cannot be measured."""
+        d = self.d(place)
+        cj, out = d / "world_sheet_room.json", d / "world_sheet_yaw.json"
+        cj.write_text(json.dumps({"space": "room", "spec": {}}))
+        out.unlink(missing_ok=True)
+        py = os.environ.get("ASSETS_SHELL_PY") or PY
+        line(C.IMAGE_STATION, "shape", f"sheet_yaw_{self.places[place]['slug']}", d / "world_sheet_depth.log",
+             [py, HERE / "img3d" / "concept_depth.py", png, cj, out])
+        try:
+            return float(json.loads(out.read_text())["back_yaw_deg"])
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
 
     def sheet_depth(self, place, boxes) -> None:
         """A room's world sheet measured (img3d/concept_depth.py, the depth model at the image station): the room's
