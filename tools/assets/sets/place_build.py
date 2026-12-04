@@ -2249,7 +2249,7 @@ SURFACE_Z_M = 0.76      # the height a small thing stands at on whatever is unde
 BLOCK_BETTER = 0.1      # a fitted block is taken when it matches the drawing's box by this much more than the measure
 
 
-def host_top(p: dict, box: list, pieces: list, boxes: dict) -> float:
+def host_top(p: dict, box: list, pieces: list, boxes: dict, default="table"):
     """The height a small thing stands at, by the drawing: the top of the piece whose box holds the foot of its own
     (the clock's on the fireplace: its mantel), else a table's top (12-04: taken at a table's height, the study's
     mantel clock was seen 30 m off beyond its back wall)."""
@@ -2265,7 +2265,7 @@ def host_top(p: dict, box: list, pieces: list, boxes: dict) -> float:
             near = abs(v - b[1])
             if h > 0.3 and (best is None or near < best[0]):
                 best = (near, h)
-    return best[1] if best else SURFACE_Z_M
+    return best[1] if best else (SURFACE_Z_M if default == "table" else default)
 
 
 def blocked(pieces: list, depth: dict | None) -> list:
@@ -2283,6 +2283,10 @@ def blocked(pieces: list, depth: dict | None) -> list:
         b = bx.get(p.get("id"))
         size = p.get("_seen_size_m") or ((L.PK.get(p.get("kind")) or {}).get("size_m"))
         surf = (L.PK.get(p.get("kind")) or {}).get("placement") == "surface"
+        if b and p.get("hangs_m") and surf and host_top(p, b, pieces, bx, default=None) is not None:
+            # a thing the spec hangs whose foot the drawing shows resting on a piece stands on that piece: the drawing
+            # wins (the study's mantel clock, hung 1.2 m up the wall beside its fireplace, was behind its model)
+            p = {k: v for k, v in p.items() if k != "hangs_m"}
         if b and (p.get("at_z") is not None or surf) and not p.get("hangs_m"):
             # a small thing standing on another (a clock on a mantel, papers on a desk): where the drawing shows its
             # foot, the middle of its box's bottom, at the height it stands at (the plan's, else a table's top). Set by

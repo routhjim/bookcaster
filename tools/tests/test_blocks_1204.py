@@ -91,3 +91,9 @@ pcs2 = PB.blocked([{"id": "w1", "kind": "work_piece", "at_xy": [0.0, 3.0], "_see
 ck_ = pcs2[1]
 assert abs(ck_["at_z"] - 1.6) < 1e-6 and abs(ck_["at_xy"][1] - 2.95) < 0.2 and abs(ck_["at_xy"][0] - 0.2) < 0.1, ck_
 print("ok host top")
+# a thing the spec hangs, the drawing showing it on a piece, stands on that piece
+pcs3 = PB.blocked([{"id": "w1", "kind": "work_piece", "at_xy": [0.0, 3.0], "_seen_size_m": [2.1, 0.6, 1.6]},
+                   {"id": "p3", "kind": "clock", "at_xy": [1.2, 3.2], "hangs_m": 1.2}],
+                  {"eye": [0.3, -2.8, 1.4], "hfov_deg": 65, "room_m": [5, 7, 3], "boxes": {"w1": fpb, "p3": ckb}})
+assert "hangs_m" not in pcs3[1] and abs(pcs3[1]["at_z"] - 1.6) < 1e-6, pcs3[1]
+print("ok hung on host")
