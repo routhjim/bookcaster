@@ -29,6 +29,10 @@ ASPECT = 1344 / 768      # the sheet's width over its height (story_keys SHEET_S
 
 
 def camera(depth: dict, aspect: float = ASPECT) -> dict:
+    if isinstance(depth.get("camera"), dict) and depth["camera"].get("intr"):
+        # the drawing's own camera as the depth measure fitted it: tilted, off-centre, as it truly sees
+        return dict(depth["camera"], exact=True, eye=[float(v) for v in (depth.get("eye") or [0, 0, 1.5])[:3]],
+                    fx=float(depth["camera"]["intr"][0]), fy=float(depth["camera"]["intr"][1]))
     eye = [float(v) for v in (depth.get("eye") or [0.0, -2.0, 1.5])[:3]]
     hf = math.radians(float(depth.get("hfov_deg") or HFOV_DEG))
     fx = 0.5 / math.tan(hf / 2)                         # (in shares of the picture's width)
@@ -37,6 +41,15 @@ def camera(depth: dict, aspect: float = ASPECT) -> dict:
 
 def project(cam: dict, p) -> tuple | None:
     """A point of the room as a point of the picture (shares: u to the right, v down), or None behind the eye."""
+    if cam.get("exact"):
+        fx, fy, cx, cy = cam["intr"]
+        r, f, u = cam["axes"]
+        k = cam["scale"] or 1.0
+        rq = (float(p[0]) / k + cam["cx"], float(p[1]) / k + cam["cy"], float(p[2]) / k - cam["d"])
+        q = [r[i] * rq[0] + f[i] * rq[1] + u[i] * rq[2] for i in range(3)]       # (the room's point in the camera's)
+        if q[2] <= 0.05:
+            return None
+        return cx + fx * q[0] / q[2], cy + fy * q[1] / q[2]
     ex, ey, ez = cam["eye"]
     dy = float(p[1]) - ey
     if dy <= 0.05:

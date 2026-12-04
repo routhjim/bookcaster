@@ -36,3 +36,26 @@ lo = BK.seen_box(cam, [0.0, 1.0], [0.2, 0.2, 0.5])
 hi = BK.seen_box(cam, [0.0, 1.0], [0.2, 0.2, 0.5], z0=0.76)
 assert hi[3] < lo[3] and abs((hi[3] - hi[1]) - (lo[3] - lo[1])) < 0.02
 print("ok raised")
+# the drawing's exact camera (the depth measure's): a picture point to the floor and back lands where it was
+import numpy as np  # noqa: E402
+sys.path.insert(0, str(A / "img3d"))
+import concept_depth as CD  # noqa: E402
+n = np.array([0.0, -0.96, -0.28]); n /= np.linalg.norm(n)            # (the floor's up, the camera tilted down)
+d = 1.45
+axes = CD.frame(n, d)
+intr = np.array([[0.78, 0, 0.52], [0, 1.37, 0.47], [0, 0, 1]])
+cx_, cy_, k_ = 0.3, 3.1, 0.85
+ecam = BK.camera({"eye": [0, 0, 1.4], "camera": {"intr": [0.78, 1.37, 0.52, 0.47], "axes": [list(a) for a in axes],
+                                                 "d": d, "cx": cx_, "cy": cy_, "scale": k_}})
+for uv in ((0.3, 0.8), (0.7, 0.9), (0.5, 0.6)):
+    p = CD.on_floor(CD.ray(intr, *uv), n, d)
+    rq = CD.to_room(p[None], axes, d)[0]
+    sxy = [(rq[0] - cx_) * k_, (rq[1] - cy_) * k_, rq[2] * k_]
+    back = BK.project(ecam, sxy)
+    assert abs(back[0] - uv[0]) < 1e-3 and abs(back[1] - uv[1]) < 1e-3, (uv, back)
+print("ok exact camera")
+for xy, size in (([0.2, 1.2], [1.5, 0.8, 0.76]), ([-1.5, 2.6], [1.2, 0.4, 2.0])):
+    b = BK.seen_box(ecam, xy, size)
+    g = BK.fit(ecam, b, size)
+    assert g and abs(g[0] - xy[0]) < 0.05 and abs(g[1] - xy[1]) < 0.08, (xy, g, b)
+print("ok exact fit")
