@@ -1067,8 +1067,19 @@ def pinned_on(ctx: Ctx, pid: str, pin, placed: dict):
     if hosts:
         hst = hosts[0]
         r, h = hst["rect"], half_extents(size, f)
-        c = tuple(min(max(pin[k], r[k] + min(h[k], (r[k + 2] - r[k]) / 2)), r[k + 2] - min(h[k], (r[k + 2] - r[k]) / 2))
-                  for k in (0, 1))
+
+        def inside(p_):
+            return tuple(min(max(p_[k], r[k] + min(h[k], (r[k + 2] - r[k]) / 2)),
+                             r[k + 2] - min(h[k], (r[k + 2] - r[k]) / 2)) for k in (0, 1))
+        # (beside what already stands on it, not through it: the study's books and lamp were one, 12-04)
+        others = [q["rect"] for q in placed.values() if q.get("on") == hst["name"]]
+        along = 0 if r[2] - r[0] >= r[3] - r[1] else 1
+        c = inside(pin)
+        for k_ in range(1, 9):
+            if not any(overlap(rect_at(c, h), o_) for o_ in others):
+                break
+            step_ = ((k_ + 1) // 2) * (1 if k_ % 2 else -1) * 0.15
+            c = inside(tuple(pin[a] + (step_ if a == along else 0.0) for a in (0, 1)))
         kz = (ctx.rule(hst["id"]).get("size_m") or [0, 0, hst["size_m"][2]])[2]
         return make(ctx, pid, c, f, {"on": hst["name"], "on_z_m": min(hst["size_m"][2], kz), "pinned": True})
     if z is not None:

@@ -95,6 +95,7 @@ def colours(picture, horizon: float) -> dict:
 # picture: x from, x to, y from, y to), clear of most of what stands against it
 ROOM_PARTS = {"wall": (0.3, 0.7, 0.14, 0.4), "floor": (0.25, 0.75, 0.82, 0.98), "roof": (0.2, 0.8, 0.0, 0.08)}
 ROOM_LIKE = {"wall": "rough_wall", "floor": "earth", "roof": "timber"}
+DADO_M = 1.0               # how high a room's lower band of walls stands, where its sheet shows one
 
 
 def room_colours(picture) -> dict:
@@ -168,12 +169,26 @@ def swatch(picture, part, out):
     return out, side / H
 
 
-def room_swatches(picture, room_h: float, out_dir) -> dict:
-    """{"wall" | "floor" | "roof": {"texture": file, "tile_m": metres to one repeat}}: a room's own surfaces cut
-    from its drawn sheet, each a tile the engine lays over the solids."""
+def bare_parts(bare: dict | None) -> dict:
+    """The parts of a room's sheet its surfaces are cut from: where the sheet was seen to show each bare
+    (concept.read_bare: "wall", "low", "floor" boxes), else the fixed shares of ROOM_PARTS. The lower band only
+    where the walls were seen to have two finishes."""
+    parts = dict(ROOM_PARTS)
+    for k in ("wall", "low", "floor"):
+        b = (bare or {}).get(k)
+        if k == "low" and not (bare or {}).get("two"):
+            continue
+        if isinstance(b, list) and len(b) == 4:
+            parts[k] = (float(b[0]), float(b[2]), float(b[1]), float(b[3]))
+    return parts
+
+
+def room_swatches(picture, room_h: float, out_dir, bare: dict | None = None) -> dict:
+    """{"wall" | "low" | "floor" | "roof": {"texture": file, "tile_m": metres to one repeat}}: a room's own
+    surfaces cut from its drawn sheet, each a tile the engine lays over the solids."""
     from pathlib import Path
     out = {}
-    for k, part in ROOM_PARTS.items():
+    for k, part in bare_parts(bare).items():
         got = swatch(picture, part, Path(out_dir) / f"{k}.png")
         if not got:
             continue
@@ -198,7 +213,8 @@ def finish_room(plan: dict, read: dict, cols: dict = None, swatches: dict = None
         try:                              # (the surfaces themselves, cut from the drawing: the room wears them)
             from pathlib import Path
             sheet = Path(read["sheet"])
-            swatches = room_swatches(sheet, rooms[0]["size_m"][2], sheet.with_name(sheet.stem + "_swatches"))
+            swatches = room_swatches(sheet, rooms[0]["size_m"][2], sheet.with_name(sheet.stem + "_swatches"),
+                                     bare=read.get("bare"))
         except Exception:                 # noqa: BLE001  (no picture to cut: the colours alone)
             swatches = {}
     mats = dict(plan.get("materials") or {})
@@ -209,6 +225,11 @@ def finish_room(plan: dict, read: dict, cols: dict = None, swatches: dict = None
                    **({"color": _lit(cols[k], 90.0), "color2": _lit(cols[k], 75.0)} if k in cols else {}),
                    **({"preset": "picture", **swatches[k]} if k in swatches else {})}
         room[key] = m
+    if "low" in swatches:
+        # the walls' lower band in its own finish (panelling under paper), cut from where the sheet shows it
+        mats["room_wall_low"] = {"like": ROOM_LIKE["wall"], "panel_m": [0, 0, 0], "grime": 0.1,
+                                 "preset": "picture", **swatches["low"]}
+        room["dado"] = {"material": "room_wall_low", "height_m": DADO_M}
     # (the ground the room stands on shows through at its floor's own level: it is the floor's too)
     ground = [dict(g, material="room_floor") if not i else dict(g) for i, g in enumerate(plan.get("ground") or [])]
     return dict(plan, materials=mats, ground=ground, parts=[room if p is rooms[0] else p for p in plan["parts"]])

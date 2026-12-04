@@ -77,4 +77,8 @@ assert -2.2 < on["c"][1] < -1.4 and -0.75 < on["c"][0] < 0.75, on["c"]      # (i
 ck = L.pinned_on(ctx, "clock", (0.0, 3.0), {"desk": desk, "fire": fire})
 assert ck["on"] == "world" and ck["on_z_m"] == 1.3, ck                       # (not on the low fireplace model)
 assert L.pinned_on(ctx, "far", (3.0, 3.0), {"desk": desk}) is None           # (nothing under it: placed as usual)
+# a second thing at the same spot stands beside the first on the desk, not through it
+first = dict(on, rect=L.rect_at(on["c"], L.half_extents([0.3, 0.2, 0.05], (0.0, -1.0))))
+again = L.pinned_on(ctx, "papers", (-0.2, -1.0), {"desk": desk, "fire": fire, "p0": first})
+assert not L.overlap(L.rect_at(again["c"], L.half_extents([0.3, 0.2, 0.05], (0.0, -1.0))), first["rect"]), again["c"]
 print("ok")

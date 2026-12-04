@@ -595,6 +595,33 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     return out
 
 
+_BOX_ONLY = (" Answer only with its bounding box as [x1, y1, x2, y2], each number from 0 to 1000: thousandths of the "
+             "picture's width (x) and height (y), x1 y1 the top left corner.")
+BARE_ASKS = {
+    "wall": ("Locate a stretch of the room's own wall surface, in its upper half, with nothing in front of it and "
+             "nothing hung on it: bare wall only, not a fireplace or chimney breast, bookcase, cupboard, door, window, "
+             "curtain, picture or lamp." + _BOX_ONLY),
+    "low": ("Locate a stretch of the lower part of the room's own wall, just above the floor, with nothing standing "
+            "in front of it: bare wall only, not a fireplace, bookcase, cupboard, door, curtain or chair." + _BOX_ONLY),
+    "floor": ("Locate a stretch of the room's bare floor with nothing on it: not a rug or carpet, not furniture, "
+              "not a shadow under something." + _BOX_ONLY),
+}
+TWO_FINISH_ASK = ("Is the lower part of this room's walls finished differently from the upper part (for example wooden "
+                  "panelling below and wallpaper or plaster above)? Answer yes or no.")
+
+
+def read_bare(picture: Path, ask) -> dict:
+    """{"wall" | "low" | "floor": [x0, y0, x1, y1] (shares) or None, "two": bool}: where a room's sheet shows its
+    own wall, its wall's lower band and its floor bare, the patches its surfaces are cut from (12-04: cut from
+    fixed parts of the picture, the study's walls were its stone chimney breast and its floor its rug)."""
+    a = ask([{"id": "bare", "image": str(picture), "max_new_tokens": 30, "ask": dict(BARE_ASKS)},
+             {"id": "two", "image": str(picture), "max_new_tokens": 4, "ask": {"two": TWO_FINISH_ASK}}])
+    g = a.get("bare") or {}
+    out = {k: box_of(g.get(k)) for k in BARE_ASKS}
+    out["two"] = str((a.get("two") or {}).get("two") or "").strip().lower().startswith("y")
+    return out
+
+
 def read_land(picture: Path, ask, horizon: float) -> list:
     import world_land as WL
     if not Path(picture).exists():           # (no picture to cut: no land read, and the world is planned without)
@@ -634,6 +661,15 @@ def main():
         Path(sys.argv[3]).write_text(json.dumps(res, indent=1))
         print(json.dumps({"shows": len(res["shows"])}))
         sys.exit(0 if res["shows"] else 1)
+    if sys.argv[1] == "--bare":              # concept.py --bare SHEET SHEET.json: where a room's sheet shows its surfaces bare
+        try:
+            res = read_bare(Path(sys.argv[2]), CH.vl_ask)
+        finally:
+            CH.vl_close()
+        js = Path(sys.argv[3])
+        js.write_text(json.dumps(dict(json.loads(js.read_text()), bare=res), indent=1))
+        print(json.dumps(res))
+        sys.exit(0)
     if sys.argv[1] == "--props":             # concept.py --props SHEET SPEC OUT.json: each piece's own picture in it
         spec = json.loads(Path(sys.argv[3]).read_text())
         try:

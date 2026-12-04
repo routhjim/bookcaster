@@ -739,7 +739,9 @@ def check(spec, assets, placed):
             probs.append(f"{p['name']}: outside the room ({x0:.2f},{y0:.2f})-({x1:.2f},{y1:.2f})")
         if z1 > H:
             probs.append(f"{p['name']}: taller than the room")
-        if p.get("on"):
+        if p.get("on") == "world":
+            pass                                # (on a solid of its place's world, a mantel: the world is under it)
+        elif p.get("on"):
             hosts = [(q, r) for q, r, _ in fps if q["name"] == p["on"]]
             if not hosts:
                 probs.append(f"{p['name']}: 'on' names {p['on']!r}, which is not placed")

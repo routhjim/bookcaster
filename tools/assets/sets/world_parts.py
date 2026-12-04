@@ -1018,6 +1018,8 @@ def room(o, p):
     c = _at(p)
     w, d, h = [float(v) for v in p["size_m"]]
     wall, n, t = p.get("wall", "rough_wall"), p["name"], ROOM_WALL_M
+    dd = p.get("dado") if isinstance(p.get("dado"), dict) else {}
+    low = (dd["material"], min(float(dd.get("height_m") or 1.0), h)) if dd.get("material") else None
     open_ = p.get("open", "south")
     o.box(f"{n}_floor", [c[0], c[1], c[2] - 0.2], [w + 2 * t, d + 2 * t, 0.2], p.get("floor", "earth"), solid=False)
     gaps = {}
@@ -1036,14 +1038,20 @@ def room(o, p):
         mid = [c[0] + nx * (w / 2 + t / 2), c[1] + ny * (d / 2 + t / 2)]
         along = (1, 0) if ny else (0, 1)
 
-        def piece(u0, u1, z0, z1):
+        def piece(u0, u1, z0, z1, mat=None):
             if u1 - u0 < 0.05 or z1 - z0 < 0.05:
+                return
+            if mat is None and low and z0 < low[1] < z1:
+                # a wall of two finishes (panelling below, paper or plaster above, as its drawing shows): each band
+                # its own (12-04: the study's walls were one texture, cut from its stone chimney breast)
+                piece(u0, u1, z0, low[1], low[0])
+                piece(u0, u1, low[1], z1, wall)
                 return
             um = (u0 + u1) / 2
             size = [u1 - u0, t, z1 - z0] if ny else [t, u1 - u0, z1 - z0]
             # (the shell shades nothing: the stage is lit through it, as a film set's is)
-            o.box(f"{n}_wall_{side}", [mid[0] + along[0] * um, mid[1] + along[1] * um, c[2] + z0], size, wall,
-                  shadow=False)
+            o.box(f"{n}_wall_{side}", [mid[0] + along[0] * um, mid[1] + along[1] * um, c[2] + z0], size,
+                  mat or (low[0] if low and z1 <= low[1] + 1e-6 else wall), shadow=False)
         cuts = sorted((max(-ln / 2, a - gw / 2), min(ln / 2, a + gw / 2), z0, min(h, z0 + gh))
                       for a, gw, z0, gh in gaps.get(side, []))
         u = -ln / 2
