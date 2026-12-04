@@ -71,6 +71,7 @@ zs = [v.co.z for v in ob.data.vertices]
 h = max(zs) - min(zs)
 want_h = float(SPEC.get("height_m") or SPEC["size_m"][2])
 TINT_FROM_PCT = 50          # a made thing's colour is the middle of its picture's lighter half
+TINT_GRAIN = 0.5           # ... each pixel keeping this much of its own colour's difference from the middle
 TINT_MOST = 4.0             # a made thing's colours are moved toward its words' colour by at most this factor
 FIT_K = (0.7, 1.6)          # how far a box of furniture is stretched or drawn in each way to its footprint
 FLAT_K = 0.25               # a thing whose height is under this share of its footprint's longest side is flat
@@ -192,6 +193,28 @@ for m in ob.data.materials:
         break
 if src is None:
     raise RuntimeError("the .glb has no base-colour image")
+def _lab(rgb):
+    """sRGB (0-1, rows) -> CIE Lab (D65)."""
+    import numpy as np
+    c = np.where(rgb > 0.04045, ((rgb + 0.055) / 1.055) ** 2.4, rgb / 12.92)
+    xyz = c @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]],
+                       dtype=np.float32) / np.array([0.95047, 1.0, 1.08883], dtype=np.float32)
+    f = np.where(xyz > 0.008856, np.cbrt(xyz), 7.787 * xyz + 16 / 116)
+    return np.stack([116 * f[:, 1] - 16, 500 * (f[:, 0] - f[:, 1]), 200 * (f[:, 1] - f[:, 2])], 1)
+
+
+def _srgb(lab):
+    """CIE Lab (D65, rows) -> sRGB (0-1)."""
+    import numpy as np
+    fy = (lab[:, 0] + 16) / 116
+    f = np.stack([fy + lab[:, 1] / 500, fy, fy - lab[:, 2] / 200], 1)
+    xyz = np.where(f > 0.2069, f ** 3, (f - 16 / 116) / 7.787) * np.array([0.95047, 1.0, 1.08883], dtype=np.float32)
+    c = xyz @ np.array([[3.2406, -0.9689, 0.0557], [-1.5372, 1.8758, -0.2040], [-0.4986, 0.0415, 1.0570]],
+                       dtype=np.float32)
+    c = np.clip(c, 0.0, None)
+    return np.where(c > 0.0031308, 1.055 * c ** (1 / 2.4) - 0.055, 12.92 * c)
+
+
 tint = SPEC.get("tint_rgb")
 if tint and len(tint) == 3:
     # the colour its words name ("dark brown"): the picture's colours moved so their middle is that colour, each
@@ -214,11 +237,18 @@ if tint and len(tint) == 3:
         # (only darkened or deepened, never lightened: a texture already darker than the words, its median the dark
         # of a bookcase's insides, was lightened 1.7 times and stood pale; a desk lightened 2.2 times in its red
         # stood orange, 12-04)
-        k = np.clip(want / np.maximum(mid, 1e-3), 1.0 / TINT_MOST, 1.0)
-        px[:, :3] = np.clip(px[:, :3] * k, 0.0, 1.0)
+        # in Lab: its lightness only darkened (as above), its hue and colourfulness those of the words, each pixel
+        # keeping TINT_GRAIN of its own difference from the middle (a factor per channel can only darken: a red
+        # bed meant grey stayed red, the study's grey bookcase meant mahogany stayed grey, 12-04)
+        lab, mid_lab, want_lab = _lab(px[:, :3]), _lab(mid[None])[0], _lab(want[None])[0]
+        kl = float(np.clip(want_lab[0] / max(mid_lab[0], 1e-3), 1.0 / TINT_MOST, 1.0))
+        lab[:, 0] *= kl
+        lab[:, 1:] = want_lab[1:] + (lab[:, 1:] - mid_lab[1:]) * TINT_GRAIN
+        px[:, :3] = np.clip(_srgb(lab), 0.0, 1.0)
         src.pixels.foreach_set(px.ravel())
         src.pack()                          # (kept as tinted: an unpacked picture is read again from its file)
-        print(f"[img3d model] tinted toward {list(tint)}: x {[round(float(v), 2) for v in k]}")
+        print(f"[img3d model] tinted toward {list(tint)}: lightness x {kl:.2f}, ab {mid_lab[1:].round(1).tolist()} "
+              f"-> {want_lab[1:].round(1).tolist()}")
 m = bpy.data.materials.new(f"img3d_{aid}")
 m.use_nodes = True
 nt = m.node_tree

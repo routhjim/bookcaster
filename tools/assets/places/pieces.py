@@ -566,7 +566,7 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
                     + (f" thin {thin_m}" if thin_m else "") + ((" remade" if piece["_remake"] in (True, 1) else f" remade {piece['_remake']}")
                        if piece.get("_remake") else "")
                     + (" at " + " ".join(f"{float(v):.2f}" for v in piece["_at_size"]) if piece.get("_at_size") else "")
-                    + (" tinted 3" if (piece.get("_own_words") or piece.get("_sheet_said"))
+                    + (" tinted 4" if (piece.get("_own_words") or piece.get("_sheet_said"))
                        and _lab_of_words(_tokens(piece.get("look") or "")) else "")
                     + (" fit " + " ".join(f"{float(v):.2f}" for v in piece["_seen_size_m"])
                        if boxy(kind, K) and len(piece.get("_seen_size_m") or []) == 3 else ""))
