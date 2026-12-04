@@ -2150,6 +2150,7 @@ def own_frame(size_m: list, facing) -> list:
     return s
 
 
+MEASURED_LEAST = 3                   # a sheet measured for fewer of its pieces than this is not trusted
 MEASURED_LEAST_M = (2.5, 2.5, 2.6)   # a measured room is at least this wide, deep and high (the depth's metres are
 #                                     near, and a picture's top cuts the room off overhead)
 
@@ -2410,6 +2411,11 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
     piece the plan gives a spot stands there. `depth`: its drawn sheet measured (img3d/concept_depth.py): the room
     that size, and each piece the sheet shows where it shows it and as big."""
+    # a sheet measured too thinly is not trusted: with fewer than MEASURED_LEAST things placed, the room is laid out
+    # by its plan, as before it was measured (12-04: a reading of the study's sheet gave every piece one box, two
+    # things were measured, and the room stood 6 by 8.5 m with its desk and chairs gone)
+    if depth and len([k for k in (depth.get("things") or {}) if k.startswith("spec:")]) < MEASURED_LEAST:
+        depth = None
     # (measured first, the curtains then beside the windows where the drawing has them)
     plan = curtains_aside(measured_room(same_things(sp, own_parts(sp, plan)), depth,
                                         least=kind_least(sp.get("sheet", sp).get("kind"))))

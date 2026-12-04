@@ -15,7 +15,8 @@ plan = {"stage_m": [8, 6.5, 3.2], "spots": {"p9": {"at": [2.0, -1.0]}},
                   {"kind": "block", "name": "mantelpiece", "at": [0, 3.0, 1.2], "size_m": [1.4, 0.7, 0.1]}]}
 depth = {"room_m": [5.0, 4.0, 2.2], "eye": [0.0, -2.4, 1.5], "hfov_deg": 60.0,
          "things": {"spec:p1": {"xy": [0.2, 0.1], "facing": [0, -1], "size_m": [1.6, 0.85, 0.78], "against": None},
-                    "spec:w1": {"xy": [0.0, 1.8], "facing": [0, -1], "size_m": [1.9, 0.6, 1.5], "against": "north"}}}
+                    "spec:w1": {"xy": [0.0, 1.8], "facing": [0, -1], "size_m": [1.9, 0.6, 1.5], "against": "north"},
+                    "spec:p8": {"xy": [0.0, 0.3], "facing": [0, -1], "size_m": [2.4, 1.6, 0.02]}}}
 m = PB.measured_room(plan, depth)
 room = m["parts"][0]
 assert room["size_m"] == [5.0, 4.0, 2.6] and m["stage_m"][:2] == [5.0, 4.0], room      # (its height at least 2.6)
@@ -48,7 +49,7 @@ fp = PB.measured_pieces([{"id": "w1", "kind": "work_piece"}], depth)[0]
 assert abs(fp["at_xy"][1] - (4.0 / 2 - 0.6 / 2 - 0.02)) < 1e-6, fp
 print("ok walls")
 # the room's windows where its drawing has them, each within its wall; the plan's curtain then beside its window
-dw = dict(depth, things={}, off_floor={"seen:0": {"kind": "window", "hangs_m": 0.7, "wall": "west", "xy": [-2.5, -1.0],
+dw = dict(depth, things={f"spec:q{i}": {"xy": [0, 0], "size_m": [1, 1, 1]} for i in range(3)}, off_floor={"seen:0": {"kind": "window", "hangs_m": 0.7, "wall": "west", "xy": [-2.5, -1.0],
                                        "size_m": [1.1, 0.15, 2.0]},
                             "seen:1": {"kind": "window", "hangs_m": 0.7, "wall": "east", "xy": [2.5, -9.0],
                                        "size_m": [1.1, 0.15, 2.0]}})
@@ -138,3 +139,10 @@ PB.hang(lay, [dict(pic, id="w1")], {"w1": {"size_m": [0.7, 0.05, 0.55], "asset":
 hp = lay["pieces"][0]
 assert abs(hp["position"][0] - (2.5 - 0.035)) < 1e-3 and abs(hp["position"][1] - 1.0) < 1e-3 and hp["z_m"] == 1.5, hp
 print("ok picture")
+# a sheet measured for too few of its pieces is not trusted: the plan's room stands
+thin = {"room_m": [6.0, 8.5, 3.0], "things": {"spec:p1": {"xy": [0, 0], "facing": [0, -1], "size_m": [1, 1, 1]}}}
+tw2 = PB.with_world({"pieces": [{"id": "p1", "kind": "writing_desk", "look": "desk"}], "period_words": ""},
+                    {"stage_m": [5, 4, 3], "spots": {"p1": {"at": [0, -0.5]}},
+                     "parts": [{"kind": "room", "name": "s", "at": [0, 0, 0], "size_m": [5, 4, 3]}]}, depth=thin)
+assert tw2["_room_m"][:2] == [5.0, 4.0] and "_sheet_eye" not in tw2, tw2["_room_m"]
+print("ok thin")
