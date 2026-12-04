@@ -834,7 +834,7 @@ def submit(request, really=False, seed=11, run=None):
     return (run or subprocess.run)(argv)
 
 
-def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted=False):
+def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted=False, made_serves=False):
     """Every piece of a spec -> {"pieces": [{id, kind, look, status, ...}], "summary": {found, generate,
     unresolved}}. status: "library" (asset_id, score, why, others), "generate" (request), "unresolved" (reason)."""
     K = K or kinds()
@@ -869,6 +869,7 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 # the asset already made from that same picture serves, never a near match by words. So is a thing
                 # worn or carried: a kind that holds any object, where a near match by words is another object
                 want = generation_request(p, K)["asset_id"]
+                base_ = want                        # (the one made for it as it is asked for, before any remake)
                 size_ = generation_request(p, K).get("want_m")
                 lng_ = p.get("longest_m") if K[p["kind"]].get("sized_by") == "longest" \
                     and len(p.get("_seen_size_m") or []) != 3 else None
@@ -893,6 +894,13 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                      and not (K[p["kind"]].get("made_as") == "shell"
                               and shell_too_big(r.get("size_m"), K[p["kind"]].get("size_m")))
                      and not (K[p["kind"]].get("needs") == "seat" and seat_too_narrow(r))][:1]
+                if made_serves and not hits and want != base_ and not p.get("_remake") and any(
+                        r["asset_id"] == base_ and not shrunk(r) for r in records):
+                    # (made_serves: the set is built) its remake at another size not made: the one made for it
+                    # serves, set to its size by the set, rather than nothing (the study's side bookcase and the
+                    # quarters' table were made, found "made at another size", asked for again, and left out, 12-04)
+                    hits = [{"asset_id": base_, "score": 1.0, "why": "made from this piece's own picture (its remake "
+                             "at the wanted size not made)", "others": []}]
             if not (isinstance(p.get("relief"), dict) and p["relief"].get("solid")):
                 # (a thing built from plain solids for one place serves no other piece by a near match of words:
                 # a manger asked for as a real thing was given the block-built one, 12-01)

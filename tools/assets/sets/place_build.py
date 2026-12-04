@@ -32,7 +32,7 @@ NORMAL = {"north": (0.0, -1.0), "south": (0.0, 1.0), "east": (-1.0, 0.0), "west"
 def records_for(spec: dict, library) -> tuple:
     recs = P.load_records(library)
     recs = P.period_records(spec, recs)
-    res = P.resolve(spec.get("pieces") or [], recs)
+    res = P.resolve(spec.get("pieces") or [], recs, made_serves=True)
     by = {r["asset_id"]: r for r in recs}
     # a piece's room on the floor is its mesh's own measure, where the record has it (a made piece's "size_m" is the
     # box it was asked for: a bunk made 1.8 m long was laid out as 3 m and found no place in its room)
@@ -1786,6 +1786,24 @@ def _thing_words(name: str) -> list:
     return [one(w) for w in ws]
 
 
+PLACE_WORDS = {"lower", "upper", "top", "bottom", "left", "right", "north", "south", "east", "west", "front", "back",
+               "rear", "near", "far", "middle", "centre", "center", "main", "small", "large", "big", "first", "second"}
+
+
+def same_head(nw: list, pw: list, kind: str) -> bool:
+    """Whether a plan part's words name a piece's thing: its head word (what stands before "on", less words of
+    place: "back bunk lower" -> "bunk") is the piece's last word or one of its kind's names ("bunk", a bed's).
+    (12-04: matched by the last word alone, the quarters' "back bunk lower" and "upper" were built as red blocks
+    beside their beds.)"""
+    if "on" in nw:
+        nw = nw[:nw.index("on")]
+    head = [w for w in nw if w not in PLACE_WORDS]
+    if not head:
+        return False
+    syn = {str(w).lower() for w in ((L.PK.get(kind) or {}).get("synonyms") or []) if " " not in str(w)}
+    return head[-1] == pw[-1] or head[-1] in syn or head[-1].rstrip("s") in syn
+
+
 def same_things(sp: dict, plan: dict) -> dict:
     """The plan less the floor parts that are a spec piece over again, each such piece standing where that part
     stands (the plan's parts are laid out together from the place's drawing; its spots for the pieces are not).
@@ -1818,7 +1836,7 @@ def same_things(sp: dict, plan: dict) -> dict:
             # (what stands on something else is the piece too, at its height: the study's mantel clock was the
             # spec's clock on a post and the plan's iron box on the mantel, both, 12-04)
             nw = _thing_words(p.get("name") or "")
-            if not nw or nw[-1] != pw[-1]:
+            if not nw or not same_head(nw, pw, pc.get("kind") or ""):
                 continue
             d = math.hypot(at[0] - here[0], at[1] - here[1]) if here else 0.0
             if best is None or d < best[0]:
