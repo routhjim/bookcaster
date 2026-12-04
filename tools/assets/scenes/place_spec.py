@@ -935,7 +935,10 @@ def write(plan: dict, all_ids: list, timeline: list, place: str, url: str, cache
             text += ("A room of this kind usually also has: " + ", ".join(usual) + ". Add those that suit this place "
                      "(as pieces with a look and against, no phrases needed) and write the whole JSON again.\n")
     if isinstance(spec, dict):
-        spec["beasts"] = settle_beasts(spec.get("beasts"), place, [plan[i][0] for i in ids], names)
+        # (the cast from the whole plan: a place's own shots may name a creature only in their words, 12-03)
+        cast = {p.get("name") for v in plan.values() if isinstance(v, list) and v and isinstance(v[0], dict)
+                for p in v[0].get("people") or [] if isinstance(p, dict) and p.get("name")}
+        spec["beasts"] = settle_beasts(spec.get("beasts"), place, [plan[i][0] for i in ids], names | cast)
     if isinstance(spec, dict) and not faults:
         fl = open_floor(spec, phr, acts, url, cache)
         if fl:
