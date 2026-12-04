@@ -307,11 +307,55 @@ def free_patch(picture, part, avoid: list, out, near: str | None = None) -> tupl
         # near: the colour the drawing's words name for it ("#rrggbb"): a patch far from it is something unboxed
         # standing there (the study's floor patch was its curtains' burgundy hem, 12-04)
         if not near or not got or _lab_dist(patch_colour(got[0]), near) <= FREE_NEAR_DE:
-            return got
+            return at_middle(got, picture, [c for _, c in cands]) if got else got
     return None
 
 
+def at_middle(got, picture, boxes: list):
+    """The cut tile's colours scaled so its middle is the middle of every bare patch of its part (the median of
+    their medians): the evenest patch is often the one a lamp lights (the quarters' was 40% lighter than their
+    grey walls, and lit again by the set's lamps it stood beige, 12-04)."""
+    try:
+        from PIL import Image
+        import numpy as np
+        im = np.asarray(Image.open(picture).convert("RGB"), dtype=np.float32)
+        H, W = im.shape[:2]
+        meds = [np.median(im[int(b[1] * H):max(int(b[3] * H), int(b[1] * H) + 1),
+                             int(b[0] * W):max(int(b[2] * W), int(b[0] * W) + 1)].reshape(-1, 3), axis=0) for b in boxes]
+        tile = np.asarray(Image.open(got[0]).convert("RGB"), dtype=np.float32)
+        have = np.median(tile.reshape(-1, 3), axis=0)
+        # (only the patches of its own hue: an unboxed bookcase's dark wood is no part of the paper's light, 12-04)
+        lab = lambda c: _lab_of(tuple(int(v) for v in c))   # noqa: E731
+        hl = lab(have)
+        same = [lab(m)[0] for m in meds if math.hypot(lab(m)[1] - hl[1], lab(m)[2] - hl[2]) <= FREE_HUE_DE]
+        if len(same) < FREE_MIDDLE_LEAST:
+            return got
+        want_l = float(np.median(same))
+        k = float(np.clip(_lum_of_l(want_l) / max(_lum_of_l(hl[0]), 1e-4), *FREE_MIDDLE_K)) ** (1 / 2.2)
+        Image.fromarray(np.clip(tile * k, 0, 255).astype(np.uint8)).save(got[0])
+    except Exception:                    # noqa: BLE001  (unscaled: the tile as cut)
+        return got
+    return got
+
+
+FREE_HUE_DE = 8.0              # ... of the patches whose hue (Lab a, b) is this near the tile's
+FREE_MIDDLE_LEAST = 4          # the tile is brought to its part's middle colour when this many bare patches say it
+FREE_MIDDLE_K = (0.5, 1.5)     # ... by no more than these factors
+
+
 FREE_NEAR_DE = 30.0     # a patch this far (CIE76) from the colour named for it is not it
+
+
+def _lab_of(rgb: tuple) -> tuple:
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "places"))
+    import pieces as PC
+    return PC._srgb_lab(rgb)
+
+
+def _lum_of_l(L: float) -> float:
+    """CIE lightness -> relative luminance."""
+    f = (L + 16) / 116
+    return f ** 3 if f > 0.2069 else (f - 16 / 116) / 7.787
 
 
 def _lab_dist(a, b) -> float:

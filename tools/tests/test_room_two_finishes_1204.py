@@ -193,3 +193,22 @@ pr = PB.bare_walls({"parts": [{"kind": "room", "size_m": [5, 4, 3]}], "materials
                    {"_sheet_png": str(fs)}, {"boxes": {"p1": [0.5, 0.1, 0.62, 0.5]}})
 assert pr["materials"]["room_roof"] == pr["materials"]["room_wall"], pr["materials"]
 print("ok roof as walls")
+# the cut wall tile is brought to the lightness of the bare wall of its own hue (a lamp's glow on it taken off)
+lw = tmpd / "lit_sheet.png"
+_li = Image.new("RGB", (1000, 600), (90, 90, 88))                          # (grey walls...)
+_ld = _D.Draw(_li)
+_ld.rectangle([600, 40, 760, 200], fill=(150, 148, 140))                   # (...one patch lit by a sconce)
+for x in range(60, 300, 12):
+    _ld.rectangle([x, 40, x + 6, 300], fill=(60, 35, 20))                  # (and an unboxed bookcase's spines)
+_li.save(lw)
+import random as _r
+_px = _li.load()
+for _ in range(60000):                                                     # (a little grain: the lit patch is the evenest)
+    x_, y_ = _r.randrange(1000), _r.randrange(600)
+    if not (600 <= x_ <= 760 and 40 <= y_ <= 200):
+        c_ = _px[x_, y_]; _px[x_, y_] = tuple(max(0, min(255, v + _r.randint(-25, 25))) for v in c_)
+_li.save(lw)
+gl = WL.free_patch(lw, WL.ROOM_PARTS_WALL_BAND, [[0.5, 0.6, 0.55, 0.65]], tmpd / "lit.png")
+pc_ = WL.patch_colour(gl[0])
+assert int(pc_[1:3], 16) < 120, pc_                                         # (not the sconce's 150)
+print("ok wall middle")
