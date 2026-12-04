@@ -99,7 +99,7 @@ print("ok own words")
 tw_ = {"id": "p6", "kind": "bookcase", "look": "tall bookcase, wood, dark brown", "_own_words": True}
 rq_ = P.generation_request(tw_, K)
 sp2 = next(st for st in rq_["plan"]["steps"] if st["step"] == "spec")["spec"]
-assert sp2["tint_rgb"] == P._lab_srgb(P.COLOURS["brown"]) and rq_["asset_id"] != P.generation_request(
+assert sp2["tint_rgb"] == P._lab_srgb(P.shade_of_words("dark brown")) and rq_["asset_id"] != P.generation_request(
     dict(tw_, _own_words=False), K)["asset_id"]
 assert "tint_rgb" not in next(st for st in P.generation_request(dict(tw_, _own_words=False), K)["plan"]["steps"]
                               if st["step"] == "spec")["spec"]
