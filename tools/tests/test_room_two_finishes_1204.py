@@ -106,3 +106,8 @@ WP.room(o4, {"name": "r", "at": [0, 0, 0], "size_m": [5, 4, 3], "wall": "w", "ro
              "windows": [{"side": "east", "width_m": 1.0, "z_m": 0.8, "height_m": 1.5}]})
 assert next(b for b in o4.structure if b["name"] == "r_window_east")["material"] == "window_dark"
 print("ok windows")
+# by day each window lets daylight in: a panel of light on it facing into the room; at night none
+lw = [l for l in o3.lights if l["type"] == "rect"]
+assert len(lw) == 1 and lw[0]["toward"][0] > lw[0]["position"][0] and lw[0]["size_m"] == [1.0, 1.5], lw
+assert not [l for l in o4.lights if l["type"] == "rect"]
+print("ok daylight")

@@ -1009,6 +1009,7 @@ def stalls(o, p):
 
 ROOM_WALL_M = 0.35         # how thick a room's walls are
 ROOM_BEAM_M = 1.6          # its roof's timbers lie this far apart
+WINDOW_DAY_LM = 2500          # the daylight one window lets into a room (lumens; the period kit's window 1300)
 ROOM_SIDES = {"north": (0, 1), "south": (0, -1), "east": (1, 0), "west": (-1, 0)}
 
 
@@ -1053,6 +1054,14 @@ def room(o, p):
                   shadow=False, solid=False)
             _panes(o, f"{n}_window_{side}", lambda x_, y_, z_=0.0: [x_, y_, z_], 0.0, wx, wy, c[2] + z0, sz,
                    shadow=False)
+            if not o.night:
+                # daylight in through it: a soft panel of light on the window, facing into the room
+                ix, iy = wx - nx * (t / 2 + 0.08), wy - ny * (t / 2 + 0.08)
+                zc = c[2] + z0 + gh / 2
+                o.lights.append({"type": "rect", "position": [round(ix, 3), round(iy, 3), round(zc, 3)],
+                                 "toward": [round(ix - nx, 3), round(iy - ny, 3), round(zc - 0.3, 3)],
+                                 "size_m": [round(gw, 3), round(gh, 3)], "lumens": WINDOW_DAY_LM,
+                                 "kelvin": 6200, "shadows": True})
         ln = (w if ny else d) + 2 * t                       # the wall's length, its corners with it
         mid = [c[0] + nx * (w / 2 + t / 2), c[1] + ny * (d / 2 + t / 2)]
         along = (1, 0) if ny else (0, 1)
