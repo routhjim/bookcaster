@@ -670,6 +670,17 @@ def asked_names(pieces: list) -> dict:
     return out
 
 
+def _kind_volume(kind) -> float:
+    """A kind's usual size, w x d x h (places/kinds.json), 0 when unknown."""
+    try:
+        sys.path.insert(0, str(HERE.parent / "places"))
+        import pieces as PC
+        sz = (PC.kinds().get(kind) or {}).get("size_m") or []
+        return float(sz[0]) * float(sz[1]) * float(sz[2]) if len(sz) >= 3 else 0.0
+    except Exception:                    # noqa: BLE001
+        return 0.0
+
+
 def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     """{piece id: file}: each piece of a place cut out of the place's own drawn sheet, where the sheet shows it:
     the picture its shape is made from (drawn anew from its words alone, a thing was some such thing, not the one
@@ -728,6 +739,14 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     shared = {k for k, b in boxes.items() for q, c in boxes.items()
               if b and c and q != k and box_iou(b, c) >= SHARED_IOU
               and (kind_of.get(q) != kind_of.get(k) or list(boxes).index(q) < list(boxes).index(k))}
+    # (of two kinds in one box, the bigger kind keeps it: the other stands by it as the plan has it. Both dropped, the
+    # king's hall's long table and its bench, boxed as one, were measured nowhere, and the table stood behind the
+    # camera at the plan's spot, 12-05)
+    vol = {k: _kind_volume(kind_of.get(k)) for k in boxes}
+    def partners(k):
+        return [q for q, c in boxes.items() if c and q != k and boxes.get(k) and box_iou(boxes[k], c) >= SHARED_IOU]
+    shared = {k for k in shared if not (partners(k) and all(
+        kind_of.get(q) != kind_of.get(k) and vol[k] > vol.get(q, 0.0) for q in partners(k)))}
     twins = {k for k in shared if any(q != k and boxes.get(q) and kind_of.get(q) == kind_of.get(k)
                                       and box_iou(boxes[k], boxes[q]) >= SHARED_IOU
                                       and list(boxes).index(q) < list(boxes).index(k) for q in boxes)}
