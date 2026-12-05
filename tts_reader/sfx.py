@@ -138,7 +138,7 @@ def generate(plan: dict, work: Path, log) -> None:
     log(f"  generating {len(todo)} sound effect(s)...")
     t = time.time()
     env = {**os.environ, "HIP_VISIBLE_DEVICES": video.hip_index(SFX_GPU_BUS),
-           "PYTORCH_HIP_ALLOC_CONF": "expandable_segments:True"}
+           **video.alloc_conf(SFX_GPU_BUS, "PYTORCH_HIP_ALLOC_CONF")}
     # its own memory scope: loading the model in the job's 8 GB unit got the whole job OOM-killed (10-17)
     avail = video._avail_gb()
     scope = ["systemd-run", "--user", "--scope", "-q", "-p", f"MemoryMax={max(8.0, min(16.0, avail - 2.0)):.1f}G",

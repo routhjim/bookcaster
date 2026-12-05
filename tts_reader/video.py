@@ -107,6 +107,26 @@ def hip_index(bus: str) -> str:
 
 
 # HIP index of the music XTX (the drawing model shares it with ACE)
+def bar_gib(bus: str) -> float | None:
+    """How much of the card on PCI bus *bus* the host sees (its BAR0, GiB), or None when it cannot be read."""
+    try:
+        a, b, _ = (Path(f"/sys/bus/pci/devices/0000:{bus}:00.0/resource").read_text().splitlines() or ["0 0 0"])[0].split()
+        return (int(b, 16) - int(a, 16) + 1) / 2 ** 30
+    except (OSError, ValueError):
+        return None
+
+
+BIG_BAR_GIB = 1.0
+
+
+def alloc_conf(bus: str, key: str = "PYTORCH_CUDA_ALLOC_CONF") -> dict:
+    """{key: "expandable_segments:True"} for a card the host sees whole, else {}. A card plugged in after boot gets
+    a 256 MiB window (ReBAR not granted), and with expandable segments every Qwen-Image drawing on it died in a
+    GPU memory access fault (12-04, both XTXs; the same drawing ran without them)."""
+    g = bar_gib(bus)
+    return {key: "expandable_segments:True"} if g is None or g >= BIG_BAR_GIB else {}
+
+
 ART_BUS = os.environ.get("BOOKCASTER_ART_BUS", "65")
 ART_GPU = os.environ.get("BOOKCASTER_ART_GPU") or hip_index(ART_BUS)
 ILLUSTRATE = Path(__file__).resolve().parents[1] / "tools" / "illustrate.py"
@@ -1636,7 +1656,7 @@ def _run_drawer(jobs_file: Path, img_dir: Path, n_jobs: int, log) -> str:
             [*memory_scope(), str(DRAW_PYTHON), "-I", str(DRAW_SCRIPT), str(jobs_file), str(img_dir)],
             stdout=subprocess.PIPE, stderr=err, text=True,
             env={**os.environ, "HIP_VISIBLE_DEVICES": ART_GPU,
-                 "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
+                 **alloc_conf(ART_BUS)})
         last, stalled = [time.time()], threading.Event()
 
         def watch():
@@ -1793,7 +1813,7 @@ class DrawPool:
             [*memory_scope(), str(DRAW_PYTHON), "-I", str(DRAW_SCRIPT), "--serve"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True,
             env={**os.environ, "HIP_VISIBLE_DEVICES": hip_index(bus),
-                 "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
+                 **alloc_conf(bus)})
         err.close()
         lines = queue.Queue()
 
@@ -1921,7 +1941,7 @@ class _DrawSession:
             [*memory_scope(), str(DRAW_PYTHON), "-I", str(DRAW_SCRIPT), "--serve"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err, text=True,
             env={**os.environ, "HIP_VISIBLE_DEVICES": ART_GPU,
-                 "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True"})
+                 **alloc_conf(ART_BUS)})
         err.close()
         self.lines = queue.Queue()
 
