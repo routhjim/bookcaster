@@ -169,20 +169,24 @@ def dress(ss: dict, layout: dict, spec: dict, kit: dict) -> dict:
     # a piece that burns or glows (the director's "gives_light": a hearth standing in the room, a brazier) lights the
     # room round it from its top, as a fireplace does from its grate: a forge's hearth stood dark, 11-16
     lit = {p.get("id") for p in spec.get("pieces") or [] if p.get("gives_light") is True}
+    # (a lamp, a lantern, a candle burns as a lamp, not as a hearth: the quarters' small wall lamp gave a fire's
+    # 1700 lm at 1900 K, and the grey walls round it were orange, 12-04)
+    flame = {p.get("id") for p in spec.get("pieces") or [] if p.get("kind") in LAMP_KINDS}
     for lp in layout.get("pieces") or []:
         if lp.get("id") in lit and lp.get("position"):
+            fire = kit["lights"]["lamp"] if lp.get("id") in flame and kit["lights"].get("lamp") else kit["lights"]["fire"]
             top = float((lp.get("size_m") or [0, 0, 0.9])[2])
             if lp.get("hang"):
                 # (one that hangs burns where it hangs, hang(): at its own middle, HUNG_LIGHT_OUT_M before its face.
                 # Lit from "its top" as if it stood on the floor, a lantern hung at 2 m gave its light at knee height)
                 fx, fy = lp.get("facing") or [0.0, 0.0]
                 out_ = float((lp.get("size_m") or [0, 0.3, 0])[1]) / 2 + HUNG_LIGHT_OUT_M
-                lights.append(dict(kit["lights"]["fire"], position=[
+                lights.append(dict(fire, position=[
                     round(lp["position"][0] + fx * out_, 3), round(lp["position"][1] + fy * out_, 3),
                     round(float(lp.get("z_m") or 0.0) + top / 2, 3)]))
                 continue
-            lights.append(dict(kit["lights"]["fire"], position=[round(lp["position"][0], 3), round(lp["position"][1], 3),
-                                                              round(top + 0.15, 3)]))
+            lights.append(dict(fire, position=[round(lp["position"][0], 3), round(lp["position"][1], 3),
+                                               round(top + 0.15, 3)]))
     # a piece people sit inside (a cabin) is lit inside: the room's light does not reach under its roof (the pilot
     # in his cockpit was staged in the dark)
     for it in fixtures + props:
@@ -3136,6 +3140,7 @@ def room_light(out: dict, spec: dict) -> bool:
     return True
 
 
+LAMP_KINDS = ("lamp", "floor_lamp", "lantern", "candlestick", "candle", "chandelier", "sconce")   # (a lit one burns as a lamp)
 HANG_CLEAR_M = 0.9               # a hung thing with no opening named for it keeps this far along its wall from any
 HANG_OVER_M = 0.1                # over an opening: this far above its head
 
