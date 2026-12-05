@@ -2813,6 +2813,22 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     return sp
 
 
+def with_looks(pieces: list, looks: dict) -> list:
+    """Each piece the set check found unlike its drawing (story_keys set_like) given its shape in the drawing's own
+    words: its look's first part replaced, the rest (its period) kept; a new look is a new piece to make. Its own
+    picture from the sheet is dropped with it, the words are what it is made from now."""
+    out = []
+    for p in pieces:
+        lk = looks.get(p.get("id"))
+        if not lk or not isinstance(lk, str):
+            out.append(p)
+            continue
+        rest = str(p.get("look") or "").split(";", 1)
+        q = dict(p, look=lk.rstrip(". ") + (";" + rest[1] if len(rest) > 1 else ""))
+        q.pop("source", None)
+        out.append(q)
+    return out
+
 def with_solids(sp: dict, listed: dict) -> dict:
     """The place's pieces that are built from plain solids (places/piece_parts.py: {piece id: {"glb", "size_m"}})
     carry that shape: made through the asset chain alone, nothing drawn and no shape model run for them
@@ -3451,6 +3467,9 @@ def main():
             spec["_sheet_png"] = str(shp.with_suffix(".png"))
         spec = with_world(spec, json.loads(Path(a[a.index("--world-plan") + 1]).read_text()), sources=srcs,
                           depth=dep)
+        if "--sheet-looks" in a:                       # (a piece unlike its drawing: made again from its words)
+            spec["pieces"] = with_looks(spec.get("pieces") or [],
+                                        json.loads(Path(a[a.index("--sheet-looks") + 1]).read_text()))
     if "--time" in a:                                  # the place's time of day (scenes/place_spec.py time_of_day)
         spec["_time"] = a[a.index("--time") + 1]
     spec = with_crowd(spec)

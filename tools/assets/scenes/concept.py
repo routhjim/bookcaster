@@ -849,6 +849,83 @@ def set_seen(pictures: list, things: list, ask) -> dict:
     return {"missing": [t for t in things if not seen[t]], "seen": seen}
 
 
+LIKE_ASK = ("The first picture is a drawing of a room cropped to one {n}; the second is the 3D model made to stand in "
+            "for it, shown alone. Is the model the same kind of {n}, built and standing the same way? Answer no only if it "
+            "is clearly a different kind of thing, or it clearly stands or is fixed in a different way (for example a "
+            "shelf fixed to the wall on a bracket against a table on legs, a stool against a chair, glass doors against "
+            "open shelves). Ignore colour, lighting, size, wear and small details. Answer yes or no, then a few words "
+            "saying what differs.")
+SHAPE_ASK = ("Describe the {n} in this drawing for a 3D modeller in one short phrase: its overall shape, how it stands or "
+             "is fixed (on legs, on a wall bracket, built in), its main parts and its material. Name only the {n}, "
+             "nothing round it, and no light or colour of light.")
+LIKE_LEAST = 0.002       # a piece's box this small a share of the picture is too small to judge
+
+
+def like_name(name: str) -> str:
+    """A set piece's name ("table_p6", "bed_2") as the thing it is ("table", "bed")."""
+    return re.sub(r"(_[pw]\d+|_\d+)$", "", str(name or "")).replace("_", " ").strip()
+
+
+def crop_to(picture: Path, box: list, out: Path, pad: float = 0.03, side: int = 512) -> Path:
+    from PIL import Image
+    im = Image.open(picture).convert("RGB")
+    W, H = im.size
+    x0, y0, x1, y1 = max(0.0, box[0] - pad), max(0.0, box[1] - pad), min(1.0, box[2] + pad), min(1.0, box[3] + pad)
+    c = im.crop((int(x0 * W), int(y0 * H), max(int(x1 * W), int(x0 * W) + 2), max(int(y1 * H), int(y0 * H) + 2)))
+    k = side / max(c.size)
+    c.resize((max(28, int(c.width * k)), max(28, int(c.height * k)))).save(out)
+    return out
+
+
+def set_like(sheet: Path, blocks: dict, stills: dict, ask, out_dir: Path) -> dict:
+    """{piece id: {"name", "like": bool, "why", "look"}}: each piece the drawing boxes, its crop of the drawing set
+    beside a still of the model made for it, alone (its library check still: the set's own picture, seen from an eye
+    near the drawing's but not its, put the neighbours of each piece in its crop), and the judge asked whether it is
+    the same kind of thing built the same way; for one that is not, the drawing's own words for its shape ("look"),
+    for it to be made again from them (12-04: the quarters' fold-down table on a wall bracket was built as a
+    trestle table on crossed legs, and only the user saw it)."""
+    out_dir.mkdir(parents=True, exist_ok=True)
+    items, names = [], {}
+    for pid, b in (blocks or {}).items():
+        box, still = b.get("box"), stills.get(pid)
+        n = like_name(b.get("name"))
+        if not box or not still or not Path(still).exists() or not n or n.startswith("work piece") or \
+                (box[2] - box[0]) * (box[3] - box[1]) < LIKE_LEAST:
+            continue
+        a = crop_to(sheet, box, out_dir / f"{pid}_drawn.png")
+        names[pid] = n
+        items.append({"id": pid, "images": [str(a), str(still)], "max_new_tokens": 40, "max_side": 768,
+                      "ask": {"like": LIKE_ASK.format(n=n)}})
+    got = ask(items) if items else {}
+    res = {}
+    for pid, n in names.items():
+        t = str((got.get(pid) or {}).get("like") or "").strip()
+        res[pid] = {"name": n, "like": not t.lower().startswith("no"), "why": t[:200]}
+    unlike = [pid for pid, r in res.items() if not r["like"]]
+    if unlike:
+        got2 = ask([{"id": pid, "image": str(out_dir / f"{pid}_drawn.png"), "max_new_tokens": 60, "max_side": 768,
+                     "ask": {"look": SHAPE_ASK.format(n=res[pid]["name"])}} for pid in unlike])
+        for pid in unlike:
+            lk = str((got2.get(pid) or {}).get("look") or "").strip().strip('"').rstrip(".")
+            res[pid]["look"] = lk[:240] if len(lk) > 8 else None
+    return res
+
+
+def model_stills(set_spec: dict, blocks: dict, library: Path) -> dict:
+    """{piece id: its model's library check still, alone ("<asset>_medium.png")}, by the set's piece names."""
+    asset = {it.get("name"): it.get("asset") for it in (set_spec.get("fixtures") or []) + (set_spec.get("props") or [])}
+    out = {}
+    for pid, b in (blocks or {}).items():
+        a_ = asset.get(b.get("name"))
+        if not a_:
+            continue
+        nm = Path(str(a_)).name
+        hit = next(iter(sorted(Path(library).glob(f"*/{nm}/ue/{nm}_medium.png"))), None)
+        if hit:
+            out[pid] = str(hit)
+    return out
+
+
 def read_land(picture: Path, ask, horizon: float) -> list:
     import world_land as WL
     if not Path(picture).exists():           # (no picture to cut: no land read, and the world is planned without)
@@ -904,6 +981,17 @@ def main():
         finally:
             CH.vl_close()
         Path(sys.argv[4]).write_text(json.dumps(res, indent=1))
+        print(json.dumps(res))
+        sys.exit(0)
+    if sys.argv[1] == "--set-like":          # concept.py --set-like SHEET.png SET_DIR LIBRARY OUT_DIR OUT.json
+        sd = Path(sys.argv[3])
+        rep = json.loads((sd / "place_build_report.json").read_text())
+        st = model_stills(json.loads((sd / "spec.json").read_text()), rep.get("blocks") or {}, Path(sys.argv[4]))
+        try:
+            res = set_like(Path(sys.argv[2]), rep.get("blocks") or {}, st, CH.vl_ask, Path(sys.argv[5]))
+        finally:
+            CH.vl_close()
+        Path(sys.argv[6]).write_text(json.dumps(res, indent=1))
         print(json.dumps(res))
         sys.exit(0)
     if sys.argv[1] == "--bare":              # concept.py --bare SHEET SHEET.json: where a room's sheet shows its surfaces bare
