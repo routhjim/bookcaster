@@ -245,10 +245,19 @@ def said_colour(said: str, k: str):
         return None
     toks = re.findall(r"[a-z]+", tail)
     # (a wood's name is no colour for a wall's paper; for a floor of boards it is: "wide oak boards" are oak's)
-    labs = [PC.COLOURS[t] for t in toks if t in PC.COLOURS and (k == "floor" or t not in NOT_COLOURS)]
-    if not labs:
+    ok = lambda t: t in PC.COLOURS and (k == "floor" or t not in NOT_COLOURS)   # noqa: E731
+    first = next((i for i, t in enumerate(toks) if ok(t)), None)
+    if first is None:
         return None
-    lab = list(labs[0])
+    # (a compound colour is both its words: "grey-brown" planks and stone "in grey and tan" were said grey, and the
+    # hall's brown planks and the stable's tan stone were then too far from it to be its walls, 12-05)
+    labs = [PC.COLOURS[toks[first]]]
+    for t in toks[first + 1:]:
+        if ok(t):
+            labs.append(PC.COLOURS[t])
+        elif t not in SAID_JOINS:
+            break
+    lab = [sum(c[i] for c in labs) / len(labs) for i in range(3)]
     sh = next((SAID_SHADES[t] for t in toks if t in SAID_SHADES), 1.0)
     lab[0] = max(5.0, min(95.0, lab[0] * sh))
     lab[1], lab[2] = lab[1] * SAID_CHROMA, lab[2] * SAID_CHROMA   # (a room's paper and paint, muted: not a flag's)
@@ -306,7 +315,7 @@ def free_patch(picture, part, avoid: list, out, near: str | None = None) -> tupl
         got = swatch(picture, (b[0], b[2], b[1], b[3]), out)
         # near: the colour the drawing's words name for it ("#rrggbb"): a patch far from it is something unboxed
         # standing there (the study's floor patch was its curtains' burgundy hem, 12-04)
-        if not near or not got or _lab_dist(patch_colour(got[0]), near) <= FREE_NEAR_DE:
+        if not near or not got or _lab_dist(patch_colour(got[0]), near, FREE_NEAR_L) <= FREE_NEAR_DE:
             return at_middle(got, picture, [c for _, c in cands]) if got else got
     return None
 
@@ -344,6 +353,10 @@ FREE_MIDDLE_K = (0.5, 1.5)     # ... by no more than these factors
 
 
 FREE_NEAR_DE = 30.0     # a patch this far (CIE76) from the colour named for it is not it
+# ... its lightness counted at this weight: words name a hue, the drawing's light sets how light it is (the hall's
+# "grey-brown" planks stood in deep shadow, 12-05)
+FREE_NEAR_L = 0.5
+SAID_JOINS = {"and", "or", "with"}   # words a compound colour's words may stand on either side of
 
 
 def _lab_of(rgb: tuple) -> tuple:
@@ -358,13 +371,15 @@ def _lum_of_l(L: float) -> float:
     return f ** 3 if f > 0.2069 else (f - 16 / 116) / 7.787
 
 
-def _lab_dist(a, b) -> float:
+def _lab_dist(a, b, l_weight: float = 1.0) -> float:
+    """CIE76 between two "#rrggbb", its lightness counted l_weight times."""
     if not a or not b:
         return 0.0
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "places"))
     import pieces as PC
     h = lambda x: tuple(int(x[i:i + 2], 16) for i in (1, 3, 5))   # noqa: E731
-    return math.dist(PC._srgb_lab(h(a)), PC._srgb_lab(h(b)))
+    la, lb = PC._srgb_lab(h(a)), PC._srgb_lab(h(b))
+    return math.dist((la[0] * l_weight, la[1], la[2]), (lb[0] * l_weight, lb[1], lb[2]))
 
 
 def room_swatches(picture, room_h: float, out_dir, bare: dict | None = None) -> dict:
