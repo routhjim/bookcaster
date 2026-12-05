@@ -293,3 +293,12 @@ _mr2 = PB.measured_room({"parts": [{"kind": "room", "size_m": [40.0, 28.0, 12.0]
                         {"room_m": [4.4, 8.3, 2.6]}, least=(36.0, 24.0))
 assert _mr2["parts"][0]["size_m"][2] == 12.0, _mr2["parts"][0]
 print("ok rescaled")
+# 12-05: a plan part naming a space (a passage beyond a doorway) is no piece to shape
+_sp = {"pieces": [], "period_words": ""}
+_pl = {"stage_m": [8, 6, 3], "parts": [
+    {"kind": "block", "name": "dark passage beyond north doorway", "at": [-2.5, 2.5, 0], "size_m": [2.0, 1.0, 2.5]},
+    {"kind": "block", "name": "quenching trough", "at": [1.0, 1.0, 0], "size_m": [0.8, 0.5, 0.6]}]}
+_got = PB.world_props(_sp, _pl, records=[])[0]
+_names = " ".join(p["look"] for p in _got)
+assert "passage" not in _names and "trough" in _names, _names
+print("ok space not thing")

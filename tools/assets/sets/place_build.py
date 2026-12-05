@@ -2055,6 +2055,10 @@ def sheet_words(shows: list | None, name: str) -> str:
     return ""
 
 
+SPACE_WORDS = {"passage", "passageway", "doorway", "corridor", "opening", "darkness", "gap",
+               "archway", "alcove"}   # a plan part named by one is a space, not a thing
+
+
 def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
     """(the pieces to make for the plan's things, the plan less the solids whose model is in the library).
     `sources`: {piece id: picture}, each thing's own picture cut from the place's sheet (scenes/concept.py
@@ -2071,6 +2075,10 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
     for i, p in enumerate(plan.get("parts") or []):
         at = p.get("at")
         if p.get("kind") not in PROP_KINDS or not p.get("name") or not isinstance(at, list) or len(at) < 2:
+            continue
+        # (a space is no thing to shape: the forge's "dark passage beyond north doorway" was drawn, boxed as its
+        # doorway's dark, and stood a grey lump at its wall, 12-05)
+        if SPACE_WORDS & set(re.findall(r"[a-z]+", str(p["name"]).lower())):
             continue
         sz = _prop_size(p)
         if _raised(p) is not None:
