@@ -190,6 +190,30 @@ class PowerGuardTest(unittest.TestCase):
         self.assertIn("0000:61:00.0:l1_aspm", " ".join(v["why"]))
 
 
+class PinnedEnvTest(unittest.TestCase):
+    """12-04: the docks plugged in again put the iGPU first in HIP order; a tool at card 05 asking for "cuda" ran on
+    it. A line job's HIP devices are narrowed to its station's own."""
+
+    def test_pinned(self):
+        root = Path(tempfile.mkdtemp(dir=TMP))
+        h = root / "hip-index"
+        h.write_text('#!/bin/sh\ncase "$1" in igpu) echo 0;; 05) echo 1;; 65) echo 2;; *) exit 1;; esac\n')
+        h.chmod(0o755)
+        old, L.HIP_INDEX = L.HIP_INDEX, str(h)
+        try:
+            self.assertEqual(L.pinned_env({"ASSETS_IMAGE_DEVICE": "05"})["HIP_VISIBLE_DEVICES"], "1")
+            self.assertEqual(L.pinned_env({"ASSETS_IMAGE_DEVICE": "igpu"})["HIP_VISIBLE_DEVICES"], "0")
+            self.assertNotIn("HIP_VISIBLE_DEVICES", L.pinned_env({"ASSETS_IMAGE_DEVICE": "video"}))
+            self.assertNotIn("HIP_VISIBLE_DEVICES", L.pinned_env({"ASSETS_IMAGE_DEVICE": "65:borrow"}))
+            self.assertNotIn("HIP_VISIBLE_DEVICES", L.pinned_env({}))
+            # (a job that already chose keeps its choice)
+            self.assertEqual(L.pinned_env({"ASSETS_IMAGE_DEVICE": "05", "HIP_VISIBLE_DEVICES": "2"})["HIP_VISIBLE_DEVICES"], "2")
+            L.HIP_INDEX = str(root / "missing")
+            self.assertNotIn("HIP_VISIBLE_DEVICES", L.pinned_env({"ASSETS_IMAGE_DEVICE": "05"}))
+        finally:
+            L.HIP_INDEX = old
+
+
 class LineBase(unittest.TestCase):
     """A scheduler in a temporary folder with fake runs (no tests of its own)."""
 

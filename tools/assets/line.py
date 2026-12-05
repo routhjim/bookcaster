@@ -480,6 +480,29 @@ def read_rc(path):
         return None
 
 
+HIP_INDEX = os.path.expanduser(os.environ.get("ASSETS_HIP_INDEX", "~/bin/hip-index"))
+
+
+def pinned_env(env):
+    """The command's environment, its HIP devices narrowed to its station's own (ASSETS_IMAGE_DEVICE: "igpu" or a
+    card's bus) where nothing narrowed them yet. A tool that asks for plain "cuda" gets the first HIP device, and
+    the order follows how the docks came up: after they were plugged in again (12-04) the iGPU was first, and the
+    sheet's depth model, run at card 05, crashed on it ("device kernel image is invalid"). A tool that picks its own
+    device sets HIP_VISIBLE_DEVICES for what it starts, which overrides this."""
+    env = dict(env)
+    dev = env.get("ASSETS_IMAGE_DEVICE") or ""
+    if env.get("HIP_VISIBLE_DEVICES") or not (dev == "igpu" or dev.isdigit()):
+        return env
+    import subprocess
+    try:
+        idx = subprocess.run([HIP_INDEX, dev], capture_output=True, text=True, timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return env
+    if idx.isdigit():
+        env["HIP_VISIBLE_DEVICES"] = idx
+    return env
+
+
 def run_recorded(rc_file, cmd):
     """Run cmd and write its exit code to rc_file (atomic, fsynced) the moment it ends, before anything else.
 
@@ -489,7 +512,7 @@ def run_recorded(rc_file, cmd):
     again. SIGTERM / SIGINT to the runner are passed on to the command."""
     import signal
     import subprocess
-    p = subprocess.Popen(cmd)
+    p = subprocess.Popen(cmd, env=pinned_env(os.environ))
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, lambda n, f: p.send_signal(n))
     while True:
