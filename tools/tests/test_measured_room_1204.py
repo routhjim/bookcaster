@@ -233,3 +233,11 @@ _into = _BK.seen_box(_cam, [0.0, 3.0 - _bed[1] / 2 - 0.02], [_bed[0], _bed[1], 0
 _dep["boxes"] = {"b1": _into}
 assert PB.turned_to_drawing(_q, _dep, "north", 4.0, 6.0) == _q                 # (drawn into the room: kept)
 print("ok turned to its drawing")
+# a hung thing measured from its drawing keeps its own spot: it never follows a measured thing near it
+_dep2 = {"room_m": [4.0, 6.0, 2.6], "things": {"spec:a": {"xy": [-1.5, 0.9], "size_m": [0.5, 0.4, 0.9]}},
+         "off_floor": {"spec:l": {"hangs_m": 2.0, "xy": [-1.7, 3.0], "size_m": [0.2, 0.15, 0.3], "wall": "west"}}}
+_ps = PB.measured_pieces([{"id": "a", "kind": "locker", "at_xy": [-1.6, 2.6]},
+                          {"id": "l", "kind": "lamp", "at_xy": [-1.5, 3.2], "hangs_m": 1.8}], _dep2)
+_l = next(q for q in _ps if q["id"] == "l")
+assert _l["at_xy"] == [-1.7, 3.0] and _l["hangs_m"] == 2.0, _l
+print("ok hung keeps its spot")
