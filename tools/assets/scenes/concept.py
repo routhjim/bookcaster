@@ -728,6 +728,9 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     shared = {k for k, b in boxes.items() for q, c in boxes.items()
               if b and c and q != k and box_iou(b, c) >= SHARED_IOU
               and (kind_of.get(q) != kind_of.get(k) or list(boxes).index(q) < list(boxes).index(k))}
+    twins = {k for k in shared if any(q != k and boxes.get(q) and kind_of.get(q) == kind_of.get(k)
+                                      and box_iou(boxes[k], boxes[q]) >= SHARED_IOU
+                                      and list(boxes).index(q) < list(boxes).index(k) for q in boxes)}
     # which way each seat faces, asked of its own cut (a chair turned toward the fire was built square to the eye,
     # 12-04): front, front-left, left, front-right, right or back, as the picture shows it
     seats = [p for p in pieces if boxes.get(p["id"]) and p.get("kind") in FACING_KINDS]
@@ -750,7 +753,10 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
          # and its set stood one before the hearth by the plan's guess)
          # (no box found for it in the sheet, at any size, alone or with its kind: the judge's yes and no to "is
          # there one" changed from one reading to the next, a cabinet the drawing has none of was a yes once)
-         "unseen": sorted(p["id"] for p in pieces if not boxes.get(p["id"])),
+         # (and one given the box of an earlier thing of its kind: drawn once, as that one. 12-05: the forge's plan
+         # "stone hearth" had its forge fire's box, was neither measured nor unseen, and stood a second hearth
+         # before the camera)
+         "unseen": sorted(p["id"] for p in pieces if not boxes.get(p["id"]) or p["id"] in twins),
          "spec": {k: {"box": b} for k, b in boxes.items() if b and k not in shared},
          "_spec_kinds": {p["id"]: p.get("kind") for p in pieces}}, indent=1))
     for p in pieces:

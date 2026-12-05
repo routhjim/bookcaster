@@ -123,3 +123,14 @@ CO.sheet_props(pic, spec3, lambda asks: {a["id"]: ({"seen": "Yes.", "box": ""} i
                                                    {"seen": "Yes", "box": "[50, 100, 250, 500]"}) for a in asks}, d3 / "cuts")
 assert json.loads((d3 / "cuts" / "boxes.json").read_text())["unseen"] == ["w4"]
 print("ok unseen kept")
+# 12-05: a thing given an earlier one of its kind's box is that one drawn (the forge's plan "stone hearth" boxed as
+# its forge fire): unseen, not a second thing left for the plan to place; of two kinds, neither is unseen
+d4 = Path(tempfile.mkdtemp())
+spec5 = {"pieces": [{"id": "p2", "kind": "work_piece", "look": "a forge fire in a stone hearth"},
+                    {"id": "w1", "kind": "work_piece", "look": "stone hearth"},
+                    {"id": "p4", "kind": "bench", "look": "a bench"}, {"id": "p6", "kind": "table", "look": "a table"}]}
+b5 = {"p2": "[400, 0, 750, 770]", "w1": "[405, 5, 750, 770]", "p4": "[50, 500, 300, 900]", "p6": "[52, 502, 300, 900]"}
+CO.sheet_props(pic, spec5, lambda asks: {a["id"]: {"seen": "yes", "box": b5.get(a["id"], "")} for a in asks}, d4 / "cuts")
+got5 = json.loads((d4 / "cuts" / "boxes.json").read_text())
+assert got5["unseen"] == ["w1"] and "p2" in got5["spec"], got5
+print("ok twin unseen")
