@@ -1072,6 +1072,10 @@ def pinned_on(ctx: Ctx, pid: str, pin, placed: dict):
             return q["size_m"][2]
         return min(q["size_m"][2], (ctx.rule(q["id"]).get("size_m") or [0, 0, q["size_m"][2]])[2])
     hosts = [q for q in hosts if z is None or top(q) >= float(z) - PIN_HOST_DZ_M]
+    if ctx.pieces[pid].get("_stands_on"):
+        # (it stands on the one the drawing shows it on, or at its own height: never on whatever is near first; the
+        # forge's anvil, on its block, was set on the bellows placed before the block, 12-04)
+        hosts = [q for q in hosts if q.get("id") == ctx.pieces[pid]["_stands_on"]]
     if hosts:
         hst = hosts[0]
         r, h = hst["rect"], half_extents(size, f)
@@ -1096,8 +1100,10 @@ def pinned_on(ctx: Ctx, pid: str, pin, placed: dict):
 
 def candidates(ctx: Ctx, pid: str, placed: dict, fixed_zones: list, hard: bool = True, relaxed: bool = False) -> list:
     pin = ctx.pieces[pid].get("at_xy")
-    if pid in ctx.fire or pid in ctx.companion or pid in ctx.work:
-        pin = None                                  # (the fire's rules place these, not the picture's estimate)
+    # (the fire's rules place these, not the picture's estimate; but a piece measured from its drawing stands where
+    # the drawing has it: the forge's anvil, measured, found "no free position" by the rules and was left out, 12-04)
+    if (pid in ctx.fire or pid in ctx.companion or pid in ctx.work) and not ctx.pieces[pid].get("_measured"):
+        pin = None
     row = ctx.pieces[pid].get("_row")
     if pid in ctx.fire or pid in ctx.companion or pid in ctx.work:
         row = None

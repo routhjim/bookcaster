@@ -249,3 +249,12 @@ _left = PB.left_unseen(_sp, {"unseen": ["w4", "p7"]})
 assert [p["id"] for p in _left["pieces"]] == ["p7", "p1"] and _left["_unseen_left_out"] == ["w4"], _left
 assert PB.left_unseen(_sp, {"unseen": []}) is _sp
 print("ok unseen left out")
+# a measured thing raised off the floor, its box inside a lower-reaching one, stands on that thing (the forge's anvil
+# on its block, both boxed as one by the drawing)
+_dep3 = {"room_m": [6.0, 9.0, 2.6], "boxes": {"a": [0.19, 0.6, 0.37, 0.76], "b": [0.19, 0.6, 0.37, 0.93]},
+         "things": {"spec:a": {"xy": [0.08, 0.34], "size_m": [0.79, 0.63, 0.36], "raised_m": 0.38},
+                    "spec:b": {"xy": [0.1, 0.2], "size_m": [0.78, 0.62, 0.77]}}}
+_ps3 = {q["id"]: q for q in PB.measured_pieces([{"id": "a", "kind": "work_piece"}, {"id": "b", "kind": "work_piece"}], _dep3)}
+assert _ps3["a"]["at_z"] == 0.38 and _ps3["a"]["at_xy"] == _ps3["b"]["at_xy"], _ps3["a"]
+assert _ps3["a"]["_seen_size_m"][2] == 0.36 and _ps3["b"]["_seen_size_m"][2] == 0.38, (_ps3["a"], _ps3["b"])
+print("ok stands on")
