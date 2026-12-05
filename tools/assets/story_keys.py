@@ -2989,7 +2989,11 @@ class Story:
         from concurrent.futures import ThreadPoolExecutor
         self._shared = {k: threading.Lock() for k in set(self.SHARED_STEPS.values())}
         todo = STEPS[STEPS.index(first):STEPS.index(last) + 1]
-        places = [p for p in self.places if not only or p in only or self.places[p]["slug"] in only]
+        # (by its name, its slug, or words its name holds: "The Old Forge" for a place listed only by this run)
+        def named(p):
+            return p in only or self.places[p]["slug"] in only or any(
+                o and all(w in p.lower() for w in str(o).lower().split()) for o in only)
+        places = [p for p in self.places if not only or named(p)]
         # an approved place is left as it is: no step of it runs until it is named to --unlock (place_keep)
         for p in [p for p in places if PK.approved(self.d(p)) and p not in unlock and self.places[p]["slug"] not in unlock]:
             log(f"{p}: approved ({PK.approved(self.d(p))['snapshot']}): left as it is; --unlock {self.places[p]['slug']} "
