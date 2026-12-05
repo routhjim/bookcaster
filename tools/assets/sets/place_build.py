@@ -2947,7 +2947,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     # a piece its drawing does not show, that the story's words do not name, is left out: built from its drawing, the
     # room holds what the drawing holds (12-04: the forge's plan listed a cabinet, a barrel, a quenching trough and
     # scrap the drawing has none of; the cabinet stood before the hearth). A piece the words name stays
-    sp = left_unseen(sp, depth)
+    sp = left_unseen(named_as_drawn(sp, depth), depth)
     plan = blocks_follow(plan, sp["pieces"])
     sp["_solid_world"] = plan
     # (and a twin its twin's picture and measured size, after the measuring: made once, the same thing twice)
@@ -2995,6 +2995,46 @@ def with_looks(pieces: list, looks: dict) -> list:
         q.pop("source", None)
         out.append(q)
     return out
+
+DRAWN_AS_KEYS = ("at_xy", "at_z", "facing_xy", "hangs_m", "_seen_size_m", "_measured", "source")
+
+
+def _head(look: str) -> str:
+    """A look's head noun: the last word before its first comma or colon ("manger, a rectangular wooden ..." ->
+    "manger")."""
+    w = re.findall(r"[a-z]+", re.split(r"[,:;]", str(look or "").lower(), 1)[0])
+    return w[-1] if w else ""
+
+
+def named_as_drawn(sp: dict, depth: dict | None) -> dict:
+    """A piece the story names that its drawing was not found to show takes the place of an unnamed measured piece
+    of its name (its look's head word in that one's look): the one the drawing shows is it, where the drawing
+    has it, and the other is left out. (12-05: the stable's "manger" was asked for as a cradle, not found, and kept
+    as the story names it; the plan's "left manger trough" was measured where the drawing has it, and the manger
+    stood a huge crate at the back by the plan's guess.)"""
+    unseen = set((depth or {}).get("unseen") or [])
+    if not unseen:
+        return sp
+    free = {p["id"] for p in L._unnamed(sp)}
+    named = set((sp.get("named_places") or {}).values())
+    said = {q["id"] for q in sp.get("pieces") or [] if q.get("phrases") or q.get("id") in named}
+    pieces = list(sp.get("pieces") or [])
+    taken = set()
+    for i, p in enumerate(pieces):
+        if p.get("id") not in unseen or p.get("id") in free or p.get("_measured"):
+            continue
+        heads = {h for h in (_head(p.get("look")), str(p.get("kind") or "").replace("_", " ")) if h and len(h) > 2}
+        for j, q in enumerate(pieces):
+            if j in taken or j == i or not q.get("_measured") or q.get("id") in said:
+                continue
+            if heads & set(re.findall(r"[a-z]+", str(q.get("look") or "").lower())):
+                pieces[i] = dict(p, **{k: q[k] for k in DRAWN_AS_KEYS if k in q}, _drawn_as=q["id"])
+                pieces[j] = dict(q, _unseen=True)
+                taken.add(j)
+                unseen.discard(p.get("id"))
+                break
+    return dict(sp, pieces=pieces)
+
 
 def left_unseen(sp: dict, depth: dict | None) -> dict:
     """The place without the pieces its drawing does not show (depth "unseen", scenes/concept.py sheet_props) and

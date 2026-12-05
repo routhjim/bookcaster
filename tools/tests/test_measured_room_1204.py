@@ -311,3 +311,15 @@ _kept = [p["name"] for p in PB.drawn_dressing(_pl2, _sp2)["parts"]]
 assert _kept == ["hanging oil lamps", "left manger trough"], _kept
 assert PB.drawn_dressing(_pl2, {})["parts"] == _pl2["parts"]          # (no words read: as planned)
 print("ok drawn dressing")
+# 12-05: a piece the story names, not found in its drawing, takes the place of an unnamed measured piece of its name
+_sp3 = {"pieces": [{"id": "p1", "kind": "cradle", "look": "manger, a wooden feeding trough", "phrases": ["in the manger"],
+                    "at_xy": [-0.8, 3.4]},
+                   {"id": "w3", "kind": "work_piece", "look": "right manger trough, wood", "phrases": [],
+                    "_measured": True, "at_xy": [0.9, 1.2], "_seen_size_m": [1.2, 0.7, 0.6]},
+                   {"id": "w4", "kind": "work_piece", "look": "barrel, of timber", "phrases": [], "_measured": True,
+                    "at_xy": [1.0, 1.0]}]}
+_o3 = {p["id"]: p for p in PB.named_as_drawn(_sp3, {"unseen": ["p1"]})["pieces"]}
+assert _o3["p1"]["at_xy"] == [0.9, 1.2] and _o3["p1"]["_measured"] and _o3["w3"].get("_unseen"), _o3
+assert not _o3["w4"].get("_unseen")
+assert PB.named_as_drawn(_sp3, {"unseen": []})["pieces"] == _sp3["pieces"]
+print("ok named as drawn")
