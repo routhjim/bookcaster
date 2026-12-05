@@ -167,6 +167,28 @@ class PowerGuardTest(unittest.TestCase):
         self.assertFalse(v["pause"])                        # iGPU work may go on
         self.assertIn("ASPM", " ".join(v["why"]))
 
+    def test_aspm_links_off_pass(self):
+        """12-04: the policy read [default] after a reboot while every link of both cards had ASPM off; the links
+        themselves decide where they can be read."""
+        g, root, _ = self.guard()
+        (root / "aspm").write_text("[default] performance powersave powersupersave\n")
+        pci = root / "pci"
+        for c in ("05", "65"):          # card under a bridge under a root port, each link's ASPM readable
+            real = root / "devices" / "0000:00:01.1" / f"0000:{c[0]}1:00.0" / f"0000:{c}:00.0"
+            for n in (real, real.parent, real.parent.parent):
+                (n / "link").mkdir(parents=True, exist_ok=True)
+                (n / "link" / "l1_aspm").write_text("0\n")
+            (pci / f"0000:{c}:00.0").rmdir()
+            (pci / f"0000:{c}:00.0").symlink_to(real)
+        g.update()
+        self.assertTrue(g.verdict()["cards"], g.verdict())
+        # one link saving power: refused, and named
+        (root / "devices" / "0000:00:01.1" / "0000:61:00.0" / "link" / "l1_aspm").write_text("1\n")
+        g.update()
+        v = g.verdict()
+        self.assertFalse(v["cards"])
+        self.assertIn("0000:61:00.0:l1_aspm", " ".join(v["why"]))
+
 
 class LineBase(unittest.TestCase):
     """A scheduler in a temporary folder with fake runs (no tests of its own)."""

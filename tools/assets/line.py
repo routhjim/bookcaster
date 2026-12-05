@@ -29,6 +29,7 @@ above stops work. A lost charger or card is logged with its time and holds card 
 
 import json
 import os
+import re
 import time
 from pathlib import Path
 
@@ -388,7 +389,27 @@ class PowerGuard:
                 "ac": ac == "1" if ac is not None else None,
                 "usb_online": sum(1 for u in usb if u == "1"), "usb_n": len(usb),
                 "cards": {c: (self.pci / f"0000:{c}:00.0").exists() for c in self.cards},
-                "aspm": _read(self.aspm)}
+                "aspm": _read(self.aspm), "aspm_on": self.links_saving()}
+
+    def links_saving(self):
+        """The links between the cards and the host that save power (ASPM L0s or L1 on), as "device:state"; None when
+        no link's state can be read. The policy names only the kernel's default for new links: after a reboot it read
+        [default] while every link of both cards had ASPM off, and the guard held every XTX job for it (12-04)."""
+        on, seen = [], False
+        for c in self.cards:
+            d = self.pci / f"0000:{c}:00.0"
+            if not d.exists():
+                continue
+            node = d.resolve()
+            while re.fullmatch(r"[0-9a-f]{4}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]", node.name):     # (each PCI device up)
+                for f in sorted((node / "link").glob("*aspm")) if (node / "link").is_dir() else []:
+                    v = _read(f)
+                    if v is not None:
+                        seen = True
+                        if v.strip() == "1":
+                            on.append(f"{node.name}:{f.name}")
+                node = node.parent
+        return on if seen else None
 
     def update(self, s=None):
         t = self.clock()
@@ -435,10 +456,12 @@ class PowerGuard:
             when = time.strftime('%H:%M:%S', time.localtime(self.lost_since)) if self.lost_since else "?"
             why.append(f"lost {', '.join(lost)} since {when}: card jobs held until the charger and both cards are back")
         aspm = s.get("aspm")
-        if aspm is not None and "[performance]" not in aspm:
+        # (the links themselves, where they can be read: a [default] policy with every card link's ASPM off is safe)
+        if aspm is not None and "[performance]" not in aspm and s.get("aspm_on") != []:
             v["cards"] = False
-            why.append(f"PCIe ASPM policy is not [performance] ({aspm.strip()}): XTX jobs refused (a reboot resets "
-                       f"it; set it back as root)")
+            why.append(f"PCIe ASPM policy is not [performance] ({aspm.strip()})"
+                       + (f" and links save power ({', '.join(s['aspm_on'][:3])})" if s.get("aspm_on") else "")
+                       + ": XTX jobs refused (a reboot resets it; set it back as root)")
         v["why"] = why
         return v
 
