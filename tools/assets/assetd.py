@@ -3286,6 +3286,9 @@ def client_ue_job(path, detach=False):
     return _client({"cmd": "ue_job", "ue_job": jd, "pid": os.getpid(), "detach": detach}, res, detach)
 
 
+LINE_ENV_PASS = ("VL_",)    # settings a --line-cmd job takes from its client
+
+
 def client_line_cmd(argv):
     """run_asset.py --line-cmd STATION KIND [--id NAME] [--log FILE] [--detach] -- COMMAND...: run an existing tool
     at a station (igpu, blender, image, engine, video; engine borrows the engine card while it has no work: the
@@ -3308,6 +3311,11 @@ def client_line_cmd(argv):
             msg[k] = float(get(o))
     if "--fill" in opts:
         msg["fill"] = True
+    # the vision judge's own settings (VL_URL: which model answers, tools/vl_judge.py) go with the job: the line runs
+    # it with the scheduler's environment, and a run told to ask the desktop's model asked the 8B (12-04)
+    extra = {k: v for k, v in os.environ.items() if k.startswith(LINE_ENV_PASS)}
+    if extra:
+        msg["env_extra"] = extra
     return _client(msg, _plain_result, detach)
 
 
