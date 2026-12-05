@@ -21,7 +21,24 @@ import time
 from contextlib import nullcontext
 from pathlib import Path
 
-os.environ.setdefault("PYTORCH_HIP_ALLOC_CONF", "expandable_segments:True")
+def _small_bar() -> bool:
+    """A card the host sees only through a 256 MiB window (plugged in after boot): expandable segments fault there
+    (12-04, tts_reader/video.py alloc_conf)."""
+    import glob
+    for r in glob.glob("/sys/bus/pci/devices/0000:*:00.0/resource"):
+        try:
+            if open(r.replace("/resource", "/class")).read().strip() not in ("0x030000", "0x038000"):
+                continue
+            a, b, _ = open(r).readline().split()
+            if int(b, 16) - int(a, 16) + 1 < 2 ** 30 and "1002" in open(r.replace("/resource", "/vendor")).read():
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+if not _small_bar():
+    os.environ.setdefault("PYTORCH_HIP_ALLOC_CONF", "expandable_segments:True")
 
 import safetensors  # noqa: E402
 import torch  # noqa: E402
