@@ -2386,6 +2386,82 @@ CLEAR_STEP_M = 0.1
 CLEAR_STEPS = 60
 
 
+LONG_K = 1.3             # a kind this much deeper than wide (a bed: its head or its side to a wall) can stand either way round
+TURN_GAIN = 0.08         # ... and is turned when the other way matches its drawing's box by this much more
+NO_TURN = ("rug", "work_piece", "curtain", "picture", "window")
+TURN_SLIDE_M, TURN_SLIDE_N = 0.05, 16   # each way round tried slid along its wall this far, this many steps each side
+
+
+def _axis_fit(xy, ks, h, f, box, cam, wall, W, D, hid=(None, None)):
+    """A long thing of its kind's footprint (scaled to its seen height, within SIDE_K) facing f, its back to its wall:
+    (its match with its box, size, where). hid: where a nearer thing's box covers this one's left or right side; the
+    block is matched only on what shows past it (a bunk's near end hidden behind the other bunk, its box ends there)."""
+    import blocks as BK
+    # (its kind's own size: a bunk's frame seen 0.8 m tall is no shorter a bed than one with a headboard)
+    size = [float(ks[0]), float(ks[1]), h]
+    ext = (size[0], size[1]) if f[0] == 0 else (size[1], size[0])              # (its extent along x, along y)
+    best = (0.0, size, [float(xy[0]), float(xy[1])])
+    # (slid along its wall to where it matches best: with one end hidden, its seen middle is not its middle)
+    for step in range(-TURN_SLIDE_N, TURN_SLIDE_N + 1):
+        pos = [float(xy[0]), float(xy[1])]
+        if wall in WALL_SIDE and W and D:
+            ax, sg = WALL_SIDE[wall]
+            pos[ax] = sg * ((W, D)[ax] / 2 - ext[ax] / 2 - 0.02)
+            pos[1 - ax] += step * TURN_SLIDE_M
+        else:
+            pos[0] += step * TURN_SLIDE_M
+        sb = BK.seen_box(cam, pos, size, f)
+        if not sb:
+            continue
+        sb = [max(sb[0], hid[0]) if hid[0] is not None else sb[0], sb[1],
+              min(sb[2], hid[1]) if hid[1] is not None else sb[2], sb[3]]
+        m = BK.iou(sb, box)
+        if m > best[0]:
+            best = (m, size, pos)
+    return best
+
+
+def _hidden_sides(pid, box, boxes):
+    """Where nearer things' boxes (their bottoms lower in the picture) cover this box's left or right edge: the
+    picture x past which it is hidden on each side, or None."""
+    left = right = None
+    for k, b in (boxes or {}).items():
+        if k == pid or not b or float(b[3]) <= float(box[3]) or float(b[1]) >= float(box[3]):
+            continue
+        if float(b[0]) <= float(box[0]) + 0.01 < float(b[2]) <= float(box[2]):
+            left = max(left or 0.0, float(b[2]))
+        if float(box[0]) <= float(b[0]) < float(box[2]) - 0.01 <= float(b[2]):
+            right = min(right if right is not None else 1.0, float(b[0]))
+    return left, right
+
+
+def turned_to_drawing(q: dict, depth: dict | None, wall, W: float, D: float) -> dict:
+    """A long thing (a bed, a bench, a sofa) stood the way round its drawing shows it: of its two ways (its length
+    into the room, or across it), the one whose block, seen from the drawing's own camera, matches its box in the
+    drawing better, by TURN_GAIN (12-04: the quarters' second bunk, along the back wall in its drawing, was built
+    facing the camera, its length into the room, behind the first; and the first lay across the room)."""
+    kd_ = L.PK.get(q.get("kind")) or {}
+    ks = kd_.get("size_m")
+    box = ((depth or {}).get("boxes") or {}).get(q.get("id"))
+    if (not ks or len(ks) < 3 or kd_.get("placement") != "floor" or q.get("kind") in NO_TURN or not box
+            or isinstance(q.get("hangs_m"), (int, float)) or not q.get("_seen_size_m")
+            or float(ks[1]) < LONG_K * float(ks[0]) or not (depth or {}).get("camera")):
+        return q
+    import blocks as BK
+    cam = BK.camera(depth)
+    xy, h = q["at_xy"], float(q["_seen_size_m"][2])
+    ways = {"y": [0.0, -1.0], "x": [-1.0 if float(xy[0]) > 0 else 1.0, 0.0]}
+    now = "x" if abs(float((q.get("facing_xy") or [0.0, -1.0])[0])) > 0.5 else "y"
+    hid = _hidden_sides(q.get("id"), box, (depth or {}).get("boxes"))
+    fit = {a: _axis_fit(xy, ks, h, f, box, cam, wall, W, D, hid) for a, f in ways.items()}
+    other = "x" if now == "y" else "y"
+    if fit[other][0] < fit[now][0] + TURN_GAIN:
+        return q
+    _, size, pos = fit[other]
+    return dict(q, facing_xy=ways[other], _seen_size_m=[round(v, 3) for v in size],
+                at_xy=[round(v, 3) for v in pos], _turned=round(fit[other][0], 3))
+
+
 def measured_pieces(pieces: list, depth: dict | None) -> list:
     """Each piece where its drawing has it, as big as it shows it (concept_depth "things": "spec:<id>" with "xy",
     "facing", "size_m", "against"): the plan's spots and sizes were the language model's guesses."""
@@ -2470,6 +2546,8 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
                 # (its depth is no measure, only its kind's ratio: no deeper than WORK_DEEP_K of its width)
                 q["_seen_size_m"][1] = round(min(q["_seen_size_m"][1], WORK_DEEP_K * q["_seen_size_m"][0]), 3)
                 q["longest_m"] = round(max(float(v) for v in t["size_m"]), 2)
+        if not fc:
+            q = turned_to_drawing(q, depth, wall, W, D)
         out.append(q)
     # a thing the drawing was not measured for (its box shared, or not seen) moves with the measured thing the plan
     # stood it nearest, as far as that one moved: the study's desk chair, its box the armchair's, stayed at the

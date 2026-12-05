@@ -214,3 +214,22 @@ se = PB.measured_pieces([{"id": "w4", "kind": "bookcase", "at_xy": [0, 0]}],
                                                 "against": "west"}}})
 assert se[0]["at_xy"] == [-1.955, 0.805], se
 print("ok edge grows")
+
+# a bed stands the way round its drawing shows it (12-04: the quarters' second bunk, along the back wall in its
+# drawing, was built facing the camera, its length into the room); a bookcase, wider than deep, never turns
+import blocks as _BK  # noqa: E402
+_dep = {"eye": [0.0, -3.0, 1.5], "hfov_deg": 65.0, "room_m": [4.0, 6.0, 2.6], "camera": {"plain": True}}
+_cam = _BK.camera({"eye": _dep["eye"], "hfov_deg": 65.0})
+_bed = PB.L.PK["bed"]["size_m"]
+_along = _BK.seen_box(_cam, [0.0, 3.0 - _bed[0] / 2 - 0.02], [_bed[0], _bed[1], 0.8], [1.0, 0.0])
+_dep["boxes"] = {"b1": _along}
+_q = {"id": "b1", "kind": "bed", "at_xy": [0.0, 2.0], "_seen_size_m": [1.1, 1.6, 0.8], "facing_xy": [0.0, -1.0],
+      "_measured": True}
+_got = PB.turned_to_drawing(_q, _dep, "north", 4.0, 6.0)
+assert abs(_got["facing_xy"][0]) == 1.0 and _got.get("_turned"), _got          # (turned: its length along the wall)
+_bc = dict(_q, id="b1", kind="bookcase")
+assert PB.turned_to_drawing(_bc, _dep, "north", 4.0, 6.0) == _bc               # (a bookcase keeps its back to it)
+_into = _BK.seen_box(_cam, [0.0, 3.0 - _bed[1] / 2 - 0.02], [_bed[0], _bed[1], 0.8], [0.0, -1.0])
+_dep["boxes"] = {"b1": _into}
+assert PB.turned_to_drawing(_q, _dep, "north", 4.0, 6.0) == _q                 # (drawn into the room: kept)
+print("ok turned to its drawing")
