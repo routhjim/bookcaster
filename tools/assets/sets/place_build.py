@@ -2226,7 +2226,12 @@ def depth_at_scale(depth: dict | None, least) -> dict | None:
             if m > 0.05:
                 ks.append(max(float(v) for v in kz[:3]) / m)
     if len(ks) >= 2:
-        k = min(k, sorted(ks)[len(ks) // 2])
+        k = min(k, sorted(ks)[(len(ks) - 1) // 2])      # (the lower middle: four things, a small crate among them, raised the hangar twice over)
+        if k <= MEASURE_SMALL_K:
+            # (its things measured as big as their kinds are: the measure's scale is right, and the room is as small
+            # as it measures, its kind's least notwithstanding. The hangar's door, crate and window said so, and it
+            # stood 36 by 24 m, by a medium hangar's size, its things in a huddle in its middle, 12-05)
+            return dict(depth, _scale_ok=True)
     if k <= MEASURE_SMALL_K:
         return depth
     def xs(v):
@@ -2257,6 +2262,10 @@ def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
     if not rm or len(rm) < 3 or len(rooms) != 1:
         return plan
     old = [float(v) for v in rooms[0]["size_m"][:3]]
+    if depth.get("_scale_ok") and least:
+        # (its kind's least still widens it, a side the frame cut off measures narrow, but by MEASURE_SMALL_K at most,
+        # and makes it no deeper than it measures)
+        least = (min(float(least[0]), MEASURE_SMALL_K * float(rm[0])), min(float(least[1]), float(rm[1])))
     new = [max(float(v), MEASURED_LEAST_M[i], float((least or (0, 0))[i]) if i < 2 else 0.0)
            for i, v in enumerate(rm[:3])]
     if depth.get("_rescaled"):

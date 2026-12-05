@@ -343,3 +343,15 @@ _d6 = _pl6b["parts"][0]
 assert _d6["at"][:2] == [0.26, 4.25] and _d6["size_m"][:2] == [2.0, 1.74] and _ps6b[0]["at_z"] == 0.2, (_d6, _ps6b)
 assert _pl6b["parts"][1] == _pl6["parts"][1]
 print("ok dais under")
+# 12-05: a measure its things' kinds confirm keeps its scale; its kind's least widens it by 1.5 at most
+_dep7 = {"room_m": [4.37, 7.86, 2.57], "things": {
+    "spec:p1": {"kind": "spacecraft", "xy": [0, 2], "size_m": [1.96, 2.94, 1.11]},
+    "spec:p4": {"kind": "crate", "xy": [-1, 1], "size_m": [0.35, 0.35, 0.48]},
+    "spec:w1": {"kind": "door", "xy": [-1, 3.7], "size_m": [1.93, 0.26, 2.17]},
+    "spec:w2": {"kind": "window", "xy": [1.4, 2], "size_m": [2.69, 0.45, 2.36]}}}
+_s7 = PB.depth_at_scale(_dep7, (36.0, 24.0))
+assert _s7.get("_scale_ok") and _s7["room_m"] == _dep7["room_m"], _s7.get("room_m")
+_pl7 = {"stage_m": [40, 28, 12], "parts": [{"kind": "room", "name": "hangar", "at": [0, 0, 0], "size_m": [40, 28, 12]}]}
+_r7 = [p for p in PB.measured_room(_pl7, _s7, least=(36.0, 24.0))["parts"] if p["kind"] == "room"][0]["size_m"]
+assert abs(_r7[0] - 6.555) < 0.01 and abs(_r7[1] - 7.86) < 0.01, _r7
+print("ok scale by things")
