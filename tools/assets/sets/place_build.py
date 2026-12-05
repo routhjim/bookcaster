@@ -2558,7 +2558,9 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
     # plan's spot out of the drawing's view while its desk moved to where the drawing has it (12-04)
     fin = []
     for p in out:
-        if p.get("id") in moved or not p.get("at_xy") or p.get("at_z") is not None or not moved:
+        # (a thing measured itself keeps its own place: the quarters' wall lamp, measured hung on its wall, followed
+        # the locker it hung nearest and was hung over it, 12-04)
+        if p.get("id") in moved or not p.get("at_xy") or p.get("at_z") is not None or not moved or p.get("_measured"):
             fin.append(p)
             continue
         here = [float(v) for v in p["at_xy"][:2]]
