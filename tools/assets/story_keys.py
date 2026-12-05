@@ -165,6 +165,11 @@ SHEET_BG = 0.5                   # ... of a world written from its own drawn she
 ROOM_BG = 0.3                    # how far a room's background may be redrawn from the engine's frame
 
 
+
+def sheet_kept(png: Path, js: Path, redraw: bool) -> bool:
+    """Whether a place's drawn sheet stands as it is: drawn and read before, and not asked to be drawn again."""
+    return not redraw and Path(png).exists() and Path(js).exists()
+
 def log(m):
     print(f"[story {time.strftime('%H:%M:%S')}] {m}", flush=True)
 
@@ -1261,6 +1266,13 @@ class Story:
         # the book's own period (`bookcaster period`), else the place spec's
         pf = self.book / "period.txt"
         book_per = pf.read_text().strip() if pf.exists() else ""
+        png, js = d / "world_sheet.png", d / "world_sheet.json"
+        # a place's drawing, once drawn and read, is kept through a rebuild of its spec: it is what its set is built
+        # from and measured against. Drawn again only when asked (`--rebuild sheet`: redo "sheet"). Its spec's words,
+        # asked of the LLM again on every rebuild, drew a new drawing each time, and the set was judged against a
+        # target that had moved (the quarters' drawing changed in 2 of 6 rebuilds, 12-05)
+        if sheet_kept(png, js, "sheet" in self._redo(place, getattr(self, "redo_asked", ()))):
+            return self.sheet_read(place, png, js, inside)
         said_f = d / "world_sheet.said.txt"
         said_f.unlink(missing_ok=True)
         llm(f"sheet_{self.places[place]['slug']}", d / "world_sheet_said.log", [[
@@ -1276,7 +1288,6 @@ class Story:
                 room=(f"{per[0].upper() + per[1:]}: " if per and per != "not stated" else "") + room,
                 inside=re.sub(r"^\s*(inside|outside)\s*:\s*", "", str(s.get("_director_room") or ""), flags=re.I).strip(),
                 hour=hour, mood=f"Its feeling: {self.mood()}. " if self.mood() else "", style=sty)
-        png, js = d / "world_sheet.png", d / "world_sheet.json"
         tag = hashlib.sha1(words.encode()).hexdigest()[:8]
         if not (png.exists() and js.exists() and (d / "world_sheet.txt").exists()
                 and (d / "world_sheet.txt").read_text() == words
@@ -1317,6 +1328,30 @@ class Story:
             if said:                # (the set as it was described goes to the world's writer with what was read)
                 js.write_text(json.dumps(dict(json.loads(js.read_text()), said=said), indent=1))
             (d / "world_sheet.txt").write_text(words)
+        return self.sheet_read(place, png, js, inside)
+
+    def sheet_read(self, place, png, js, inside: bool):
+        """A drawn sheet read as far as this version reads one, the drawing itself unchanged: read again when it was
+        read another way (its land, whether it is seen straight on), and where its surfaces are bare. -> js"""
+        d = self.d(place)
+        old = json.loads(js.read_text())
+        if old.get("land_read") != SHEET_LAND_READ:
+            line("igpu", "choose", f"sheet_{self.places[place]['slug']}", d / "world_sheet.log",
+                 [VENV_PY, HERE / "scenes" / "concept.py", "--sheet", png, js] + (["--inside"] if inside else []))
+            if not js.exists():
+                js.write_text(json.dumps(old, indent=1))
+            # (what the sheet was drawn from, and how it was found turned, stay as they were)
+            js.write_text(json.dumps(dict(json.loads(js.read_text()), **{k: old[k] for k in
+                                     ("said", "frontal", "back_yaw_deg") if k in old}), indent=1))
+        if inside and "back_yaw_deg" not in json.loads(js.read_text()):
+            yaw = self.sheet_yaw(place, png)
+            if yaw is not None:
+                js.write_text(json.dumps(dict(json.loads(js.read_text()), frontal=abs(yaw) <= SHEET_YAW_MOST,
+                                              back_yaw_deg=yaw), indent=1))
+        said = json.loads(js.read_text()).get("said")
+        said_f = d / "world_sheet.said.txt"
+        if said and not said_f.exists():
+            said_f.write_text(said)
         import concept as _CO_                    # (scenes/: its reading's version)
         if inside and (json.loads(js.read_text()).get("bare") or {}).get("checked") != _CO_.BARE_REV:
             # (where the room's walls, their lower band and its floor are seen bare: its surfaces are cut from there)
@@ -2991,6 +3026,7 @@ class Story:
         import threading
         from concurrent.futures import ThreadPoolExecutor
         self._shared = {k: threading.Lock() for k in set(self.SHARED_STEPS.values())}
+        self.redo_asked = set(redo)
         todo = STEPS[STEPS.index(first):STEPS.index(last) + 1]
         # (by its name, its slug, or words its name holds: "The Old Forge" for a place listed only by this run)
         def named(p):
