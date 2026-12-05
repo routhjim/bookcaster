@@ -3069,6 +3069,7 @@ NIGHT_AIR = {"type": "fog", "density": 0.012, "falloff": 0.004, "start_m": 18, "
              "color": [0.25, 0.42, 1.1]}       # (luminance: at the night's exposure 0.06 was black)
 INSIDE_HAZE = {"type": "fog", "density": 0.03, "falloff": 0.02, "volumetric": True, "extinction": 1.2, "distance_m": 30}
 INSIDE_SKY = 0.08                # the sky's share of the light in a place indoors (a room's own)
+INSIDE_FILL_Z_M = 2.5   # the fill's height at which its lumens are as set (brighter by the square above it)
 INSIDE_FILL_M = 2.6              # its soft fill hangs in a grid about this far apart ...
 INSIDE_FILL_K = 3600             # ... a little cooler than a lamp (at a lamp's own 2700 the whole room stood orange)
 INSIDE_FILL_LM = 1800            # ... each this strong at night (twice it by day)
@@ -3115,7 +3116,12 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
         # and bright, every plain surface bare; a room in near darkness with pools of lamp light is what the
         # keys' painter finishes well, 11-30.)
         st = plan["stage_m"]
-        nx, ny = max(1, round(st[0] / INSIDE_FILL_M)), max(1, round(st[1] / INSIDE_FILL_M))
+        # (under a tall roof, as many fewer and as much brighter, reaching the floor: hung 11.5 m up in the hangar,
+        # 3 m apart, reaching 8.8 m, not one lit its floor, and every picture of it was black, 12-05)
+        z_ = max(1.8, float(st[2]) - 0.5)
+        gap = max(INSIDE_FILL_M, z_)
+        k_ = max(1.0, (z_ / INSIDE_FILL_Z_M) ** 2)
+        nx, ny = max(1, round(st[0] / gap)), max(1, round(st[1] / gap))
         # (walls wearing the drawing's own picture carry its light's colour already: lit white, they show it as
         # drawn; lit in the drawing's colour again, the study's green paper stood ochre, 12-04)
         worn = any(str(k).endswith("room_wall") and (m or {}).get("preset") == "picture"
@@ -3123,10 +3129,11 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
         fill_k = WORN_FILL_K if worn else sheet_kelvin(spec.get("_sheet_png"))
         fill = [{"type": "point", "position": [round(-st[0] / 2 + st[0] * (i + 0.5) / nx, 3),
                                                 round(-st[1] / 2 + st[1] * (j + 0.5) / ny, 3),
-                                                round(max(1.8, float(st[2]) - 0.5), 3)],
-                 "lumens": INSIDE_FILL_LM if dark else INSIDE_FILL_LM * 2,
+                                                round(z_, 3)],
+                 "lumens": round((INSIDE_FILL_LM if dark else INSIDE_FILL_LM * 2) * k_),
                  "kelvin": fill_k or (INSIDE_FILL_K if dark else 4500),
-                 "radius_m": 8.8, "source_radius_m": 0.3, "shadows": True} for i in range(nx) for j in range(ny)]
+                 "radius_m": round(max(8.8, 1.5 * z_), 1), "source_radius_m": 0.3, "shadows": True}
+                for i in range(nx) for j in range(ny)]
         # ... and a little haze in the air: lamp light is seen in it, and the far wall stands back from the near things
         out["lights"] = [{"type": "sky", "intensity": INSIDE_SKY}, dict(INSIDE_HAZE)] + own + w["lights"] + fill
         out["post"] = dict(out.get("post") or {}, bloom=0.25, vignette=0.45)
