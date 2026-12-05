@@ -561,7 +561,9 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     d = K[kind]
     lit = piece.get("gives_light") is True           # (the director's: it burns or glows)
     thin_m = pole_thin_m(look) if d.get("sized_by") == "longest" else None
-    aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem if piece.get("source") else "")
+    # (" cut": made from its place's drawing by the "cut" recipe, its own thing; one made before from a turnaround
+    # sheet drawn from its words is another)
+    aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem + " cut" if piece.get("source") else "")
                     + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else "")
                     + (f" thin {thin_m}" if thin_m else "")
                     # (drawn without its kind's gloss: other words, another thing; the backed bench stays its own)
@@ -800,7 +802,10 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
          "station": C.IMAGE_STATION, "kind": "refs",
          "argv": line + ["--line-cmd", C.IMAGE_STATION, "refs", "--id", f"gen_draw_{aid}", "--",
                          python, str(tools / "refs" / "ref_draw.py"), "draw", aid, "--desc", desc,
-                         "--recipe", "sheet", "--seed", "{seed}"]
+                         # (a thing with its own picture cut from its place's drawing is that very thing, drawn
+                         # alone from the cut: refs/ref_draw.py "cut". As a turnaround sheet from its words with the
+                         # cut beside them, the quarters' plain steel bunk came out an ornate brass bed, 12-05)
+                         "--recipe", "cut" if piece.get("source") else "sheet", "--seed", "{seed}"]
                  + (["--sources", str(piece["source"])] if piece.get("source") else []),   # (the place's concept)
          "gate": "the sheet cuts into four views and each view holds one whole object",
          "on_fail": f"re-draw with the next seed, at most {MAX_REDRAWS} drawings"},

@@ -601,6 +601,7 @@ def land_of(answers: dict) -> list:
     return out
 
 
+CUT_MOST = 0.6             # a cut drawn alone again (ref_draw "cut") may be this much of the sheet
 PROP_AREA = (0.004, 0.3)   # a thing's own picture in its place's sheet: at least and at most this share of the sheet
 WINDOW_ASKS = {"_win_left": "window in the room's left wall", "_win_right": "window in the room's right wall",
                "_win_back": "window in the room's back wall"}
@@ -794,10 +795,11 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
         # a cut with another of the place's things inside it is no picture of this one alone: shaped from it, the
         # study's desk came out with its chair, candlestick and books built in, its top at a chair seat's height
         # (12-04). It is drawn from its words instead
-        if any(q != p["id"] and b and inside_share(b, box) >= HOLDS_K for q, b in boxes.items()):
-            continue
+        # (12-05: it is cut all the same. The cut is no longer shaped as it stands: the thing is drawn alone from
+        # it first, refs/ref_draw.py "cut", which leaves the other things out. Left to its words, each such piece
+        # was some other thing of its kind)
         area = (box[2] - box[0]) * (box[3] - box[1])
-        if not PROP_AREA[0] <= area <= PROP_AREA[1] or any(same_place(box, t) for t in taken):
+        if not PROP_AREA[0] <= area <= CUT_MOST or any(box_iou(box, t) >= SHARED_IOU for t in taken):
             continue                         # (two pieces are never made from one part of the picture)
         taken.append(box)
         out[p["id"]] = cut(Path(picture), box, out_dir / f"{p['id']}.png")
