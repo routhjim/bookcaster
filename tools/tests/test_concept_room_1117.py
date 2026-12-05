@@ -311,3 +311,19 @@ def test_a_fire_the_picture_shows_is_not_made_the_kinds_fireplace():
                  {"name": "door", "look": "wood", "kind": "door", "box": [0.8, 0.2, 0.95, 0.8]}]
     sp = PB.with_concept(dict(place_spec(), openings=[]), c)
     assert [o["kind"] for o in sp["openings"]] == ["door"]
+
+
+def test_the_drawing_eye_shot_is_taken_without_the_scale_figure():
+    """12-04: the 1.8 m figure for scale stood in the right foreground of every set's drawing-eye picture, the one set
+    beside its drawing and painted like a key. That camera is "bare": the set server hides the figures for it."""
+    import layout as LY  # noqa: E402
+    kit = PB.kit_for("medieval")
+    ss = {"structure": [], "fixtures": [], "props": []}
+    lay = {"size_m": [5.0, 6.0, 3.2], "openings": [], "pieces": []}
+    out = PB.dress(ss, lay, {"_sheet_eye": [0.0, -2.5, 1.5], "_sheet_hfov": 65.0}, kit)
+    cams = {c["name"]: c for c in out["cameras"]}
+    assert cams["wide_eye"].get("bare") is True
+    assert not any(c.get("bare") for n, c in cams.items() if n != "wide_eye")
+    assert out["validation"]["figures"]                     # (the figure still stands, for the other shots)
+    ex = LY.expand({"size_m": [5.0, 6.0, 3.2], "structure": [], "cameras": out["cameras"]}, {})
+    assert [c["name"] for c in ex["cameras"] if c.get("bare")] == ["wide_eye"], ex["cameras"]

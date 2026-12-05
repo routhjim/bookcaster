@@ -696,7 +696,8 @@ def expand(spec, assets):
     env["exposure_ev100"] = spec.get("exposure_ev100", 8.0)
     env["post"] = spec.get("post", {})
     placed = asset_items(S, spec, assets, "fixtures") + asset_items(S, spec, assets, "props")
-    cams = [{"name": c["name"], "c": ue_pt(c["position"]), "t": ue_pt(c["target"]), "focal": c.get("focal_mm", 24)}
+    cams = [{"name": c["name"], "c": ue_pt(c["position"]), "t": ue_pt(c["target"]), "focal": c.get("focal_mm", 24),
+             **({"bare": True} if c.get("bare") else {})}
             for c in spec.get("cameras", [])]
     figs = [{"c": ue_pt(list(f["position"]) + [0.0] if len(f["position"]) == 2 else f["position"]),
              "yaw": round(yaw_from_facing(f.get("facing", [0, -1])), 3)}       # the mannequin mesh faces UE +Y too
