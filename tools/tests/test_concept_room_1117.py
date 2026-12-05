@@ -340,3 +340,15 @@ def test_a_thing_above_the_horizon_is_measured_hung_not_dropped():
     assert abs(h["hangs_m"] - (1.5 + 0.21 * 4)) < 1e-3, h                            # (its bottom 2.34 m up)
     assert abs(h["width_m"] - 0.4) < 1e-3 and abs(h["height_m"] - 0.76) < 1e-3, h      # (from its box's top to just over its bottom)
     assert CD.hung_at(intr, axes, 1.5, [0.45, 0.1, 0.55, 0.3], np.zeros((0, 3))) is None
+
+
+def test_the_back_wall_is_where_far_points_pile_up_not_down_a_passage():
+    """12-05: through the stable's open doorway its points ran on down a passage and the room measured 14 m deep."""
+    rng = np.random.default_rng(5)
+    wall = rng.normal(7.0, 0.05, 6000)                 # the back wall's face, 7 m away
+    near = rng.uniform(1.0, 6.9, 6000)                 # the room's floor and things
+    passage = rng.uniform(7.0, 14.0, 1500)            # what shows through the doorway
+    got = CD.back_wall(np.concatenate([wall, near, passage]))
+    assert 7.0 <= got <= 7.6, got
+    plain = np.concatenate([wall, near])               # a room with no doorway: as the 92nd percentile had it
+    assert abs(CD.back_wall(plain) - float(np.percentile(plain, 92))) < 0.3
