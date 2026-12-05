@@ -760,6 +760,7 @@ FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: th
               "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
 FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
+DEPTH_REV = 1              # 1: the back wall where the far points pile up, not past an open doorway
 SHEET_CUT_REV = 18         # 18: unseen = no box found; 17: the pieces the sheet does not show kept (unseen); 16: a thing above the horizon measured hung (depth); 15: label digits not read as numbers, small boxes kept, whole-picture boxes dropped; 14: 13 reverted (asked by kind again); 12: short group answers asked again; 11: seats' facing asked; 10: 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
 #                            4: every box kept, for the sheet to be measured (12-04)
 
@@ -1631,7 +1632,8 @@ class Story:
         if str(s.get("kind") or "") in ("", "outdoors") or not Path(boxes).exists():
             out.unlink(missing_ok=True)
             return
-        kept = Path(boxes).with_name("depth.json")
+        # (DEPTH_REV: raised when the measuring changes, so each sheet is measured again by it, its cuts kept)
+        kept = Path(boxes).with_name(f"depth{DEPTH_REV}.json" if DEPTH_REV else "depth.json")
         if not kept.exists():
             py = os.environ.get("ASSETS_SHELL_PY") or PY
             line(C.IMAGE_STATION, "shape", f"sheet_depth_{self.places[place]['slug']}", d / "world_sheet_depth.log",

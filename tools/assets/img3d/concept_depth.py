@@ -660,6 +660,26 @@ def wall_yaw(cols) -> float:
     return float(np.degrees(np.arctan(np.polyfit(far[:, 0], far[:, 1], 1)[0])))
 
 
+BACK_BIN_M = 0.15         # the far points counted in bands this deep...
+BACK_PAST_M = 0.3         # ... the back wall where the most of them lie, its far face this past the band
+
+
+def back_wall(y) -> float:
+    """How far back the back wall stands: where the far half of the middle of the picture's points pile up most (the
+    wall's own face), not how far the farthest of them reach: through an open doorway the stable's points ran on
+    down a passage and the room measured 14 m deep (12-05). The 92nd percentile where there is no such pile."""
+    y = np.asarray(y, dtype=float)
+    y = y[np.isfinite(y)]
+    p92 = float(np.percentile(y, 92)) if len(y) else 0.0
+    far = y[y >= np.percentile(y, 50)] if len(y) >= 200 else y[:0]
+    if len(far) < 100:
+        return p92
+    h, edges = np.histogram(far, bins=max(1, int((far.max() - far.min()) / BACK_BIN_M)))
+    i = int(np.argmax(h))
+    wall = float(edges[i + 1]) + BACK_PAST_M
+    # (a pile well short of the 92nd percentile is the wall; one past it is the wall too; the two near: either)
+    return min(wall, p92) if wall < p92 else p92
+
 def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None = None, open_top: bool = False,
               real_m: dict | None = None) -> dict:
     """The room and its things from the picture's points (see the module's words). boxes: {key: (box, kind)}.
@@ -674,7 +694,7 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
     stand = q[(q[:, 2] > STAND[0]) & (q[:, 2] < STAND[1])]
     cols = to_room(pts[:, int(w_ * 0.25):int(w_ * 0.75)][mask[:, int(w_ * 0.25):int(w_ * 0.75)]], axes, d)
     cols = cols[(cols[:, 2] > STAND[0]) & (cols[:, 2] < STAND[1])]
-    back = float(np.percentile(cols[:, 1], 92))
+    back = back_wall(cols[:, 1])
     # the back wall's turn from square to the eye: the line its far points make across the floor (12-04: the study's
     # sheet looked into its corner, and a vision question could not tell it from one seen straight on)
     back_yaw = wall_yaw(cols)
