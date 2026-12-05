@@ -97,7 +97,7 @@ def run(job):
         les.load_level(job["level"])
         r["times_s"]["load_level"] = round(time.time() - t, 2)
     yield
-    temp = []
+    temp, figs = [], []
     old_cv = {}
     try:
         for k, v in (scene["env"].get("post") or {}).get("cvars", {}).items():   # restored in finally
@@ -116,7 +116,11 @@ def run(job):
                     a.set_actor_label(f"ref_figure_1p8m_{k}")
                     a.skeletal_mesh_component.set_skinned_asset_and_update(mq)
                     temp.append(a)
+                    figs.append(a)
             want = job.get("cameras")
+            # (a bare camera's shot is taken without the figures for scale: the drawing-eye view, set beside its
+            # drawing and painted like a key, had the figure in its right foreground, 12-04)
+            bare = {c["name"] for c in scene["cameras"] if c.get("bare")}
             shots = [(c["name"], _cine(c["name"], c["c"], c["t"], c["focal"], res, temp))
                      for c in scene["cameras"] if not want or c["name"] in want]
             os.makedirs(job["out"], exist_ok=True)
@@ -127,6 +131,8 @@ def run(job):
             r["times_s"]["finish_loading"] = round(time.time() - t, 2)
             t_r = time.time()
             for name, cam in shots:
+                for a in figs:
+                    a.set_actor_hidden_in_game(name in bare)
                 les.pilot_level_actor(cam)
                 for _ in range(job.get("settle_frames", 180)):
                     yield
