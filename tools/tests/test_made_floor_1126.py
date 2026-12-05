@@ -281,6 +281,10 @@ def test_its_world_lies_round_it_and_lights_it(terrace):
     lan = next(f for f in out["fixtures"] + out["props"] if f["name"].startswith("lantern"))
     assert lan["hang"] and lan["position"][2] == 2.0
     assert any(l["type"] == "point" for l in out["lights"])
+    # (and burns as a lamp, not a hearth: a small wall lamp gave a fire's 1700 lm at 1900 K, 12-04)
+    kit = PB.kit_for("medieval")
+    assert not any(l.get("kelvin") == kit["lights"]["fire"]["kelvin"] and l.get("lumens") == kit["lights"]["fire"]["lumens"]
+                   for l in out["lights"]), out["lights"]
     assert named["by the chair"] and named["at the rail"] == "floor"
 
 
