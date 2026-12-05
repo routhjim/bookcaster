@@ -126,6 +126,16 @@ assert WL.said_colour(said2, "floor")                                           
 g5 = WL.finish_room(plan, {"said": said2, "bare": {"checked": True}}, {}, {})
 assert g5["materials"]["room_wall"]["color"] == c_ and g5["materials"]["room_roof"]["like"] == "plaster"
 print("ok statement")
+# 12-05: a compound colour is both its words: "grey-brown" planks are browner than "grey" ones, and stone "in grey
+# and tan" warmer; a dark patch of the named hue is still it (the drawing's light sets its lightness)
+gb = WL.said_colour("The walls are bare rough-hewn timber planks, grey-brown, with adze marks.", "wall")
+gr = WL.said_colour("The walls are bare timber planks, grey, with adze marks.", "wall")
+gt = WL.said_colour("The walls are rough stone in grey and tan.", "wall")
+assert gb != gr and int(gb[1:3], 16) > int(gb[5:7], 16), (gb, gr)       # (warmer: more red than blue)
+assert int(gt[1:3], 16) > int(gt[5:7], 16), gt
+assert WL._lab_dist("#1f1b14", gb, WL.FREE_NEAR_L) <= WL.FREE_NEAR_DE      # (the hall's planks in shadow)
+assert WL._lab_dist("#dfd8ce", c_, WL.FREE_NEAR_L) > WL.FREE_NEAR_DE       # (a white window frame is no green paper)
+print("ok compound")
 # from a step with no pieces table on its path (the world plan's), the colour is still found; a ceiling the words
 # call plaster is plaster, in its patch's colour
 import subprocess as _sp
