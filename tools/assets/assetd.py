@@ -251,7 +251,9 @@ class Card:
 
     def ready_spare(self):
         for sp in self.spares:
-            if not sp.taken and sp.proc.poll() is None and (sp.dir / "ready").exists():
+            # (not one told to quit: alive a moment longer, it was handed a bake and left without it, and every bake
+            # of the stable's straw failed in 0.3 s with no report, 12-05)
+            if not sp.taken and sp.proc.poll() is None and (sp.dir / "ready").exists() and not (sp.dir / "quit").exists():
                 return sp
         return None
 
@@ -2113,6 +2115,21 @@ class Sched:
                             self.wake.notify_all()
                         job.log(f"glTF exported after {st.info['export_s']}s; UE may start")
                 time.sleep(0.1)
+            lg = job.adir / "logs" / f"blender_{mode}.log"
+            if sp is not None and not rp.exists() and not job.cancelled and (not lg.exists() or lg.stat().st_size == 0):
+                # (a warm spare that ended without taking the job: the bake is run by a Blender of its own)
+                job.log("blender: the warm spare ended without taking the job; a fresh Blender bakes it")
+                with open(lg, "w") as f:
+                    p = subprocess.Popen([str(c) for c in (C.BLENDER, "-b", "--factory-startup", "-t",
+                                                           C.BLENDER_THREADS, "--python", HERE / "bl_harness.py",
+                                                           "--", jp)],
+                                         stdout=f, stderr=subprocess.STDOUT, pass_fds=fds, start_new_session=True)
+                st.info.update(pid=p.pid, warm_spare=False)
+                while p.poll() is None:
+                    if job.cancelled:
+                        p.terminate()
+                        break
+                    time.sleep(0.1)
             dt = round(now() - t, 1)
             rep = json.loads(rp.read_text()) if rp.exists() else {}
             st.info.update(rc=p.returncode, status=rep.get("status"), harness_device=rep.get("device"))
