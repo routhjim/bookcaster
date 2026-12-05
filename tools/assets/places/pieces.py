@@ -906,6 +906,13 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 # a manger asked for as a real thing was given the block-built one, 12-01)
                 solid_ids = {r["asset_id"] for r in records if "solid_parts" in (r.get("tags") or [])}
                 hits = [h for h in hits if h["asset_id"] not in solid_ids]
+            if made_serves and not hits and p["kind"] in K:
+                # (made_serves: the set is built) the one made for exactly this request serves, set to its size by the
+                # set: matched by words, the quarters' wall lamp scored under the bar once its drawing measured it
+                # small, and was left out though the lamp made for it stood in the library (12-04)
+                mid = generation_request(p, K)["asset_id"]
+                if any(r["asset_id"] == mid and not shrunk(r) for r in records):
+                    hits = [{"asset_id": mid, "score": 1.0, "why": "made for this piece (its words)", "others": []}]
             if hits:
                 row.update(status="library", asset_id=hits[0]["asset_id"], score=hits[0]["score"],
                            why=hits[0]["why"], others=[{"asset_id": h["asset_id"], "score": h["score"]}

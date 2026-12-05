@@ -104,3 +104,13 @@ assert sp2["tint_rgb"] == P._lab_srgb(P.shade_of_words("dark brown")) and rq_["a
 assert "tint_rgb" not in next(st for st in P.generation_request(dict(tw_, _own_words=False), K)["plan"]["steps"]
                               if st["step"] == "spec")["spec"]
 print("ok tint")
+# 12-04: a piece matched by words (no picture of its own) whose made model is under the bar once measured small: the
+# set (made_serves) is built with the one made for exactly that request, not without it
+lamp = {"id": "p5", "kind": "lamp", "look": "small amber-glowing wall fixture of dark metal"}
+lid = P.generation_request(lamp, K)["asset_id"]
+lrec = [dict(base, asset_id=lid, size_m=[0.2, 0.2, 0.5], dims_m=[0.2, 0.2, 0.5], checks=True, placement="surface",
+             description="lamp: a thing of no match", tags=[])]
+assert P.resolve([lamp], [], K, made_serves=True)["pieces"][0]["status"] == "generate"      # (none made: asked for)
+r4 = P.resolve([lamp], lrec, K, made_serves=True)["pieces"][0]
+assert r4["status"] == "library" and r4["asset_id"] == lid, r4
+print("ok made for its words serves")
