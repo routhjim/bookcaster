@@ -3002,7 +3002,7 @@ def with_looks(pieces: list, looks: dict) -> list:
             out.append(p)
             continue
         rest = str(p.get("look") or "").split(";", 1)
-        q = dict(p, look=lk.rstrip(". ") + (";" + rest[1] if len(rest) > 1 else ""))
+        q = dict(p, look=lk.rstrip(". ") + (";" + rest[1] if len(rest) > 1 else ""), _look_drawn=True)
         q.pop("source", None)
         out.append(q)
     return out
