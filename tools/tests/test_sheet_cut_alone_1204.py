@@ -138,3 +138,7 @@ print("ok twin unseen")
 # 12-05: of a table and a bench boxed as one, the table keeps the box; the bench is not unseen (it stands by the plan)
 assert "p6" in got5["spec"] and "p4" not in got5["spec"] and "p4" not in got5["unseen"], got5
 print("ok bigger keeps")
+# 12-05: a work piece its words call a door or a hatch is a door to the measure (its scale)
+assert CO._door_words("hatch door, steel, grey.; Far-future") and CO._door_words("door, of steel")
+assert not CO._door_words("dark passage beyond, a door at its end") and not CO._door_words("door handle; brass")
+print("ok hatch door")

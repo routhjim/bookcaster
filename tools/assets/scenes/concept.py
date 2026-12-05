@@ -670,6 +670,12 @@ def asked_names(pieces: list) -> dict:
     return out
 
 
+def _door_words(look) -> bool:
+    """A look whose head (before its first comma) names a door or a hatch."""
+    w = re.findall(r"[a-z]+", re.split(r"[,:;]", str(look or "").lower(), 1)[0])
+    return bool(w) and w[-1] in ("door", "hatch")
+
+
 def _kind_volume(kind) -> float:
     """A kind's usual size, w x d x h (places/kinds.json), 0 when unknown."""
     try:
@@ -777,7 +783,10 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
          # before the camera)
          "unseen": sorted(p["id"] for p in pieces if not boxes.get(p["id"]) or p["id"] in twins),
          "spec": {k: {"box": b} for k, b in boxes.items() if b and k not in shared},
-         "_spec_kinds": {p["id"]: p.get("kind") for p in pieces}}, indent=1))
+         # (a work piece the words call a door or a hatch is a door to the measure: it sets the scale. The quarters'
+         # hatch was not, the scale came from its beds and curtain, and the cabin measured 10 m deep, 3.9 m high, 12-05)
+         "_spec_kinds": {p["id"]: ("door" if p.get("kind") == "work_piece" and _door_words(p.get("look")) else p.get("kind"))
+                         for p in pieces}}, indent=1))
     for p in pieces:
         box = boxes.get(p["id"])
         if not box:
