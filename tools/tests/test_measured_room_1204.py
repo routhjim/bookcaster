@@ -277,3 +277,19 @@ _mr = PB.measured_room({"parts": [{"kind": "room", "size_m": [8.0, 4.0, 3.0]},
 _pole = _mr["parts"][1]
 assert _pole["at"][0] == _pole["to"][0] == -2.85 and _pole["at"][1] == _pole["to"][1] == 2.5, _pole
 print("ok pole scaled")
+# a measure far under its kind, its things' kinds agreeing, is rescaled as a whole: what the drawing's camera sees is
+# the same; a room widened that far to hold its kind gets its height raised with it
+import blocks as _BK2  # noqa: E402
+_d4 = {"room_m": [4.0, 8.0, 2.5], "eye": [0.0, -4.0, 1.5], "hfov_deg": 60.0,
+       "things": {"spec:a": {"kind": "spacecraft", "xy": [0.0, 2.0], "size_m": [2.0, 3.0, 1.0]},
+                  "spec:b": {"kind": "crate", "xy": [1.0, 1.0], "size_m": [0.3, 0.3, 0.3]}}}
+_r4 = PB.depth_at_scale(_d4, (36.0, 24.0))
+assert _r4["_rescaled"] > 1.5 and _r4["room_m"][0] > 4.0 * 1.5, _r4["room_m"]
+_s1 = _BK2.seen_box(_BK2.camera(_d4), _d4["things"]["spec:a"]["xy"], _d4["things"]["spec:a"]["size_m"])
+_s2 = _BK2.seen_box(_BK2.camera(_r4), _r4["things"]["spec:a"]["xy"], _r4["things"]["spec:a"]["size_m"])
+assert all(abs(a - b) < 1e-3 for a, b in zip(_s1, _s2)), (_s1, _s2)
+assert PB.depth_at_scale({"room_m": [4.5, 6.9, 2.6], "things": {}}, (5.0, 4.0))["room_m"] == [4.5, 6.9, 2.6]
+_mr2 = PB.measured_room({"parts": [{"kind": "room", "size_m": [40.0, 28.0, 12.0]}], "stage_m": [40, 28, 12]},
+                        {"room_m": [4.4, 8.3, 2.6]}, least=(36.0, 24.0))
+assert _mr2["parts"][0]["size_m"][2] == 12.0, _mr2["parts"][0]
+print("ok rescaled")

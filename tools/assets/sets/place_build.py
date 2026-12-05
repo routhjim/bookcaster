@@ -2178,6 +2178,8 @@ def own_frame(size_m: list, facing) -> list:
 
 
 MEASURED_LEAST = 3                   # a sheet measured for fewer of its pieces than this is not trusted
+CEIL_UNDER_M = 0.15     # a plan's part above the measured ceiling hangs this far under it
+MEASURE_SMALL_K = 1.5   # a measured room raised this many times across to hold its kind: its measure is too small
 MEASURED_LEAST_M = (2.5, 2.5, 2.6)   # a measured room is at least this wide, deep and high (the depth's metres are
 #                                     near, and a picture's top cuts the room off overhead)
 
@@ -2194,6 +2196,48 @@ def kind_least(kind: str):
         return None
 
 
+def depth_at_scale(depth: dict | None, least) -> dict | None:
+    """The drawing's measure in metres its room's kind allows: a room measured far smaller across than its kind's
+    least (MEASURE_SMALL_K) was measured at the wrong scale, and every length of the measure (the room, its things,
+    the hung ones, the eye and the camera) is multiplied by the same factor (12-05: the hangar, measured 4.4 by
+    8.3 m with a spaceship 1.5 m long in it, stood 36 m wide with its things in a huddle in its middle)."""
+    rm = (depth or {}).get("room_m")
+    if not rm or not least or len(rm) < 2:
+        return depth
+    k = max(float(least[0]) / max(1e-6, float(rm[0])), float(least[1]) / max(1e-6, float(rm[1])))
+    if k <= MEASURE_SMALL_K:
+        return depth
+    # (by how much bigger its things' kinds are than they were measured, the middle of them, up to what the room's
+    # kind asks: raised to the kind's 36 m the hangar was 68 m deep and its fighter 24 m long)
+    ks = []
+    for t in (depth.get("things") or {}).values():
+        kz = (L.PK.get(t.get("kind")) or {}).get("size_m")
+        if kz and len(t.get("size_m") or []) == 3 and t.get("kind") not in ("work_piece", "rug"):
+            m = max(float(v) for v in t["size_m"][:3])
+            if m > 0.05:
+                ks.append(max(float(v) for v in kz[:3]) / m)
+    if len(ks) >= 2:
+        k = min(k, sorted(ks)[len(ks) // 2])
+    if k <= MEASURE_SMALL_K:
+        return depth
+    def xs(v):
+        return [round(float(x) * k, 3) for x in v] if isinstance(v, list) else v
+    def thing(t):
+        t = dict(t)
+        for key in ("xy", "size_m"):
+            if isinstance(t.get(key), list):
+                t[key] = xs(t[key])
+        for key in ("raised_m", "hangs_m", "at_m"):
+            if isinstance(t.get(key), (int, float)):
+                t[key] = round(float(t[key]) * k, 3)
+        return t
+    out = dict(depth, room_m=xs(rm), eye=xs(depth.get("eye")) if depth.get("eye") else depth.get("eye"),
+               things={n: thing(t) for n, t in (depth.get("things") or {}).items()},
+               off_floor={n: thing(t) for n, t in (depth.get("off_floor") or {}).items()}, _rescaled=round(k, 3))
+    if isinstance(depth.get("camera"), dict) and depth["camera"].get("scale"):
+        out["camera"] = dict(depth["camera"], scale=float(depth["camera"]["scale"]) * k)
+    return out
+
 def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
     """The plan's room as its drawing measures it (img3d/concept_depth.py on the world sheet: "room_m"): the room
     and the stage that size, and the plan's other solids, its openings and its spots moved with it in proportion,
@@ -2206,11 +2250,22 @@ def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
     old = [float(v) for v in rooms[0]["size_m"][:3]]
     new = [max(float(v), MEASURED_LEAST_M[i], float((least or (0, 0))[i]) if i < 2 else 0.0)
            for i, v in enumerate(rm[:3])]
+    if depth.get("_rescaled"):
+        new[2] = min(new[2], max(old[2], MEASURED_LEAST_M[2]))      # (rescaled: no taller than the plan's room)
+    up = max(new[0] / max(1e-6, float(rm[0])), new[1] / max(1e-6, float(rm[1])))
+    if up > MEASURE_SMALL_K:
+        # (raised that far across to hold its kind, the measure's scale is off by as much: its height goes up with it,
+        # to the plan's at most; the hangar, measured 4.4 m wide and 2.6 m high, stood 36 m wide under a 2.6 m roof,
+        # its fill lights and light panels 11.5 m up above it, and every picture of it was black, 12-05)
+        new[2] = max(new[2], min(float(rm[2]) * up, old[2]))
     kx, ky = new[0] / old[0], new[1] / old[1]
 
     def at(a):
         a = list(a)
         a[0], a[1] = round(float(a[0]) * kx, 3), round(float(a[1]) * ky, 3)
+        if len(a) > 2 and float(a[2] or 0) > new[2] - CEIL_UNDER_M:
+            # (what the plan hung above the measured room's ceiling hangs just under it; a mantel keeps its height)
+            a[2] = round(new[2] - CEIL_UNDER_M, 3)
         return a
     parts = []
     wins = measured_windows(depth, new)
@@ -2819,9 +2874,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     # things were measured, and the room stood 6 by 8.5 m with its desk and chairs gone)
     if depth and len([k for k in (depth.get("things") or {}) if k.startswith("spec:")]) < MEASURED_LEAST:
         depth = None
+    least = kind_least(sp.get("sheet", sp).get("kind"))
+    depth = depth_at_scale(depth, least)
     # (measured first, the curtains then beside the windows where the drawing has them)
-    plan = curtains_aside(measured_room(same_things(sp, own_parts(sp, plan)), depth,
-                                        least=kind_least(sp.get("sheet", sp).get("kind"))))
+    plan = curtains_aside(measured_room(same_things(sp, own_parts(sp, plan)), depth, least=least))
     if not plan.get("_measured"):
         plan = front_clear(plan)        # (a measured room stands as its drawing has it: its eye is the camera's)
     plan = bare_walls(plan, sp, depth)
@@ -3255,6 +3311,12 @@ def room_light(out: dict, spec: dict) -> bool:
     if any(l.get("type") == "strip_lights" for l in ls):
         return False
     W, D, H = out["size_m"]
+    # (under the room's own roof where the stage is taller than the room: lit from the stage's height, a hangar's
+    # fill lights hung 11.5 m up over its 2.9 m roof, 12-05)
+    roofs = [float(e["base"][2]) for e in out.get("structure") or [] if isinstance(e.get("base"), list)
+             and len(e["base"]) > 2 and re.search(r"_(roof|ceiling)$", str(e.get("name") or ""))]
+    if roofs and min(roofs) < H:
+        H = min(roofs)
     own = sum(float(l.get("lumens") or 0) * (FIRE_ROOM_SHARE if is_fire(l) else 1.0)
               for l in ls if l.get("type") in ("point", "spot", "rect"))
     want = ROOM_LM_M2 * W * D
