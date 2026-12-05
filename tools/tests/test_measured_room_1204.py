@@ -246,7 +246,8 @@ print("ok hung keeps its spot")
 _sp = {"pieces": [{"id": "w4", "kind": "cabinet"}, {"id": "p7", "kind": "work_piece", "phrases": ["the sword"]},
                   {"id": "p1", "kind": "anvil"}], "relations": []}
 _left = PB.left_unseen(_sp, {"unseen": ["w4", "p7"]})
-assert [p["id"] for p in _left["pieces"]] == ["p7", "p1"] and _left["_unseen_left_out"] == ["w4"], _left
+assert [p["id"] for p in _left["pieces"] if not p.get("_unseen")] == ["p7", "p1"] and _left["_unseen_left_out"] == ["w4"]
+assert [p["id"] for p in _left["pieces"]] == ["w4", "p7", "p1"]             # (still listed, for the drawing's search)
 assert PB.left_unseen(_sp, {"unseen": []}) is _sp
 print("ok unseen left out")
 # a measured thing raised off the floor, its box inside a lower-reaching one, stands on that thing (the forge's anvil

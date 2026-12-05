@@ -2907,7 +2907,10 @@ def left_unseen(sp: dict, depth: dict | None) -> dict:
     gone = [p["id"] for p in sp.get("pieces") or [] if p.get("id") in unseen and p.get("id") in free]
     if not gone:
         return sp
-    return dict(sp, pieces=[p for p in sp["pieces"] if p.get("id") not in gone], _unseen_left_out=gone)
+    # (marked, not removed: the spec this writes is also the list the drawing is searched for its pieces by; removed
+    # there, a piece was never looked for again, nothing said it unseen, and it came back every other build, 12-04)
+    return dict(sp, pieces=[dict(p, _unseen=True) if p.get("id") in gone else p for p in sp["pieces"]],
+                _unseen_left_out=gone)
 
 def with_solids(sp: dict, listed: dict) -> dict:
     """The place's pieces that are built from plain solids (places/piece_parts.py: {piece id: {"glb", "size_m"}})
@@ -3384,6 +3387,7 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
         data["room_kinds"]["outdoors"] = rk
     # a thing fixed up on a wall or over an opening ("hangs_m") takes no floor: the room is laid out without it
     # and it is hung afterwards (a sword over the door was a piece with "no free position on a wall", 11-17)
+    spec = dict(spec, pieces=[p for p in spec.get("pieces") or [] if not p.get("_unseen")])    # (left_unseen)
     hung = [p for p in spec.get("pieces") or [] if isinstance(p.get("hangs_m"), (int, float))]
     floor_spec = spec if not hung else dict(
         spec, pieces=[p for p in spec["pieces"] if p not in hung],
