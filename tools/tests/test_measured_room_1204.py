@@ -258,3 +258,7 @@ _ps3 = {q["id"]: q for q in PB.measured_pieces([{"id": "a", "kind": "work_piece"
 assert _ps3["a"]["at_z"] == 0.38 and _ps3["a"]["at_xy"] == _ps3["b"]["at_xy"], _ps3["a"]
 assert _ps3["a"]["_seen_size_m"][2] == 0.36 and _ps3["b"]["_seen_size_m"][2] == 0.38, (_ps3["a"], _ps3["b"])
 print("ok stands on")
+# a follower carried past its wall is brought back inside the room
+_c = PB.clear_of({"id": "b", "kind": "bench", "at_xy": [3.7, 0.8], "_seen_size_m": [1.4, 0.45, 0.9]}, [], 5.93, 9.8)
+assert _c["at_xy"][0] <= 5.93 / 2, _c
+print("ok follower inside")
