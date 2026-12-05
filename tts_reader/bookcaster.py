@@ -79,7 +79,9 @@ LLM_MODEL = os.environ.get("BOOKCASTER_LLM_MODEL", "flashnext-c2t8")
 # above. Everything that sends pictures stays on LLM_URL.
 DIRECTOR_URL = os.environ.get("BOOKCASTER_DIRECTOR_URL", "").strip()
 DIRECTOR_MODEL = os.environ.get("BOOKCASTER_DIRECTOR_MODEL", "").strip()
-JOB_ENV = ("BOOKCASTER_LLM_URL", "BOOKCASTER_LLM_MODEL", "BOOKCASTER_DIRECTOR_URL", "BOOKCASTER_DIRECTOR_MODEL")
+JOB_ENV = ("BOOKCASTER_LLM_URL", "BOOKCASTER_LLM_MODEL", "BOOKCASTER_DIRECTOR_URL", "BOOKCASTER_DIRECTOR_MODEL",
+           # the vision judge's model (tools/vl_judge.py: VL_URL a server to ask in place of the local 8B, 12-04)
+           "VL_URL", "VL_THINK", "VL_THINK_TOKENS")
 DIRECTOR_CONTEXT = 64000         # tokens the director's server holds, the answer's included
 DIRECTOR_CHARS_PER_TOKEN = 3.0   # a prompt's size in tokens, taken on the safe side
 DIRECTOR_ANSWER_S = 5.0          # how long the server may take to answer /v1/models
