@@ -563,7 +563,10 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     thin_m = pole_thin_m(look) if d.get("sized_by") == "longest" else None
     aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem if piece.get("source") else "")
                     + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else "")
-                    + (f" thin {thin_m}" if thin_m else "") + ((" remade" if piece["_remake"] in (True, 1) else f" remade {piece['_remake']}")
+                    + (f" thin {thin_m}" if thin_m else "")
+                    # (drawn without its kind's gloss: other words, another thing; the backed bench stays its own)
+                    + (" drawn words" if piece.get("_look_drawn") and d.get("needs") in NEED_WORDS else "")
+                    + ((" remade" if piece["_remake"] in (True, 1) else f" remade {piece['_remake']}")
                        if piece.get("_remake") else "")
                     + (" at " + " ".join(f"{float(v):.2f}" for v in piece["_at_size"]) if piece.get("_at_size") else "")
                     + (" tinted 4" if (piece.get("_own_words") or piece.get("_sheet_said"))
@@ -578,7 +581,9 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     needs = [d["needs"]] if d.get("needs") else []
     # what the kind must afford is said in the drawing's words (a "bunk" came back as two tiers squeezed to a
     # bed's height, with nowhere a person could be seen lying)
-    if any(n in NEED_WORDS for n in needs):                 # (first: the look's own words follow it)
+    # (not for a look the drawing's own words gave, after the set check found the made one unlike it: "one seat for
+    # one person" drew the forge's backless plank workbench with a backrest, twice, 12-05)
+    if any(n in NEED_WORDS for n in needs) and not piece.get("_look_drawn"):   # (first: the look's own words follow it)
         desc = desc.replace(f"One single {name}", f"One single {name} "
                             + " ".join(d.get("need_words") or NEED_WORDS[n] for n in needs if n in NEED_WORDS), 1)
     size = list(d["size_m"])

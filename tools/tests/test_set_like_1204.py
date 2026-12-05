@@ -45,3 +45,16 @@ ps = PB.with_looks([{"id": "p6", "kind": "table", "look": "small fold-down table
 assert ps[0]["look"] == "A plank shelf fixed to the wall on a metal bracket; Far-future" and "source" not in ps[0]
 assert ps[1] == {"id": "p1", "kind": "bed", "look": "bunk"}
 print("ok")
+# 12-05: a look the drawing's words gave is drawn without its kind's gloss ("one seat for one person" put a backrest
+# on the forge's plank workbench); a plan's own look keeps it
+import pieces as PC  # noqa: E402
+_b = {"id": "p4", "kind": "bench", "look": "Long flat wooden plank top on vertical legs"}
+_with = PC.generation_request(_b)
+_drawn = PC.generation_request(PB.with_looks([_b], {"p4": "Long flat wooden plank top on vertical legs"})[0])
+_txt = lambda r: " ".join(str(x) for x in r.get("argv") or r.get("cmd") or [r])   # noqa: E731
+assert "one seat for one person" in _txt(_with) and "one seat for one person" not in _txt(_drawn), _txt(_drawn)[:300]
+print("ok drawn look no gloss")
+assert _with["asset_id"] != _drawn["asset_id"]          # (not the backed bench already made under the same words)
+_t = {"id": "p6", "kind": "table", "look": "a plank table"}
+assert PC.generation_request(_t)["asset_id"] == PC.generation_request(dict(_t, _look_drawn=True))["asset_id"]
+print("ok drawn look own id")
