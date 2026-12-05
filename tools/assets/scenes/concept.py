@@ -184,6 +184,8 @@ HOLDS_K = 0.2          # a cut holds another thing when this share of that thing
                        # chair seen through a desk's knee-hole and the lamp on it through, 12-04)
 
 
+BOX_LEAST = 0.012      # a box narrower or lower than this share of the picture is no box
+WHOLE_SHARE = 0.85     # a box this share of the picture is the picture, not a thing in it
 SHARED_IOU = 0.8       # two things' boxes this alike (overlap over union) are one box the judge gave both
 
 
@@ -295,13 +297,23 @@ def bases_of(spec: dict) -> set:
         return set()
 
 
+def _numbers(txt) -> list:
+    """The numbers of the judge's answer, the label words' own digits left out: a model that answers in Qwen's
+    grounding form ({"bbox_2d": [152, 100, 356, 567]}) had the "2" of "bbox_2d" read as a box's first number, and
+    every box after it shifted by one (12-04: the desktop's model found both of the study's bookcases, and neither
+    was kept)."""
+    return re.findall(r"(?<![A-Za-z_\d])\d+(?![A-Za-z_\d])", str(txt or ""))
+
+
 def box_of(txt) -> list | None:
     """[x0, y0, x1, y1] in 0..1 from the judge's answer, or None when it gave no box of some size."""
-    v = [int(x) for x in re.findall(r"\d+", str(txt or ""))[:4]]
+    v = [int(x) for x in _numbers(txt)[:4]]
     if len(v) < 4:
         return None
     x0, y0, x1, y1 = [min(1000, max(0, t)) / 1000.0 for t in v]
-    return [x0, y0, x1, y1] if x1 - x0 > 0.03 and y1 - y0 > 0.03 else None
+    # (BOX_LEAST: a small thing's box is still its box: the quarters' wall lamp, 0.028 of the picture wide, was taken
+    # for no box at 0.03, 12-04)
+    return [x0, y0, x1, y1] if x1 - x0 > BOX_LEAST and y1 - y0 > BOX_LEAST else None
 
 
 def cut(concept: Path, box: list, dest: Path, margin: float = 0.03) -> str:
@@ -630,7 +642,7 @@ def groups_of(pieces: list) -> dict:
 
 def boxes_of_list(txt) -> list:
     """Every box in the judge's answer (groups of four numbers), each as box_of has it."""
-    v = [int(x) for x in re.findall(r"\d+", str(txt or ""))]
+    v = [int(x) for x in _numbers(txt)]
     out = []
     for i in range(0, len(v) - 3, 4):
         b = box_of(" ".join(str(x) for x in v[i:i + 4]))
@@ -707,6 +719,9 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     # armchair's box and both curtains the right one's, and each pair was measured onto one spot, 12-04. Of things of
     # one kind, the first keeps it)
     kind_of = {p["id"]: p.get("kind") for p in pieces}
+    # (a box of nearly the whole picture is no thing's: asked for "the picture" on the study's mantel, the desktop's
+    # model boxed the drawing itself, 12-04)
+    boxes = {k: b for k, b in boxes.items() if not b or (b[2] - b[0]) * (b[3] - b[1]) < WHOLE_SHARE}
     # ("the same box": nearly one box, by their overlap over their union; by the overlap over the smaller one a
     # lamp's box inside its desk's, the desk's inside the rug's, was "the same", and one reading of the study's
     # sheet kept no box at all, 12-04)

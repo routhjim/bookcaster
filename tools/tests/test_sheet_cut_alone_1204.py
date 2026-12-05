@@ -96,3 +96,23 @@ CO.sheet_props(pic, spec4, ans5, d / "cuts5")
 k5 = _j.loads((d / "cuts5" / "boxes.json").read_text())["spec"]
 assert k5["w4"]["box"] == [0.15, 0.1, 0.35, 0.69], k5
 print("ok group retry")
+
+# 12-04: a model answering in Qwen's grounding form: the "2" of "bbox_2d" is no number of the box
+qa = '[\n\t{"bbox_2d": [152, 100, 356, 567], "label": "bookcase"},\n\t{"bbox_2d": [0, 45, 95, 857], "label": "bookcase"}\n]'
+assert CO.boxes_of_list(qa) == [[0.152, 0.1, 0.356, 0.567], [0.0, 0.045, 0.095, 0.857]], CO.boxes_of_list(qa)
+assert CO.box_of('{"bbox_2d": [152, 100, 356, 567]}') == [0.152, 0.1, 0.356, 0.567]
+assert CO.boxes_of_list("[[10, 20, 300, 400], [500, 100, 900, 800]]") == [[0.01, 0.02, 0.3, 0.4], [0.5, 0.1, 0.9, 0.8]]
+# a box of nearly the whole picture is no thing's (the study's "picture" boxed as the drawing itself)
+d2 = Path(tempfile.mkdtemp())
+spec2 = {"pieces": [{"id": "w7", "kind": "picture", "look": "a framed daguerreotype"},
+                    {"id": "p6", "kind": "bookcase", "look": "a tall bookcase"}]}
+b2 = {"w7": '{"bbox_2d": [0, 0, 1000, 999]}', "p6": "[50, 100, 250, 500]"}
+CO.sheet_props(pic, spec2, lambda asks: {a["id"]: {"seen": "yes", "box": b2.get(a["id"], "")} for a in asks}, d2 / "cuts")
+import json  # noqa: E402
+kept = json.loads((d2 / "cuts" / "boxes.json").read_text())["spec"]
+assert "w7" not in kept and "p6" in kept, kept
+print("ok")
+# a small wall lamp's box (0.028 of the picture wide) is still a box
+assert CO.box_of("[185, 102, 213, 181], [729, 102, 758, 181]") == [0.185, 0.102, 0.213, 0.181]
+assert CO.box_of("[185, 102, 190, 181]") is None
+print("ok small")
