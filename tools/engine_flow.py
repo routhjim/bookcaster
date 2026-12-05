@@ -164,15 +164,28 @@ def run(book: Path, stem: str, t0: float, t1: float, hero, mix: Path, log=print,
         guide: str | None = None, render: tuple | None = None, review: str | None = None, redo=(),
         stop: str | None = None, only: str | None = None) -> Path:
     import shot_flow as SF
+    # (a place the engine already knows by no such name is said now, not after the plan and the cast's LoRAs: the
+    # knight's "The Forge Shed", no place of its chapter, failed after the better part of an hour, 12-04)
+    known = engine_dir(book) / "places.json"
+    if only and known.exists() and not places_named(book, only):
+        try:
+            have = ", ".join(json.loads(known.read_text()))
+        except (OSError, ValueError):
+            have = "?"
+        raise RuntimeError(f"3d: no place of this book's engine is named like {only!r} (it has: {have})")
     plan = SF.run(book, stem, t0, t1, hero, mix, log, until="plan", render=render)
     shots = plan_shots(plan)
     keys = keys_dir(SF.shot_dir(book, stem), plan)
     SF._step(book, f"3d keys: figures, sets and staging in the engine ({len(shots)} shots)")
     line_up(log)
-    named = places_named(book, only) if only else None
+    # (on a book's first engine run its places are not listed yet: the words go to story_keys, which matches them
+    # against the places it lists; the knight's first set build failed "no place named like 'The Old Forge'", 12-04)
+    named = (places_named(book, only) if known.exists() else [only]) if only else None
     if only and not named:
         raise RuntimeError(f"3d: no place of this stretch is named like {only!r}")
     rc = engine_keys(book, plan, keys, log, redo, stop, named)
+    if only and known.exists():
+        named = places_named(book, only) or named
     if stop:                             # (as far as the sets: their own wide pictures on one sheet)
         op = SF.out_path(book, stem, *(render or (t0, t1)))
         return sets_sheet(book, named, op.with_name(op.stem.replace("_shots", "_3d") + "_sets.jpg"))

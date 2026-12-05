@@ -140,3 +140,12 @@ for argv in (["assets", "orla", "--do"], ["stage", "orla", "--chapter", "1", "--
 
 print("all passed" if not fails else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)
+
+# 12-04: --place on a book's first engine run (no places.json yet): the words go through to story_keys
+import tempfile as _tf  # noqa: E402
+_b = Path(_tf.mkdtemp())
+assert E.places_named(_b, "The Old Forge") == []
+(E.engine_dir(_b)).mkdir(parents=True, exist_ok=True)
+(E.engine_dir(_b) / "places.json").write_text('{"The Old Forge": {"slug": "the_old_forge", "set": "x"}}')
+assert E.places_named(_b, "old forge") == ["the_old_forge"] and E.places_named(_b, "Forge Shed") == []
+print("ok place words")
