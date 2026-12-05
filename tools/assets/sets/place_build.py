@@ -2960,6 +2960,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     # scrap the drawing has none of; the cabinet stood before the hearth). A piece the words name stays
     sp = left_unseen(named_as_drawn(sp, depth), depth)
     plan = blocks_follow(plan, sp["pieces"])
+    plan, sp["pieces"] = dais_under(plan, sp["pieces"])
     sp["_solid_world"] = plan
     # (and a twin its twin's picture and measured size, after the measuring: made once, the same thing twice)
     by_id = {p.get("id"): p for p in sp["pieces"]}
@@ -3088,6 +3089,42 @@ def blocks_follow(plan: dict, pieces: list) -> dict:
 
 
 BLOCK_UNDER_M = 0.3      # a piece's plan spot this near a block's footprint stood on it
+DAIS_WORDS = {"dais", "platform", "plinth", "podium", "stage"}   # a floor block of one of these is stood on
+DAIS_NEAR_M = 1.5        # ... by the measured piece the plan had this near it
+DAIS_MARGIN_M = 0.5      # ... as big as that piece's footprint and this much more
+
+
+def dais_under(plan: dict, pieces: list) -> tuple:
+    """(plan, pieces): a dais of the plan goes under the measured piece the plan stood nearest it, that piece on its
+    top. (12-05: the king's hall's plan put its dais 0.8 m before the throne's spot, too far to be stood on, and the
+    dais lay a step in the floor before the throne as the drawing has it standing on it.)"""
+    meas = [p for p in pieces if p.get("_measured") and p.get("_plan_xy") and p.get("at_xy") and p.get("at_z") is None
+            and not p.get("hangs_m") and (L.PK.get(p.get("kind")) or {}).get("placement") == "floor"]
+    if not meas:
+        return plan, pieces
+    parts, on = [], {}
+    for b in plan.get("parts") or []:
+        words = set(re.findall(r"[a-z]+", str(b.get("name") or "").lower()))
+        if b.get("kind") != "block" or not (words & DAIS_WORDS) or not isinstance(b.get("at"), list) \
+                or not isinstance(b.get("size_m"), list) or len(b["size_m"]) < 3 \
+                or (len(b["at"]) > 2 and float(b["at"][2] or 0) > BLOCK_UNDER_M):
+            parts.append(b)
+            continue
+        d, p = min(((math.hypot(float(b["at"][0]) - q["_plan_xy"][0], float(b["at"][1]) - q["_plan_xy"][1]), q)
+                    for q in meas if q["id"] not in on), key=lambda t: t[0], default=(None, None))
+        if p is None or d > DAIS_NEAR_M:
+            parts.append(b)
+            continue
+        at_ = list(b["at"])
+        at_[0], at_[1] = round(float(p["at_xy"][0]), 3), round(float(p["at_xy"][1]), 3)
+        sz = list(b["size_m"])
+        seen = p.get("_seen_size_m") or []
+        if len(seen) >= 2:          # (as wide and deep as what stands on it, and a margin: a 0.3 m step held no throne)
+            foot = max(float(seen[0]), float(seen[1])) + DAIS_MARGIN_M
+            sz[0], sz[1] = round(max(float(sz[0]), foot), 3), round(max(float(sz[1]), foot), 3)
+        parts.append(dict(b, at=at_, size_m=sz))
+        on[p["id"]] = round(float(at_[2] if len(at_) > 2 else 0.0) + float(b["size_m"][2]), 3)
+    return dict(plan, parts=parts), [dict(p, at_z=on[p["id"]]) if p.get("id") in on else p for p in pieces]
 
 def with_solids(sp: dict, listed: dict) -> dict:
     """The place's pieces that are built from plain solids (places/piece_parts.py: {piece id: {"glb", "size_m"}})
