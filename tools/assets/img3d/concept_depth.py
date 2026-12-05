@@ -134,6 +134,24 @@ def ray(intr: np.ndarray, u: float, v: float) -> np.ndarray:
     return np.array([(u - cx) / fx, (v - cy) / fy, 1.0])
 
 
+def hung_at(intr, axes, d: float, b, own) -> dict | None:
+    """Where a thing whose box's bottom no floor lies under hangs: {"at_m", "hangs_m", "x", "width_m", "height_m"}
+    at the distance of its own points (the room's frame), or None (no points of its own, or not above the floor)."""
+    if not len(own):
+        return None
+    x0, y0, x1, y1 = b
+    yo = float(np.median(own[:, 1]))
+    def at(u, v):
+        rv = ray(intr, u, v)
+        den = float(rv @ axes[1])
+        return to_room((rv * (yo / den))[None], axes, d)[0] if abs(den) > 1e-6 and yo / den > 0 else None
+    bq, tq, lq, rq = at((x0 + x1) / 2, y1 - 0.01), at((x0 + x1) / 2, y0), at(x0, y1 - 0.01), at(x1, y1 - 0.01)
+    if bq is None or tq is None or lq is None or rq is None or float(bq[2]) <= 0.0:
+        return None
+    return {"at_m": round(yo, 3), "hangs_m": round(float(bq[2]), 3), "x": round(float(bq[0]), 3),
+            "width_m": round(float(abs(rq[0] - lq[0])), 3), "height_m": round(max(0.1, float(tq[2] - bq[2])), 3)}
+
+
 def on_floor(rv: np.ndarray, n: np.ndarray, d: float) -> np.ndarray | None:
     den = n @ rv
     if abs(den) < 1e-6:
@@ -668,9 +686,6 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
         yb = y1 - 0.01
         foot = on_floor(ray(intr, (x0 + x1) / 2, yb), n, d)
         fl, fr = on_floor(ray(intr, x0, yb), n, d), on_floor(ray(intr, x1, yb), n, d)
-        if foot is None or fl is None or fr is None:
-            continue
-        fq, lq, rq = (to_room(v[None], axes, d)[0] for v in (foot, fl, fr))
         # the thing's own points (the middle of its box): where it really is. Far nearer than its foot on the floor,
         # it does not stand there (a rack on a wall measured as a 1.9 m block outside the room, 11-17): not a thing
         # to stand on the floor of the set
@@ -678,6 +693,15 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
         c0, c1 = int(w_ * (x0 + 0.25 * (x1 - x0))), max(int(w_ * (x0 + 0.75 * (x1 - x0))), int(w_ * x0) + 1)
         own = to_room(pts[r0:r1, c0:c1][mask[r0:r1, c0:c1]], axes, d)
         own = own[np.isfinite(own).all(1)]
+        if foot is None or fl is None or fr is None:
+            # its box's bottom above the horizon: no floor under it to see, so it hangs (or stands on something high),
+            # measured at its own distance (12-04: the study's mantel clock was left out of the room for it, and the
+            # set put it on the desk by its plan's guess)
+            hq = hung_at(intr, axes, d, b, own)
+            if hq:
+                hung[key] = dict(hq, kind=kind)
+            continue
+        fq, lq, rq = (to_room(v[None], axes, d)[0] for v in (foot, fl, fr))
         if len(own) and fq[1] - float(np.median(own[:, 1])) > OFF_FLOOR_M:
             # where its box's bottom really is, at its own distance: a little above the floor, it stands on a raised
             # part of it (a seat on a dais was taken for a thing hanging and left out of the room, 11-19): placed
