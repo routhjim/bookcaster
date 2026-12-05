@@ -2225,7 +2225,10 @@ def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
                 q["windows"] = wins          # (where the drawing has them: the plan guessed them in the middle)
             parts.append(q)
         elif isinstance(p.get("at"), list) and len(p["at"]) >= 2:
-            parts.append(dict(p, at=at(p["at"])))
+            # (every point of it, a pole's far end too: scaled at its foot only, the king's hall's wall posts leaned
+            # from inside its narrower measured room out through its walls, 12-04)
+            parts.append(dict(p, **{k: at(p[k]) for k in ("at", "to", "from", "end") if isinstance(p.get(k), list)
+                                    and len(p[k]) >= 2}))
         else:
             parts.append(p)
     spots = {k: (dict(v, at=at(v["at"])) if isinstance(v, dict) and isinstance(v.get("at"), list) else v)
@@ -2522,7 +2525,8 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
             half = (W, D)[ax] / 2
             deep = min(sz[1], 1.0)                  # (its depth off the wall: a kind's ratio can make it deep)
             xy[ax] = round(sg * (half - deep / 2 - 0.02), 3)
-        q = dict(p, at_xy=[round(v, 3) for v in xy], _measured=True)
+        q = dict(p, at_xy=[round(v, 3) for v in xy], _measured=True,
+                 **({"_plan_xy": [float(v) for v in p["at_xy"][:2]]} if p.get("at_xy") else {}))
         if isinstance(q.get("hangs_m"), (int, float)) and not t.get("raised_m") and p.get("kind") != "window":
             # the drawing has it down to the floor: the plan's hanging height is dropped (the quarters' curtain, hung
             # from 2 m by the plan and 2.5 m long, showed half a metre of itself under the ceiling, 12-04)
@@ -2853,6 +2857,8 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     # room holds what the drawing holds (12-04: the forge's plan listed a cabinet, a barrel, a quenching trough and
     # scrap the drawing has none of; the cabinet stood before the hearth). A piece the words name stays
     sp = left_unseen(sp, depth)
+    plan = blocks_follow(plan, sp["pieces"])
+    sp["_solid_world"] = plan
     # (and a twin its twin's picture and measured size, after the measuring: made once, the same thing twice)
     by_id = {p.get("id"): p for p in sp["pieces"]}
     # (its own measured size kept: the study's rear bookcase, measured, was given its twin's size, 12-04)
@@ -2911,6 +2917,35 @@ def left_unseen(sp: dict, depth: dict | None) -> dict:
     # there, a piece was never looked for again, nothing said it unseen, and it came back every other build, 12-04)
     return dict(sp, pieces=[dict(p, _unseen=True) if p.get("id") in gone else p for p in sp["pieces"]],
                 _unseen_left_out=gone)
+
+def blocks_follow(plan: dict, pieces: list) -> dict:
+    """A block of the plan's solid world (a dais, a platform) that a piece stood on in the plan moves with that piece
+    when its drawing measured it elsewhere: what it stands on goes with it (12-04: the king's hall's throne, measured
+    at the back wall, stood on the floor behind the dais the plan had put under it, left mid-room)."""
+    moved = [(p["_plan_xy"], p["at_xy"]) for p in pieces if p.get("_measured") and p.get("_plan_xy") and p.get("at_xy")
+             and (L.PK.get(p.get("kind")) or {}).get("placement") != "flat" and p.get("kind") not in ("rug", "carpet")]
+    if not moved:
+        return plan
+    parts = []
+    for b in plan.get("parts") or []:
+        if b.get("kind") != "block" or not isinstance(b.get("at"), list) or not isinstance(b.get("size_m"), list) \
+                or (len(b["at"]) > 2 and float(b["at"][2] or 0) > BLOCK_UNDER_M):     # (on the floor: a truss is not)
+            parts.append(b)
+            continue
+        hx, hy = float(b["size_m"][0]) / 2 + BLOCK_UNDER_M, float(b["size_m"][1]) / 2 + BLOCK_UNDER_M
+        hit = next(((a, n) for a, n in moved if abs(a[0] - float(b["at"][0])) <= hx and abs(a[1] - float(b["at"][1])) <= hy),
+                   None)
+        if not hit:
+            parts.append(b)
+            continue
+        (a, n) = hit
+        at_ = list(b["at"])
+        at_[0], at_[1] = round(float(at_[0]) + n[0] - a[0], 3), round(float(at_[1]) + n[1] - a[1], 3)
+        parts.append(dict(b, at=at_))
+    return dict(plan, parts=parts)
+
+
+BLOCK_UNDER_M = 0.3      # a piece's plan spot this near a block's footprint stood on it
 
 def with_solids(sp: dict, listed: dict) -> dict:
     """The place's pieces that are built from plain solids (places/piece_parts.py: {piece id: {"glb", "size_m"}})
