@@ -1639,14 +1639,17 @@ def solve(spec: dict, records: dict | None = None, data: dict | None = None, see
 
 
 def _unnamed(spec: dict) -> list:
-    """Pieces the text does not name: no plan phrase, no named place, no stated relation."""
+    """Pieces the text does not name (no plan phrase, no named place, no stated relation) and the drawing did not
+    place: the ones a room that cannot be laid out may do without."""
     named = set((spec.get("named_places") or {}).values())
     tied = set()
     for r in spec.get("relations", []):
         if not (r.get("inferred") or r.get("stated") is False):
             tied.update(x for x in (r.get("a"), r.get("b"), r.get("c")) if x)
+    # (nor one measured from the place's drawing: the drawing shows it there, 12-04: the quarters' curtain, seen and
+    # measured, was dropped for a camera the room could not give its second bed, and the set stood without it)
     return [p for p in spec.get("pieces", []) if not p.get("phrases") and p["id"] not in named
-            and p["id"] not in tied]
+            and p["id"] not in tied and not p.get("_measured")]
 
 
 def solve_recover(spec: dict, records: dict | None = None, data: dict | None = None, seed: int = 0,
