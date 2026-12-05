@@ -2331,6 +2331,12 @@ def blocked(pieces: list, depth: dict | None) -> list:
         if not b or not size or not p.get("at_xy") or p.get("at_z") is not None or p.get("hangs_m"):
             out.append(p)
             continue
+        if float(b[1]) <= EDGE_SHARE or float(b[0]) <= EDGE_SHARE or float(b[2]) >= 1.0 - EDGE_SHARE:
+            # (a box the picture's edge cuts shows not how big the thing is: a block fitted to it stands as near as
+            # the cut makes it look; the forge's hearth, its hood cut by the picture's top, was pulled 1.3 m nearer
+            # than its measured place and stood before the camera, 12-04)
+            out.append(p)
+            continue
         f_ = p.get("facing_xy") or [0.0, -1.0]
         now = BK.iou(BK.seen_box(cam, p["at_xy"][:2], size, f_), b)
         xy = BK.fit(cam, b, size, f_)
@@ -2344,6 +2350,7 @@ def blocked(pieces: list, depth: dict | None) -> list:
 
 RAISED_TALL_K = 1.3      # a floor thing's hidden foot counted in its height only up to this much of its kind's
 EDGE_SHARE = 0.01         # a box this near the picture's side edge is cut by it
+SIDE_MIDDLE = (0.3, 0.7)  # a box centred this far across the picture is no side wall's thing
 SIDE_K = (0.7, 1.3)      # a side wall's thing: its kind's footprint scaled by its height, within these
 HUNG_DEEP_M = 0.5        # a thing the drawing shows hung on a wall stands no deeper off it than this
 
@@ -2364,7 +2371,16 @@ def _foot(p: dict) -> list | None:
 def clear_of(p: dict, others: list, W: float, D: float) -> dict:
     """An unmeasured floor piece moved off the measured ones it would stand in: slid away from the eye (+y), then
     toward the room's middle in x, in CLEAR_STEP_M steps, while in the room (12-04: the quarters' second bed, its
-    box shared with the first, followed it onto its very spot)."""
+    box shared with the first, followed it onto its very spot). Never outside the room: a follower carried past its
+    wall is brought back inside it (the forge's bench followed its measured neighbour 0.7 m through the east wall)."""
+    if W and D and p.get("at_xy"):
+        f0 = _foot(p)
+        hx, hy = ((f0[2] - f0[0]) / 2, (f0[3] - f0[1]) / 2) if f0 else (0.3, 0.3)
+        x0, y0 = float(p["at_xy"][0]), float(p["at_xy"][1])
+        x1 = min(max(x0, -W / 2 + hx + 0.02), W / 2 - hx - 0.02)
+        y1 = min(max(y0, -D / 2 + hy + 0.02), D / 2 - hy - 0.02)
+        if (x1, y1) != (x0, y0):
+            p = dict(p, at_xy=[round(x1, 3), round(y1, 3)])
     me = _foot(p)
     # (a seat may stand drawn up under its desk)
     if not me or not W or not D or any(w in str(p.get("kind") or "") for w in SEAT_WORDS + ("armchair", "sofa")):
@@ -2495,6 +2511,12 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
         # stands before it, the floor under its box's bottom was nearer than it (the study's fireplace stood in the
         # middle of the room, behind its desk, 12-04)
         wall = t.get("against") if t.get("against") in WALL_SIDE else None
+        bx0 = ((depth or {}).get("boxes") or {}).get(p.get("id"))
+        if wall in ("east", "west") and bx0 and SIDE_MIDDLE[0] < (float(bx0[0]) + float(bx0[2])) / 2 < SIDE_MIDDLE[1]:
+            # (a thing against a side wall is seen at that side of the picture: one in its middle is not, whatever
+            # the measure says; the forge's hearth, at the back wall in the middle of its drawing, was stood against
+            # the east wall, 12-04)
+            wall = None
         if wall and W and D:
             ax, sg = WALL_SIDE[wall]
             half = (W, D)[ax] / 2
