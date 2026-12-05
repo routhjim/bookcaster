@@ -243,3 +243,16 @@ WP.room(od, {"name": "r", "at": [0, 0, 0], "size_m": [4, 7, 2.6], "wall": "w", "
 leaves = [b for b in od.structure if "_door_" in b["name"]]
 assert len(leaves) == 1 and leaves[0]["name"].endswith("north") and leaves[0]["material"] == "w", leaves
 print("ok door leaf")
+# 12-05: a wall's patch is not cut from deep shadow (the forge's stone walls were cut from its doorway's dark)
+from PIL import Image as _Im, ImageDraw as _Dr  # noqa: E402
+import tempfile as _tf  # noqa: E402
+_d = Path(_tf.mkdtemp())
+_im = _Im.new("RGB", (800, 450), (150, 140, 125))
+_dr = _Dr.Draw(_im)
+for _y in range(0, 450, 9):                       # (a stony grain on the lit wall: less even than the dark)
+    _dr.line((0, _y, 800, _y + 4), fill=(135, 126, 112))
+_dr.rectangle((40, 30, 200, 250), fill=(12, 11, 10))          # (a doorway's dark, perfectly even)
+_im.save(_d / "s.png")
+_g = WL.free_patch(_d / "s.png", WL.ROOM_PARTS_WALL_BAND, [], _d / "w.png", near="#848484")
+assert _g and sum(_Im.open(_g[0]).convert("L").resize((1, 1)).getpixel((0, 0)) for _ in [0]) > 60, _g
+print("ok not shadow")
