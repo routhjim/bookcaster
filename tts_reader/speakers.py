@@ -19,6 +19,7 @@ import hashlib
 import http.client
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -542,6 +543,10 @@ def post_chat(url: str, body: dict, timeout: float) -> dict:
                           len(text), int(body.get("max_tokens") or 0))
 
 
+BUSY_TRIES = 30      # a busy server (503) is asked again this many times...
+BUSY_WAIT_S = 10.0   # ... this far apart
+
+
 def _post_chat(url: str, body: dict, timeout: float) -> dict:
     """POST an OpenAI-style chat request and return the parsed response.
 
@@ -550,7 +555,9 @@ def _post_chat(url: str, body: dict, timeout: float) -> dict:
     skip thinking via chat_template_kwargs; servers that reject the unknown
     field get one retry without it.
     """
-    for attempt in (0, 1):
+    busy = 0
+    attempt = 0
+    while attempt < 2:
         req = Request(
             url, data=json.dumps(body).encode("utf-8"),
             headers={"Content-Type": "application/json"}, method="POST",
@@ -563,6 +570,13 @@ def _post_chat(url: str, body: dict, timeout: float) -> dict:
             # connection; report it like any other unreachable server.
             raise URLError(f"connection lost: {exc}") from exc
         except HTTPError as exc:
+            if exc.code in (429, 503) and busy < BUSY_TRIES:
+                # a one-slot server busy with another caller's request says
+                # so; it is waited for, not taken as a failure (12-04: a 3D
+                # build died on the director's 503 while a check used it)
+                busy += 1
+                time.sleep(BUSY_WAIT_S)
+                continue
             if (
                 attempt == 0
                 and "chat_template_kwargs" in body
@@ -570,8 +584,10 @@ def _post_chat(url: str, body: dict, timeout: float) -> dict:
             ):
                 body = {k: v for k, v in body.items()
                         if k != "chat_template_kwargs"}
+                attempt += 1
                 continue
             raise
+    raise URLError("no answer")
 
 
 NO_THINKING = {"enable_thinking": False}

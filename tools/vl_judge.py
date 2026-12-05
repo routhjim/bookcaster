@@ -156,8 +156,17 @@ class RemoteJudge:
                 "chat_template_kwargs": {"enable_thinking": self.think}}
         rq = urllib.request.Request(self.url + "/v1/chat/completions", json.dumps(body).encode(),
                                     {"Content-Type": "application/json"})
-        with urllib.request.urlopen(rq, timeout=900) as r:
-            msg = json.loads(r.read())["choices"][0]["message"]
+        import time
+        import urllib.error
+        for busy in range(30):              # (a one-slot server busy with another caller says 503: wait for it)
+            try:
+                with urllib.request.urlopen(rq, timeout=900) as r:
+                    msg = json.loads(r.read())["choices"][0]["message"]
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code not in (429, 503) or busy == 29:
+                    raise
+                time.sleep(10)
         txt = re.sub(r"(?s)<think>.*?</think>", "", msg.get("content") or "").strip()
         return re.sub(r"^```(json)?\s*|\s*```$", "", txt).strip()
 
