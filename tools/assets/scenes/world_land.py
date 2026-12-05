@@ -311,13 +311,31 @@ def free_patch(picture, part, avoid: list, out, near: str | None = None) -> tupl
                    if covered(b) <= FREE_COVER_MOST)
     # (the evenest of every size, together: largest first, a bookcase the judge gave no box held the one large
     # patch clear of every box, and the paper between the boxes was never tried)
-    for _, b in cands:
+    # (not one in deep shadow: the evenest is often the darkest, and with its lightness counting half against the
+    # named colour, the forge's stone walls were cut from the dark of its doorway and stood black, 12-05)
+    lums = _lums(picture, [b for _, b in cands])
+    floor_l = sorted(lums)[len(lums) // 2] * FREE_DARK_K if lums else 0.0
+    for (_, b), lu in zip(cands, lums):
+        if lu < floor_l:
+            continue
         got = swatch(picture, (b[0], b[2], b[1], b[3]), out)
         # near: the colour the drawing's words name for it ("#rrggbb"): a patch far from it is something unboxed
         # standing there (the study's floor patch was its curtains' burgundy hem, 12-04)
         if not near or not got or _lab_dist(patch_colour(got[0]), near, FREE_NEAR_L) <= FREE_NEAR_DE:
             return at_middle(got, picture, [c for _, c in cands]) if got else got
     return None
+
+
+FREE_DARK_K = 0.6     # a wall's patch is no darker than this share of its clear patches' middle lightness
+
+
+def _lums(picture, boxes: list) -> list:
+    """The median luminance (0-255) of each box of a picture."""
+    from PIL import Image, ImageStat
+    im = Image.open(picture).convert("L")
+    W, H = im.size
+    return [ImageStat.Stat(im.crop((int(b[0] * W), int(b[1] * H), max(int(b[2] * W), int(b[0] * W) + 1),
+                                    max(int(b[3] * H), int(b[1] * H) + 1)))).median[0] for b in boxes]
 
 
 def at_middle(got, picture, boxes: list):
