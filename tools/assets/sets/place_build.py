@@ -2872,6 +2872,31 @@ FLOOR_BAND = (0.1, 0.9, 0.72, 1.0)   # where a room's sheet shows its floor (x f
 FLOOR_TILE_M = 1.2                   # its patch laid this many metres to a repeat
 
 
+DRESS_KINDS = {"garland", "lights", "lamp", "lantern", "jars", "sheaf", "cover", "banner", "flags"}
+
+
+def _said_words(txt: str) -> set:
+    return {w[:-1] if w.endswith("s") and len(w) > 3 else w for w in re.findall(r"[a-z]+", txt.lower())}
+
+
+def drawn_dressing(plan: dict, sp: dict) -> dict:
+    """A drawn room's plan less its dressing the drawing does not show: a part of a dressing kind (a garland, a
+    torch, a string of lights) stays only when the drawing's words name it, by the last word of its name (the thing
+    it is: a "west wall torch" is a torch, whatever the drawing says of its walls).
+    (12-05: the stable's plan hung a "greenery garland" of green and red balls across it, and torches and a lantern
+    on its walls, none in its drawing, whose lamps are a row of clay dishes on a chain.)"""
+    said = " ".join(str(x) for x in (sp.get("_sheet_shows") or []))
+    sd = Path(str(sp.get("_sheet_png") or "")).with_name("world_sheet.said.txt") if sp.get("_sheet_png") else None
+    if sd and sd.exists():
+        said += " " + sd.read_text()
+    if not said.strip():
+        return plan
+    have = _said_words(said)
+    keep = [p for p in plan.get("parts") or [] if p.get("kind") not in DRESS_KINDS
+            or _said_words((re.findall(r"[a-z]+", str(p.get("name") or "").lower()) or [""])[-1]) & have]
+    return dict(plan, parts=keep)
+
+
 def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
@@ -2886,6 +2911,8 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     depth = depth_at_scale(depth, least)
     # (measured first, the curtains then beside the windows where the drawing has them)
     plan = curtains_aside(measured_room(same_things(sp, own_parts(sp, plan)), depth, least=least))
+    if depth:
+        plan = drawn_dressing(plan, sp)
     if not plan.get("_measured"):
         plan = front_clear(plan)        # (a measured room stands as its drawing has it: its eye is the camera's)
     plan = bare_walls(plan, sp, depth)

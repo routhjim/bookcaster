@@ -302,3 +302,12 @@ _got = PB.world_props(_sp, _pl, records=[])[0]
 _names = " ".join(p["look"] for p in _got)
 assert "passage" not in _names and "trough" in _names, _names
 print("ok space not thing")
+# 12-05: a drawn room's dressing the drawing's words do not name (the stable's garland and torches) is left out
+_pl2 = {"parts": [{"kind": "garland", "name": "greenery garland"}, {"kind": "lights", "name": "hanging oil lamps"},
+                  {"kind": "lamp", "name": "west wall torch"}, {"kind": "block", "name": "left manger trough"}]}
+_sp2 = {"_sheet_shows": ["Hanging oil lamps; 7; middle distance, centre-right; about 0.3 m each; brass with flame.",
+                         "The walls are rough stone; green straw on the west side."]}
+_kept = [p["name"] for p in PB.drawn_dressing(_pl2, _sp2)["parts"]]
+assert _kept == ["hanging oil lamps", "left manger trough"], _kept
+assert PB.drawn_dressing(_pl2, {})["parts"] == _pl2["parts"]          # (no words read: as planned)
+print("ok drawn dressing")
