@@ -1497,6 +1497,8 @@ class Story:
         # each piece's own picture cut from the place's sheet (sheet_props): what its shape is made from
         srp = (["--sheet-props", d / "world_sheet_props.json"] if (d / "world_sheet_props.json").exists()
                and "--world-plan" in [str(x) for x in con] else []) + \
+            (["--sheet-looks", d / "world_sheet_looks.json"] if (d / "world_sheet_looks.json").exists()
+             and "--world-plan" in [str(x) for x in con] else []) + \
             (["--sheet-depth", d / "world_sheet_depth.json"] if (d / "world_sheet_depth.json").exists()
              and "--world-plan" in [str(x) for x in con] else [])
         return sh([PY, HERE / "sets" / "place_build.py", d / "place_spec.json", self.places[place]["set"]] + con
@@ -1722,8 +1724,43 @@ class Story:
         if WC.fault_line(place, res):
             log(WC.fault_line(place, res))
         self.set_seen(place)
+        self.set_like(place)
         self.set_paint(place)
         return res
+
+    def set_like(self, place) -> None:
+        """Each piece the drawing boxes set beside the model made for it (scenes/concept.py set_like): one that is not
+        the same kind of thing built the same way is said, and its shape in the drawing's own words kept in
+        world_sheet_looks.json, for the next build to make it again from them (sets/place_build.py --sheet-looks),
+        once a piece (a piece already given its words is only said). It stops nothing (12-04: the quarters'
+        fold-down table on a wall bracket was built as a trestle table, and only the user saw it)."""
+        d = self.d(place)
+        sheet, out, lk = d / "world_sheet.png", d / "set_like.json", d / "world_sheet_looks.json"
+        rp = self.set_dir(place) / "place_build_report.json"
+        if not sheet.exists() or not rp.exists():
+            return
+        out.unlink(missing_ok=True)
+        line("igpu", "choose", f"like_{self.places[place]['slug']}", d / "set_like.log",
+             [VENV_PY, HERE / "scenes" / "concept.py", "--set-like", sheet, self.set_dir(place), C.LIBRARY,
+              d / "set_like", out])
+        try:
+            res = json.loads(out.read_text())
+            rp.write_text(json.dumps({**json.loads(rp.read_text()), "set_like": res}, indent=1))
+        except (OSError, ValueError):
+            log(f"{place}: the set's pieces were not set beside their drawing (set_like.log)")
+            return
+        bad = {k: r for k, r in res.items() if not r.get("like")}
+        if not bad:
+            return
+        log(f"{place}: unlike its drawing: " + "; ".join(f"{r['name']} ({r.get('why', '')[:80]})" for r in bad.values()))
+        try:
+            have = json.loads(lk.read_text()) if lk.exists() else {}
+        except ValueError:
+            have = {}
+        new = {k: r["look"] for k, r in bad.items() if r.get("look") and k not in have}
+        if new:
+            lk.write_text(json.dumps({**have, **new}, indent=1))
+            log(f"{place}: {len(new)} piece(s) to be made again from the drawing's words: {', '.join(new)}")
 
     def set_paint(self, place) -> None:
         """The set's drawing-eye still painted as a key would be (tools/qwen_image.py: the still as the start, its
