@@ -116,3 +116,10 @@ print("ok")
 assert CO.box_of("[185, 102, 213, 181], [729, 102, 758, 181]") == [0.185, 0.102, 0.213, 0.181]
 assert CO.box_of("[185, 102, 190, 181]") is None
 print("ok small")
+# a piece the judge says the sheet does not show, with no box, is kept as unseen
+d3 = Path(tempfile.mkdtemp())
+spec3 = {"pieces": [{"id": "w4", "kind": "cabinet", "look": "a cabinet"}, {"id": "p6", "kind": "bookcase", "look": "x"}]}
+CO.sheet_props(pic, spec3, lambda asks: {a["id"]: ({"seen": "No.", "box": ""} if a["id"] == "w4" else
+                                                   {"seen": "Yes", "box": "[50, 100, 250, 500]"}) for a in asks}, d3 / "cuts")
+assert json.loads((d3 / "cuts" / "boxes.json").read_text())["unseen"] == ["w4"]
+print("ok unseen kept")

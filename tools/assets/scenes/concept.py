@@ -745,6 +745,11 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
             wins.append({"kind": "window", "box": b})
     (out_dir / "boxes.json").write_text(json.dumps(
         {"space": "room", "seen": wins, "facing": facing,
+         # (the pieces the judge said the sheet does not show, and that no box was found for: the set built from the
+         # drawing leaves an unnamed one of them out, sets/place_build.py; 12-04: the forge's drawing has no cabinet
+         # and its set stood one before the hearth by the plan's guess)
+         "unseen": sorted(p["id"] for p in pieces if not boxes.get(p["id"])
+                          and str((a.get(p["id"]) or {}).get("seen") or "").strip().lower().startswith("no")),
          "spec": {k: {"box": b} for k, b in boxes.items() if b and k not in shared},
          "_spec_kinds": {p["id"]: p.get("kind") for p in pieces}}, indent=1))
     for p in pieces:
