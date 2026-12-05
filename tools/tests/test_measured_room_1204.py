@@ -263,3 +263,17 @@ print("ok stands on")
 _c = PB.clear_of({"id": "b", "kind": "bench", "at_xy": [3.7, 0.8], "_seen_size_m": [1.4, 0.45, 0.9]}, [], 5.93, 9.8)
 assert _c["at_xy"][0] <= 5.93 / 2, _c
 print("ok follower inside")
+# a floor block a piece stood on in the plan moves with it; a truss overhead does not; a rug moves nothing
+_pl = {"parts": [{"kind": "block", "name": "dais", "at": [0.0, 1.0, 0], "size_m": [2.0, 1.0, 0.3]},
+                 {"kind": "block", "name": "truss", "at": [0.0, 1.0, 3.0], "size_m": [6.0, 0.2, 0.2]}]}
+_mv = PB.blocks_follow(_pl, [{"id": "t", "kind": "chair", "_measured": True, "_plan_xy": [0.2, 1.1], "at_xy": [0.3, 4.0]},
+                             {"id": "r", "kind": "rug", "_measured": True, "_plan_xy": [0.0, 1.0], "at_xy": [0.0, -2.0]}])
+assert _mv["parts"][0]["at"] == [0.1, 3.9, 0] and _mv["parts"][1]["at"] == [0.0, 1.0, 3.0], _mv["parts"]
+print("ok blocks follow")
+# a pole's far end scales with its foot (the king's hall's posts leaned through its walls)
+_mr = PB.measured_room({"parts": [{"kind": "room", "size_m": [8.0, 4.0, 3.0]},
+                                  {"kind": "pole", "at": [-3.8, 1.0, 0], "to": [-3.8, 1.0, 3.0]}], "stage_m": [8, 4, 3]},
+                       {"room_m": [6.0, 10.0, 3.0]})
+_pole = _mr["parts"][1]
+assert _pole["at"][0] == _pole["to"][0] == -2.85 and _pole["at"][1] == _pole["to"][1] == 2.5, _pole
+print("ok pole scaled")
