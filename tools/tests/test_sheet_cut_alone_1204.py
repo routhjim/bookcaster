@@ -44,7 +44,8 @@ ans2 = lambda asks: {a["id"]: {"seen": "yes" if a["id"] in boxes2 else "no", "bo
                      for a in asks}
 CO.sheet_props(pic, spec2, ans2, d / "cuts3")
 kept2 = _j.loads((d / "cuts3" / "boxes.json").read_text())["spec"]
-assert {"p1", "w7", "p8"} <= set(kept2) and "p2" not in kept2 and "p7" not in kept2, sorted(kept2)
+# (12-05: of two kinds in one box the bigger keeps it, the armchair, and the desk chair stands by the plan)
+assert {"p1", "w7", "p8", "p7"} <= set(kept2) and "p2" not in kept2, sorted(kept2)
 print("ok shared iou")
 # a room's sheet is asked whether it is seen straight on
 got_ = CO.read_sheet(pic, lambda asks: {a["id"]: ({"frontal": "No."} if a["id"] == "frontal" else
@@ -134,3 +135,6 @@ CO.sheet_props(pic, spec5, lambda asks: {a["id"]: {"seen": "yes", "box": b5.get(
 got5 = json.loads((d4 / "cuts" / "boxes.json").read_text())
 assert got5["unseen"] == ["w1"] and "p2" in got5["spec"], got5
 print("ok twin unseen")
+# 12-05: of a table and a bench boxed as one, the table keeps the box; the bench is not unseen (it stands by the plan)
+assert "p6" in got5["spec"] and "p4" not in got5["spec"] and "p4" not in got5["unseen"], got5
+print("ok bigger keeps")
