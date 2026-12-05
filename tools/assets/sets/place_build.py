@@ -213,7 +213,10 @@ def dress(ss: dict, layout: dict, spec: dict, kit: dict) -> dict:
         cams.append({"name": "wide_eye", "position": [round(float(eye[0]), 2), round(float(eye[1]), 2),
                                                       round(float(eye[2]), 2)],
                      "target": [round(float(eye[0]), 2), round(float(eye[1]) + 5.0, 2), round(float(eye[2]), 2)],
-                     "focal_mm": round(18.0 / math.tan(math.radians(max(20.0, min(100.0, hf)) / 2)), 1)})
+                     "focal_mm": round(18.0 / math.tan(math.radians(max(20.0, min(100.0, hf)) / 2)), 1),
+                     # (shot without the figure for scale: the drawing has none, and this view is set beside it and
+                     # painted like a key; the figure stood in the right foreground of both, 12-04)
+                     "bare": True})
     out["cameras"] = cams
     # (the 1.8 m figure for scale, off the drawing's own line of sight: in the middle, it stood before the study's
     # fireplace in its drawing-eye picture, 12-04)

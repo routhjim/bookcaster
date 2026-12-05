@@ -47,6 +47,7 @@ class Job:
         self.t0 = time.time()
         self.phase, self.t_phase, self.f_phase = "start", time.time(), S["n"]
         self.temp, self.shots, self.i = [], [], 0
+        self.figs, self.bare = [], set()     # the figures for scale, and the shots taken without them
         os.makedirs(job["out"], exist_ok=True)
 
     def waited(self, frames):
@@ -100,11 +101,14 @@ class Job:
                 a.set_folder_path("Validation")
                 a.skeletal_mesh_component.set_skinned_asset_and_update(mq)
                 self.temp.append(a)
+                self.figs.append(a)
         want = j.get("cameras")
         for c in scene["cameras"]:
             if want and c["name"] not in want:
                 continue
             self.shots.append((c["name"], self._cine(c["name"], c["c"], c["t"], c["focal"])))
+            if c.get("bare"):
+                self.bare.add(c["name"])       # (a shot without the figures for scale: the set alone)
 
     def teardown(self):
         try:
@@ -134,6 +138,8 @@ class Job:
             self.r["times_s"]["finish_loading"] = round(time.time() - t, 2)
             self.goto("aim")
         elif ph == "aim":
+            for a in self.figs:
+                a.set_actor_hidden_in_game(self.shots[self.i][0] in self.bare)
             les.pilot_level_actor(self.shots[self.i][1])
             self.goto("settle")
         elif ph == "settle" and self.waited(j.get("settle_frames", 45)):
