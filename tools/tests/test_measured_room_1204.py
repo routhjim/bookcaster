@@ -333,3 +333,13 @@ _pl5 = {"stage_m": [8, 6, 3], "parts": [{"kind": "block", "name": "quenching tro
                                          "size_m": [0.8, 0.5, 0.6]}]}
 assert PB.world_props({"pieces": []}, _pl5, records=[])[0][0]["_plan_size_m"] == [0.8, 0.5, 0.6]
 print("ok plan big")
+# 12-05: a dais goes under the measured piece the plan had nearest it, that piece on its top
+_pl6 = {"parts": [{"kind": "block", "name": "dais step", "at": [0, 0.7, 0], "size_m": [2, 0.3, 0.2]},
+                  {"kind": "block", "name": "roof truss", "at": [0, 0, 3.0], "size_m": [8, 0.15, 0.4]}]}
+_ps6 = [{"id": "p1", "kind": "chair", "_measured": True, "_plan_xy": [0, 1.5], "at_xy": [0.26, 4.25],
+         "_seen_size_m": [1.2, 1.24, 2.0]}]
+_pl6b, _ps6b = PB.dais_under(_pl6, _ps6)
+_d6 = _pl6b["parts"][0]
+assert _d6["at"][:2] == [0.26, 4.25] and _d6["size_m"][:2] == [2.0, 1.74] and _ps6b[0]["at_z"] == 0.2, (_d6, _ps6b)
+assert _pl6b["parts"][1] == _pl6["parts"][1]
+print("ok dais under")
