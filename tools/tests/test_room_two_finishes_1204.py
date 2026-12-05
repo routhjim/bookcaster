@@ -186,6 +186,19 @@ pf = PB.bare_walls({"parts": [{"kind": "room", "size_m": [5, 4, 3]}], "materials
                    {"_sheet_png": str(fs)}, {"boxes": {"p1": [0.5, 0.1, 0.62, 0.5]}})
 assert pf["materials"]["room_floor"].get("texture"), pf["materials"]["room_floor"]
 print("ok free floor")
+# the wall cut only where it is the colour its words name: not an unboxed window's pale glass at the picture's edge
+(tmpd / "world_sheet.said.txt").write_text("A room. The walls are papered in a dark green pattern.")
+_wi = Image.new("RGB", (1000, 600), (60, 80, 50))
+_dw = _D.Draw(_wi)
+for x in range(0, 880, 9):                                                # (the paper's pattern: uneven)
+    _dw.rectangle([x, 0, x + 3, 600], fill=(40, 60, 35))
+_dw.rectangle([880, 0, 1000, 600], fill=(230, 228, 222))                 # (the pale window: the evenest patch)
+_wi.save(fs)
+pw2 = PB.bare_walls({"parts": [{"kind": "room", "size_m": [5, 4, 3]}], "materials": {"room_wall": {"like": "plaster"}}},
+                    {"_sheet_png": str(fs)}, {"boxes": {"p1": [0.5, 0.1, 0.62, 0.5]}})
+_px = Image.open(pw2["materials"]["room_wall"]["texture"]).convert("RGB").resize((8, 8)).getpixel((4, 4))
+assert _px[1] < 120, _px                                                  # (the green paper, not the window)
+print("ok free wall near its colour")
 # a ceiling finished "as the walls" wears the walls' material
 (tmpd / "world_sheet.said.txt").write_text("A room. The floor is wide oak boards. The ceiling is low, finished in the same grey wood as the walls.")
 pr = PB.bare_walls({"parts": [{"kind": "room", "size_m": [5, 4, 3]}], "materials": {"room_wall": {"like": "plaster"},
