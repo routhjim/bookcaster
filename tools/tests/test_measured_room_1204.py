@@ -241,3 +241,11 @@ _ps = PB.measured_pieces([{"id": "a", "kind": "locker", "at_xy": [-1.6, 2.6]},
 _l = next(q for q in _ps if q["id"] == "l")
 assert _l["at_xy"] == [-1.7, 3.0] and _l["hangs_m"] == 2.0, _l
 print("ok hung keeps its spot")
+# a piece the drawing does not show is left out of the room built from it, unless the story's words name it (the
+# forge's plan stood a cabinet before its hearth; its drawing has none)
+_sp = {"pieces": [{"id": "w4", "kind": "cabinet"}, {"id": "p7", "kind": "work_piece", "phrases": ["the sword"]},
+                  {"id": "p1", "kind": "anvil"}], "relations": []}
+_left = PB.left_unseen(_sp, {"unseen": ["w4", "p7"]})
+assert [p["id"] for p in _left["pieces"]] == ["p7", "p1"] and _left["_unseen_left_out"] == ["w4"], _left
+assert PB.left_unseen(_sp, {"unseen": []}) is _sp
+print("ok unseen left out")

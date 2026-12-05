@@ -2783,6 +2783,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
     sp["pieces"] = blocked(measured_pieces(sp["pieces"], depth), depth)
+    # a piece its drawing does not show, that the story's words do not name, is left out: built from its drawing, the
+    # room holds what the drawing holds (12-04: the forge's plan listed a cabinet, a barrel, a quenching trough and
+    # scrap the drawing has none of; the cabinet stood before the hearth). A piece the words name stays
+    sp = left_unseen(sp, depth)
     # (and a twin its twin's picture and measured size, after the measuring: made once, the same thing twice)
     by_id = {p.get("id"): p for p in sp["pieces"]}
     # (its own measured size kept: the study's rear bookcase, measured, was given its twin's size, 12-04)
@@ -2828,6 +2832,16 @@ def with_looks(pieces: list, looks: dict) -> list:
         q.pop("source", None)
         out.append(q)
     return out
+
+def left_unseen(sp: dict, depth: dict | None) -> dict:
+    """The place without the pieces its drawing does not show (depth "unseen", scenes/concept.py sheet_props) and
+    the story's words do not name (place_layout._unnamed); the ones left out in "_unseen_left_out"."""
+    unseen = set((depth or {}).get("unseen") or [])
+    free = {p["id"] for p in L._unnamed(sp)} if unseen else set()
+    gone = [p["id"] for p in sp.get("pieces") or [] if p.get("id") in unseen and p.get("id") in free]
+    if not gone:
+        return sp
+    return dict(sp, pieces=[p for p in sp["pieces"] if p.get("id") not in gone], _unseen_left_out=gone)
 
 def with_solids(sp: dict, listed: dict) -> dict:
     """The place's pieces that are built from plain solids (places/piece_parts.py: {piece id: {"glb", "size_m"}})
