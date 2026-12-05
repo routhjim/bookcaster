@@ -2623,8 +2623,13 @@ def bare_walls(plan: dict, sp: dict, depth: dict | None) -> dict:
     import world_land as WLD
     rooms = [p for p in plan.get("parts") or [] if p.get("kind") == "room"]
     H = float(rooms[0]["size_m"][2]) if rooms and len(rooms[0].get("size_m") or []) > 2 else 3.0
+    sd = Path(png).with_name("world_sheet.said.txt")
+    said = sd.read_text() if sd.exists() else ""
+    # (the wall's patch near the colour its words name, as the floor's: the study's wall was cut from the sky in a
+    # window at the picture's edge that no box covered, and its walls were papered off-white, 12-04)
     got = WLD.free_patch(png, WLD.ROOM_PARTS_WALL_BAND, list(bx.values()),
-                         Path(png).with_name("world_sheet_swatches") / "wall_free.png")
+                         Path(png).with_name("world_sheet_swatches") / "wall_free.png",
+                         near=WLD.said_colour(said, "wall") if said else None)
     mats = dict(mats)
     if got:
         m = got[1] / WLD.ROOM_WALL_SHARE * H
@@ -2633,8 +2638,6 @@ def bare_walls(plan: dict, sp: dict, depth: dict | None) -> dict:
         mats["room_wall"] = wall
     # ... and its floor the drawing's own bare floor, where nothing stands (the quarters' grey waxed boards were laid
     # as orange planks: a floor's named wood stood for its colour, 12-04)
-    sd = Path(png).with_name("world_sheet.said.txt")
-    said = sd.read_text() if sd.exists() else ""
     near = WLD.said_colour(said, "floor") if said else None
     # (a ceiling the drawing's words finish "as the walls" wears the walls': the quarters' was a brown guess, 12-04)
     if got and "room_roof" in mats and re.search(r"\bas the walls?\b", WLD.said_statement(said, "roof")):
