@@ -2144,6 +2144,7 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
         yaw = math.radians(float(p.get("yaw_deg") or 0.0))
         piece = {"id": f"w{i}", "kind": "work_piece", "look": look, "phrases": [], "against": "free",
                  **({"_sheet_said": True} if said_ else {}),
+                 **({"_plan_size_m": [round(v, 3) for v in sz]} if isinstance(p.get("size_m"), list) else {}),
                  "longest_m": round(max(sz), 2), "at_xy": [float(at[0]), float(at[1])],
                  "facing_xy": [round(-math.sin(yaw), 3), round(-math.cos(yaw), 3)] if p.get("yaw_deg") else [0.0, -1.0],
                  "_real": True, "_world_part": i}
@@ -2548,6 +2549,9 @@ def turned_to_drawing(q: dict, depth: dict | None, wall, W: float, D: float) -> 
                 at_xy=[round(v, 3) for v in pos], _turned=round(fit[other][0], 3))
 
 
+PLAN_BIG_K = 2.0     # a plan-sized piece is measured no bigger than this many times the plan's size
+
+
 def measured_pieces(pieces: list, depth: dict | None) -> list:
     """Each piece where its drawing has it, as big as it shows it (concept_depth "things": "spec:<id>" with "xy",
     "facing", "size_m", "against"): the plan's spots and sizes were the language model's guesses."""
@@ -2605,6 +2609,13 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
             q["facing_xy"] = [round(float(v), 3) for v in fc]
         if t.get("size_m") and len(t["size_m"]) == 3:
             q["_seen_size_m"] = [round(float(v), 3) for v in t["size_m"]]
+            ps = p.get("_plan_size_m")
+            if isinstance(ps, list) and len(ps) == 3 and min(ps) > 0:
+                # (no more than PLAN_BIG_K times what the plan sized it: its box held more than it. The stable's
+                # 0.4 m manger trough, boxed with the stall and gate behind it, stood a 1.9 m crate, 12-05)
+                foot = PLAN_BIG_K * max(float(ps[0]), float(ps[1]))
+                q["_seen_size_m"] = [round(min(q["_seen_size_m"][0], foot), 3), round(min(q["_seen_size_m"][1], foot), 3),
+                                     round(min(q["_seen_size_m"][2], PLAN_BIG_K * float(ps[2])), 3)]
             if isinstance(t.get("raised_m"), (int, float)) and \
                     (L.PK.get(p.get("kind")) or {}).get("placement") == "floor":
                 # a thing that stands on the floor stands on it, its foot hidden behind what is before it: its height

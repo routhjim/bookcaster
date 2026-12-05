@@ -323,3 +323,13 @@ assert _o3["p1"]["at_xy"] == [0.9, 1.2] and _o3["p1"]["_measured"] and _o3["w3"]
 assert not _o3["w4"].get("_unseen")
 assert PB.named_as_drawn(_sp3, {"unseen": []})["pieces"] == _sp3["pieces"]
 print("ok named as drawn")
+# 12-05: a plan-sized piece is measured no bigger than PLAN_BIG_K times the plan's size (its box held the stall too)
+_got4 = PB.measured_pieces([{"id": "w2", "kind": "work_piece", "look": "left manger trough", "at_xy": [0, 0],
+                             "_plan_size_m": [1.5, 0.5, 0.4]}],
+                           {"things": {"spec:w2": {"xy": [-1.5, 3.4], "size_m": [1.886, 1.132, 1.909]}},
+                            "room_m": [4.3, 8.0, 2.5]})[0]
+assert _got4["_seen_size_m"] == [1.886, 1.132, 0.8], _got4["_seen_size_m"]
+_pl5 = {"stage_m": [8, 6, 3], "parts": [{"kind": "block", "name": "quenching trough", "at": [1.0, 1.0, 0],
+                                         "size_m": [0.8, 0.5, 0.6]}]}
+assert PB.world_props({"pieces": []}, _pl5, records=[])[0][0]["_plan_size_m"] == [0.8, 0.5, 0.6]
+print("ok plan big")
