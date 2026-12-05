@@ -327,3 +327,16 @@ def test_the_drawing_eye_shot_is_taken_without_the_scale_figure():
     assert out["validation"]["figures"]                     # (the figure still stands, for the other shots)
     ex = LY.expand({"size_m": [5.0, 6.0, 3.2], "structure": [], "cameras": out["cameras"]}, {})
     assert [c["name"] for c in ex["cameras"] if c.get("bare")] == ["wide_eye"], ex["cameras"]
+
+
+def test_a_thing_above_the_horizon_is_measured_hung_not_dropped():
+    """12-04: the study's mantel clock: its box's bottom above the horizon, no floor under it, and the thing was left
+    out of the room (the set put it on the desk by the plan's guess). It is measured hung, at its own distance."""
+    intr = np.array([[1.0, 0, 0.5], [0, 1.0, 0.5], [0, 0, 1]])
+    axes = (np.array([1.0, 0, 0]), np.array([0, 0, 1.0]), np.array([0, -1.0, 0]))    # (x right, y ahead, z up)
+    own = np.array([[0.0, 4.0, 2.4], [0.1, 4.0, 2.5]])                               # (its points, 4 m ahead)
+    h = CD.hung_at(intr, axes, 1.5, [0.45, 0.1, 0.55, 0.3], own)
+    assert abs(h["at_m"] - 4.0) < 1e-6
+    assert abs(h["hangs_m"] - (1.5 + 0.21 * 4)) < 1e-3, h                            # (its bottom 2.34 m up)
+    assert abs(h["width_m"] - 0.4) < 1e-3 and abs(h["height_m"] - 0.76) < 1e-3, h      # (from its box's top to just over its bottom)
+    assert CD.hung_at(intr, axes, 1.5, [0.45, 0.1, 0.55, 0.3], np.zeros((0, 3))) is None
