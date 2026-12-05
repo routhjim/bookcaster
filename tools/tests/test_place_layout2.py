@@ -468,3 +468,11 @@ def test_only_the_drop_that_made_the_room_work_stays_dropped(monkeypatch):
     assert lay["ok"] and [d["id"] for d in lay["dropped"]] == ["z9"]
     assert sum(1 for p in lay["pieces"] if p["kind"] == "side_table") == 2
     assert sum(1 for x in lay["ladder"] if x["step"] == "a dropped piece put back") == 2
+
+
+def test_a_measured_piece_is_never_an_unnamed_one_to_drop():
+    """12-04: the quarters' curtain, measured from its drawing, was dropped by the layout ladder as unnamed."""
+    import place_layout as PL_
+    sp = {"pieces": [{"id": "p1", "kind": "curtain"}, {"id": "p2", "kind": "stool", "_measured": True},
+                     {"id": "p3", "kind": "rug", "phrases": ["a rug"]}], "relations": []}
+    assert [p["id"] for p in PL_._unnamed(sp)] == ["p1"]
