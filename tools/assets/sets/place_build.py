@@ -2571,8 +2571,51 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
         a, b = moved[k_]
         fin.append(clear_of(dict(p, at_xy=[round(here[0] + b[0] - a[0], 3), round(here[1] + b[1] - a[1], 3)]),
                             [q for q in out if q.get("_measured")], W, D))
-    out = fin
+    out = stood_on(fin, depth)
     return out
+
+
+ON_TOP_LEAST_M = 0.2     # a measured thing raised this much, its box inside another's that reaches lower...
+ON_TOP_INSIDE = 0.85     # ... by this share of its own box, stands on that other thing
+
+
+def stood_on(pieces: list, depth: dict | None) -> list:
+    """A measured thing raised off the floor whose box in the drawing lies inside another measured thing's box that
+    reaches lower stands on that thing, at its measured height ("at_z"), and the thing under it is that tall (12-04:
+    the forge's anvil, measured 0.38 m up on its block, both boxed as one, stood on the floor at the block's spot,
+    and the room could not lay it out)."""
+    th = (depth or {}).get("things") or {}
+    bx = (depth or {}).get("boxes") or {}
+    by_id = {p.get("id"): p for p in pieces}
+    under = {}
+    out = []
+    for p in pieces:
+        t, b = th.get(f"spec:{p.get('id')}") or {}, bx.get(p.get("id"))
+        z = t.get("raised_m")
+        if not p.get("_measured") or not b or not isinstance(z, (int, float)) or z < ON_TOP_LEAST_M \
+                or p.get("at_z") is not None or isinstance(p.get("hangs_m"), (int, float)):
+            out.append(p)
+            continue
+        area = max(1e-6, (b[2] - b[0]) * (b[3] - b[1]))
+        host = None
+        for k, o in bx.items():
+            if k == p.get("id") or not o or k not in by_id or not by_id[k].get("_measured"):
+                continue
+            ov = max(0.0, min(b[2], o[2]) - max(b[0], o[0])) * max(0.0, min(b[3], o[3]) - max(b[1], o[1]))
+            if ov / area >= ON_TOP_INSIDE and o[3] > b[3] + 0.3 * (b[3] - b[1]):
+                host = k
+                break
+        if not host:
+            out.append(p)
+            continue
+        under[host] = float(z)
+        q = dict(p, at_xy=list(by_id[host].get("at_xy") or p["at_xy"]), at_z=round(float(z), 3), _stands_on=host)
+        if len(q.get("_seen_size_m") or []) == 3 and len(t.get("size_m") or []) == 3:
+            # (its own measured height: no foot of it is hidden, it stands on top)
+            q["_seen_size_m"] = [*q["_seen_size_m"][:2], round(float(t["size_m"][2]), 3)]
+        out.append(q)
+    return [dict(p, _seen_size_m=[*p["_seen_size_m"][:2], round(min(float(p["_seen_size_m"][2]), under[p["id"]]), 3)])
+            if p.get("id") in under and len(p.get("_seen_size_m") or []) == 3 else p for p in out]
 
 
 CURTAIN_OVERLAP_M = 0.1  # a curtain panel covers this much of its window's edge, the glass clear between the pair
