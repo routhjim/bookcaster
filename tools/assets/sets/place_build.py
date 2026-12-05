@@ -2576,7 +2576,7 @@ def measured_pieces(pieces: list, depth: dict | None) -> list:
 
 
 ON_TOP_LEAST_M = 0.2     # a measured thing raised this much, its box inside another's that reaches lower...
-ON_TOP_INSIDE = 0.85     # ... by this share of its own box, stands on that other thing
+ON_TOP_INSIDE = 0.85     # ... by this share of its width, its bottom resting in that box, stands on it
 
 
 def stood_on(pieces: list, depth: dict | None) -> list:
@@ -2596,13 +2596,14 @@ def stood_on(pieces: list, depth: dict | None) -> list:
                 or p.get("at_z") is not None or isinstance(p.get("hangs_m"), (int, float)):
             out.append(p)
             continue
-        area = max(1e-6, (b[2] - b[0]) * (b[3] - b[1]))
         host = None
         for k, o in bx.items():
             if k == p.get("id") or not o or k not in by_id or not by_id[k].get("_measured"):
                 continue
-            ov = max(0.0, min(b[2], o[2]) - max(b[0], o[0])) * max(0.0, min(b[3], o[3]) - max(b[1], o[1]))
-            if ov / area >= ON_TOP_INSIDE and o[3] > b[3] + 0.3 * (b[3] - b[1]):
+            # (across, its box within the other's; down, its bottom resting within the other's, the other reaching
+            # lower: the forge's bellows, its top above the bench's box, lay on the floor before the camera)
+            ov = max(0.0, min(b[2], o[2]) - max(b[0], o[0])) / max(1e-6, b[2] - b[0])
+            if ov >= ON_TOP_INSIDE and o[1] < b[3] < o[3] - 0.3 * (b[3] - b[1]):
                 host = k
                 break
         if not host:
