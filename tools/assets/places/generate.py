@@ -157,6 +157,26 @@ def nobody_seen(did: str, pic: Path, run) -> bool:
     return r.returncode == 1
 
 
+def cut_of(dv: list) -> str:
+    """The name of the thing a drawing step draws alone from its cut (refs/ref_draw.py "cut"), "" for any other."""
+    if "--recipe" not in dv or dv[dv.index("--recipe") + 1] != "cut" or "--desc" not in dv:
+        return ""
+    sys.path.insert(0, str(HERE.parent / "refs"))
+    from ref_draw import cut_name
+    return cut_name(dv[dv.index("--desc") + 1])
+
+
+def not_alone(did: str, pic: Path, name: str, run) -> bool:
+    """True when the vision judge sees another thing with the one drawn alone from its cut (scenes/concept.py
+    --alone, through the line). The study's desk was drawn with the chair behind it and the forge's hearth with the
+    bench before it, each then shaped as one model with it (12-06)."""
+    r = run([sys.executable, str(HERE.parent / "run_asset.py"), "--line-cmd", "igpu", "choose", "--id",
+             f"gen_alone_{did}", "--", str(os.environ.get("STORY_VENV_PY") or sys.executable),
+             str(HERE.parent / "scenes" / "concept.py"), "--alone", str(pic), name])
+    log(f"{did}: another thing with its {name}: {'yes' if r.returncode == 1 else 'no' if r.returncode == 0 else 'not judged'}")
+    return r.returncode == 1
+
+
 def count_shells(library: Path, run) -> None:
     """Every cabin shell in the library whose panorama has not been counted gets its count ("panorama_people" in
     its record): the lookup passes over a shell that shows someone (a person drawn into the panorama is built into
@@ -280,7 +300,7 @@ def ground_map(steps: dict, seed: int, run) -> dict:
     return {"map": True, "key": bool(key and key.exists()), "read": facts.exists()}
 
 
-def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False) -> dict:
+def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False, last: bool = False) -> dict:
     aid, plan = req["asset_id"], req["plan"]
     steps = {s["step"]: s for s in plan["steps"]}
     did = plan["draw_id"]
@@ -296,6 +316,11 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False) -> d
         log(f"{did}: drawing seed {seed} rc={r.returncode}")
     if not pic.exists():
         return {"asset_id": aid, "ok": False, "why": f"no drawing ({pic.name})"}
+    # (a thing drawn alone from its cut that came with another thing is drawn again; the last try is kept as it is:
+    # a thing with a chair beside it is nearer its drawing than none)
+    alone = "" if relief or unsourced or last else cut_of(list(steps["draw"].get("argv") or []))
+    if alone and not_alone(did, pic, alone, run):
+        return {"asset_id": aid, "ok": False, "why": f"its drawing shows another thing with the {alone}"}
     shell = steps["spec"]["spec"].get("made_as") == "shell"
     world = steps["spec"]["spec"].get("made_as") == "world"
     if shell or world:
@@ -702,7 +727,8 @@ def make(req: dict, library: Path, seed: int = 11, run=subprocess.run) -> dict:
         # (after a try with a tier above the mattress, the next is drawn without the piece's own picture: the
         # picture is what shows the tiers)
         # (... and a roof over a cradle: the place's sheet drew the manger roofed, and its crop shaped it so)
-        out = dict(_try(req, library, seed + n, run, unsourced="tier" in why or "roof" in why), seed=seed + n)
+        out = dict(_try(req, library, seed + n, run, unsourced="tier" in why or "roof" in why,
+                        last=n + 1 >= first + plan.get("max_redraws", 3)), seed=seed + n)
         why = out.get("why", "") or why
         if out["ok"]:
             return out
