@@ -395,8 +395,13 @@ def draw_asset(d: Drawer, aid: str, desc: str, style: str = "", material: str = 
                 wo += [str(n) for n in json.loads(Path(sp).with_suffix(".hide.json").read_text()).get("names") or []]
             except (OSError, ValueError):
                 pass
-        me = cut_name(desc).lower()
-        p = job("cut", cut_prompt(desc, style, [n for n in wo if n.lower() not in me and me not in n.lower()]), refs=src)
+        named = ""
+        for sp in sources or ():             # (the drawing's own name for it, where it has one)
+            q = Path(sp).with_suffix(".name.txt")
+            named = named or (q.read_text().strip() if q.exists() else "")
+        me = (named or cut_name(desc)).lower()
+        p = job("cut", cut_prompt(named or desc, style, [n for n in wo if n.lower() not in me and me not in n.lower()]),
+                refs=src)
         for v in VIEWS:
             views[v] = out / f"{v}.png"
             place(p, views[v])

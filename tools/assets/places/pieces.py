@@ -468,7 +468,7 @@ def lookup(piece, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted=F
 _CUT_MARKS = {}
 
 
-def cut_mark(path) -> str:
+def cut_mark(path, look: str = "") -> str:
     """A short mark of a cut picture's own content ("" when it cannot be read)."""
     q = Path(str(path))
     try:
@@ -479,9 +479,14 @@ def cut_mark(path) -> str:
     wo = q.with_suffix(".without.txt")
     # (" alone": made since such a drawing is looked at for other things, generate.py not_alone; one made before is
     # made again)
-    # (and what a drawing of it came with, found and covered since: "<cut>.hide.json", concept.py alone_fix)
-    hd = q.with_suffix(".hide.json")
-    wo = wo.read_bytes() + b" alone2" + (hd.read_bytes() if hd.exists() else b"") if wo.exists() or hd.exists() else b""
+    wo = wo.read_bytes() + b" alone2" if wo.exists() else b""
+    # (and of the drawing's own name for it where the story's words name another thing: it is drawn by that name,
+    # scenes/concept.py cut. What a drawing came with, "<cut>.hide.json", is no part of the mark: found while a
+    # thing is made, it renamed the thing in the middle of its build and the study's desk was fitted nowhere, 12-06)
+    nm = q.with_suffix(".name.txt")
+    nm = nm.read_text().strip().lower() if nm.exists() else ""
+    if nm and nm.split()[-1] not in str(look).lower():
+        wo += b" named " + nm.encode()
     key += (wo,)
     if key not in _CUT_MARKS:
         _CUT_MARKS[key] = hashlib.sha1(q.read_bytes() + wo).hexdigest()[:6]
@@ -590,7 +595,7 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     # sheet drawn from its words is another)
     # (and the cut's own picture, by its bytes: a room drawn anew cuts other pictures under the same names, and
     # another room's "s6" is another thing; by the name alone, the first one made stood for them all)
-    aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem + " cut " + cut_mark(piece["source"])
+    aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem + " cut " + cut_mark(piece["source"], look)
                                   if piece.get("source") else "")
                     + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else "")
                     + (f" thin {thin_m}" if thin_m else "")
