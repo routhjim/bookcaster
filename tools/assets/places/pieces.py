@@ -594,7 +594,7 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
                     + (" tinted 4" if (piece.get("_own_words") or piece.get("_sheet_said"))
                        and _lab_of_words(_tokens(piece.get("look") or "")) else "")
                     + (" fit " + " ".join(f"{float(v):.2f}" for v in piece["_seen_size_m"])
-                       if boxy(kind, K) and len(piece.get("_seen_size_m") or []) == 3 else "")
+                       if boxy(kind, K) and len(piece.get("_seen_size_m") or []) == 3 and not drawn_fit else "")
                     # (made from its own picture of its place's drawing: as its shape comes until it is fitted
                     # there, then at its fit's size, each its own thing)
                     + (" as it comes" if drawn_fit == "natural" else
@@ -668,7 +668,9 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     if drawn_fit == "natural" and "shell" not in str(d.get("made_as")):
         # as its shape comes, its longest side its kind's or its picture's, kept as the generator turned it (its fit
         # turns it: img3d/sheet_fit.py)
-        lng_ = float(max(seen) if seen and len(seen) == 3 else piece.get("longest_m") or max(d["size_m"]))
+        # (its kind's own longest side: its fit sizes it whatever size it comes, and by its measure's, which moves
+        # with the room's scale, it was another thing at every pass and the one made was never the one asked for)
+        lng_ = float(max(d["size_m"]))
         spec.update(size_m=[lng_, lng_, lng_], longest_m=round(lng_, 3), size_tolerance=1.0, yaw_deg=0)
         spec.pop("fit_box", None)
     elif drawn_fit == "fitted":
@@ -922,7 +924,9 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 # (its footprint only where it is stretched to one, a box of furniture: the shape model's own
                 # proportions stand for the rest, and an armchair 0.68 m wide for 0.8 was made again and again)
                 fp_ = boxy(p["kind"], K) or p["kind"] == "work_piece"
-                if (K[p["kind"]].get("sized_by") != "longest" or lng_ or len(p.get("_seen_size_m") or []) == 3) and \
+                # (one made as its shape comes, to be sized by its fit, is at no wrong size)
+                if not (p.get("source") and p.get("_drawn_fit") == "natural") and \
+                        (K[p["kind"]].get("sized_by") != "longest" or lng_ or len(p.get("_seen_size_m") or []) == 3) and \
                         any(r["asset_id"] == want and off_size(r, size_, longest=lng_, footprint=fp_) for r in records):
                     # (made at another size than it is wanted at now: the study's chairs, made 1.12 and 1.16 m
                     # tall from an older reading of the drawing, stood over its 0.75 m desk, 12-04)
