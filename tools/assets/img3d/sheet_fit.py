@@ -170,17 +170,40 @@ def apart(vis, tree, pts) -> float:
     return float(a + 0.5 * c)
 
 
+ON_WALL_K = 0.04    # a thing lying on a wall is at least this deep against its span along it
+
+
 def yaws_for(ext, pts, walls: dict) -> tuple:
-    """The turns tried, and the wall a flat thing lies along (or None): all round; a flat thing at a wall, its two
-    faces along that wall."""
+    """(the turns tried, the wall a flat thing lies along or None, how deep a thing on a wall may be against its
+    span along it or None): all round; a flat thing at a wall, its two faces along that wall. A thing whose seen
+    face lies flat along a wall is on that wall whatever its model came out as, and is as deep as its face stands
+    off the wall: the four turns square to the wall, pressed that thin (a hangar's window in its back wall was
+    made a solid as deep as it was wide and stood 12 m into the room, 12-05)."""
     c = np.median(pts, 0)
     gaps = {"back": walls["back"] - c[1], "left": c[0] - walls["left"], "right": walls["right"] - c[0]}
     w, g = min(gaps.items(), key=lambda t: t[1])
     thin = int(np.argmin(ext[:2]))
     if ext[thin] < FLAT_K * max(ext[1 - thin], ext[2]) and g < FLAT_NEAR_M:
         base = (0.0 if w == "back" else math.pi / 2) + (math.pi / 2 if thin == 0 else 0.0)
-        return [base % (2 * math.pi), (base + math.pi) % (2 * math.pi)], w
-    return [2 * math.pi * i / YAWS for i in range(YAWS)], None
+        return [base % (2 * math.pi), (base + math.pi) % (2 * math.pi)], w, None
+    n = 1 if w == "back" else 0                   # (the wall's normal: the room's y for its back, x for a side)
+    lo, hi = np.percentile(pts, [5, 95], axis=0)
+    span = float(max(hi[1 - n] - lo[1 - n], hi[2] - lo[2]))
+    if g < FLAT_NEAR_M and span > 0 and hi[n] - lo[n] < FLAT_K * span:
+        deep = max(max(g, 0.0) + 0.5 * float(hi[n] - lo[n]), ON_WALL_K * span) / span
+        return [math.pi / 2 * i for i in range(4)], w, deep
+    return [2 * math.pi * i / YAWS for i in range(YAWS)], None, None
+
+
+def pressed(ext, yaw: float, wall: str, deep: float) -> np.ndarray:
+    """A model's own axes scaled so that, turned by yaw, it is no deeper off *wall* than deep times its larger
+    side along it."""
+    a = 1 if abs(math.cos(yaw)) > 0.7 else 0      # (its own axis that points off the wall, at this turn)
+    if wall != "back":
+        a = 1 - a
+    k = np.ones(3)
+    k[a] = min(1.0, deep * max(ext[1 - a], ext[2]) / max(ext[a], 1e-6))
+    return k
 
 
 def fit(V: View, mk: np.ndarray, glb, walls: dict) -> dict | None:
@@ -201,7 +224,8 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict) -> dict | None:
         pts = pts[np.random.default_rng(5).choice(len(pts), POINTS_MOST, replace=False)]
     tree = cKDTree(pts)
     zc_own = float(np.median(V.to_cam(pts)[:, 2]))
-    yaws, flat_at = yaws_for(ext, pts, walls)
+    yaws, flat_at, deep = yaws_for(ext, pts, walls)
+    v0 = v
     cut = {"l": b[0] < EDGE, "t": b[1] < EDGE, "r": b[2] > 1 - EDGE, "b": b[3] > 1 - EDGE}
     bw, bh = b[2] - b[0], b[3] - b[1]
     best = None
@@ -209,6 +233,8 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict) -> dict | None:
     def one(yaw):
         nonlocal best
         s, zs, rest = 1.0, 1.0, 0.0
+        press = pressed(ext, yaw, flat_at, deep) if deep else np.ones(3)
+        v = v0 * press
         pos = V.eye + V.ray((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) * (zc_own + 0.3) - np.array([0, 0, 0.5 * ext[2]])
         for _ in range(8):
             got = splat(V, turned(v * np.array([1.0, 1.0, zs]), yaw) * s + pos, col)
@@ -252,7 +278,8 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict) -> dict | None:
         score = iou + W_LIKE * like - W_REST * rest - W_STRETCH * abs(math.log(zs)) - W_OFF * off
         if best is None or score > best["score"]:
             best = {"score": float(score), "iou": round(float(iou), 3), "like": round(like, 3),
-                    "off_m": round(off, 3), "stretch": round(zs, 3), "yaw": yaw, "s": float(s), "pos": pos.copy()}
+                    "off_m": round(off, 3), "stretch": round(zs, 3), "yaw": yaw, "s": float(s), "pos": pos.copy(),
+                    "press": press}
 
     for yaw in yaws:
         one(yaw)
@@ -263,7 +290,7 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict) -> dict | None:
         for dd in YAW_FINE:
             one((y0 + math.radians(dd)) % (2 * math.pi))
     pos, yaw = best["pos"], best["yaw"]
-    size = ext * best["s"] * np.array([1.0, 1.0, best["stretch"]])
+    size = ext * best["press"] * best["s"] * np.array([1.0, 1.0, best["stretch"]])
     hx = (abs(math.cos(yaw)) * size[0] + abs(math.sin(yaw)) * size[1]) / 2     # (its footprint's reach, turned)
     hy = (abs(math.sin(yaw)) * size[0] + abs(math.cos(yaw)) * size[1]) / 2
     if abs(pos[2]) < FLOOR_M:
@@ -280,6 +307,7 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict) -> dict | None:
             pos[0] = walls["left"] + hx
         else:
             pos[0] = walls["right"] - hx
+    best.pop("press")
     return dict(best, pos=pos, size=size, flat_at=flat_at, at_wall=at)
 
 

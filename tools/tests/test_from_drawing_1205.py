@@ -121,3 +121,22 @@ kept = [p["name"] for p in PB.plan_less_drawn(plan, depth, {})["parts"]]
 assert kept == ["crew quarters", "dais step", "west wall post"], kept
 assert PB.plan_less_drawn(plan, {"drawn": depth["drawn"][:1]}, {}) == plan       # (too few drawn things: as it was)
 print("ok plan less drawn")
+
+# a size is read from the part that says one, wherever the sheet's reader put it (a hangar's lines came with the
+# distance and the side as two parts: "left" was read for the size and none of its fifteen things said one)
+SIX = ["Spacecraft; 1; middle distance; left; about 5 m; grey metal hull.",
+       "Storage locker; 10; middle distance; right; about 1 m each; grey metal, stacked in two rows.",
+       "Fuel nozzle with hanging hose; 1; near; left; about 1 m tall; brass nozzle and black rubber hose.",
+       "Yellow floor line; 2; near; about 3 m long"]
+six = {t["name"]: t for t in CO.sheet_inventory(SIX)}
+assert six["spacecraft"]["said_m"] == 5.0 and six["spacecraft"]["where"] == "middle distance, left"
+assert six["spacecraft"]["words"] == "grey metal hull" and six["storage locker"]["n"] == 10
+assert six["fuel nozzle with hanging hose"]["said_dim"] == "h" and six["yellow floor line"]["said_m"] == 3.0
+assert inv["hanging curtain"]["where"] == "middle distance, right" and inv["hanging curtain"]["words"] == "fabric, grey"
+assert inv["plastic stool"]["said_m"] == 0.5 and inv["plastic stool"]["words"] == "moulded plastic, grey"
+print("ok a size from the part that says one")
+# ... and kept things take their sizes from the lines as they are read now (their boxes are not asked again)
+old = [{"id": "s5", "name": "spacecraft", "said_m": None, "said_dim": None, "box": [0, 0, 1, 1]}, {"id": "s9", "name": "gone"}]
+new = CO.said_anew(old, SIX)
+assert new[0]["said_m"] == 5.0 and new[0]["said_dim"] == "longest" and new[0]["box"] == [0, 0, 1, 1] and new[1] == old[1]
+print("ok kept things' sizes")
