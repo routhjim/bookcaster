@@ -41,6 +41,19 @@ def lab(rgb: np.ndarray) -> np.ndarray:
     return np.stack([116 * f[..., 1] - 16, 500 * (f[..., 0] - f[..., 1]), 200 * (f[..., 1] - f[..., 2])], -1)
 
 
+def ev_off(sheet, still) -> float:
+    """By how many stops the still is lighter (+) or darker (-) than the drawing: the difference of the two
+    pictures' log-average luminance (a few very bright or black patches move it little)."""
+    from PIL import Image
+
+    def logavg(p):
+        im = (p if isinstance(p, Image.Image) else Image.open(p)).convert("RGB").resize((96, 54), Image.BILINEAR)
+        c = np.asarray(im, dtype=np.float64) / 255
+        c = np.where(c <= 0.04045, c / 12.92, ((c + 0.055) / 1.055) ** 2.4)
+        return float(np.log2(c @ np.array([0.2126, 0.7152, 0.0722]) + 0.01).mean())
+    return round(logavg(still) - logavg(sheet), 2)
+
+
 def shape(a: np.ndarray, b: np.ndarray) -> float:
     """Two patches' light and shade, correlated (-1..1) at GRID cells (0 for a patch too small or flat)."""
     from PIL import Image
@@ -92,7 +105,7 @@ def match(sheet, still, things: list) -> dict:
         area = (x1 - x0) * (y1 - y0)
         tot += max(0.0, r["shape"]) * area
         wsum += area
-    whole = beside(a, b)
+    whole = dict(beside(a, b), ev=ev_off(sheet, still))
     base = 100.0 * (tot / wsum if wsum else max(0.0, whole["shape"]))
     score = base - LIGHT_K * max(0.0, abs(whole["light"]) - LIGHT_FREE) - COLOUR_K * max(0.0, whole["colour"] - COLOUR_FREE)
     worst = sorted(out, key=lambda k: out[k]["shape"])[:5]

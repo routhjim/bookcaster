@@ -27,7 +27,7 @@ def room(table=True, lamp="light", wall=(90, 80, 70)):
 things = [{"id": "s1", "name": "table", "box": [0.14, 0.52, 0.48, 0.86]},
           {"id": "s2", "name": "lamp", "of": "p4", "box": [0.67, 0.14, 0.84, 0.44]}]
 same = SM.match(room(), room(), things)
-assert same["score"] > 99 and same["whole"] == {"light": 0.0, "colour": 0.0, "shape": 1.0}, same
+assert same["score"] > 99 and same["whole"] == {"light": 0.0, "colour": 0.0, "shape": 1.0, "ev": 0.0}, same
 gone = SM.match(room(), room(table=False), things)
 # (a thing gone leaves what stood behind it, which the drawing has there too: it counts less alike, not unlike)
 assert gone["worst"][0] == "s1" and gone["things"]["s1"]["shape"] < 0.9 and gone["things"]["p4"]["shape"] > 0.99
@@ -39,4 +39,40 @@ assert pale["whole"]["light"] > 20 and pale["score"] < same["score"] - 5, pale
 # (a still of another shape is drawn onto the drawing's; nothing to compare: the whole picture's shape)
 assert SM.match(room(), room().resize((800, 400)), things)["score"] > 95
 assert SM.match(room(), room(), [])["score"] > 99
+# by how many stops it is lighter: a picture half as bright (in light, not in its numbers) is one stop down
+half = Image.fromarray((np.asarray(room(), dtype=np.float64) * 0.5 ** (1 / 2.2)).astype(np.uint8))
+assert -1.2 < SM.ev_off(room(), half) < -0.6, SM.ev_off(room(), half)
+assert pale["whole"]["ev"] > 1.0
 print("ok set beside its drawing by numbers")
+
+# the set's exposure follows what the measure found: kept for the next build, moved again while it is still off,
+# never past its bound, and left alone within half a stop
+import json  # noqa: E402
+import tempfile  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import story_keys as SK  # noqa: E402
+SK.log = lambda *a, **k: None
+tmp = Path(tempfile.mkdtemp())
+(tmp / "set").mkdir()
+(tmp / "set" / "spec.json").write_text(json.dumps({"exposure_ev100": 5.0}))
+
+
+class Stub:
+    def d(self, place):
+        return tmp
+
+    def set_dir(self, place):
+        return tmp / "set"
+
+
+cls = next(c for c in vars(SK).values() if isinstance(c, type) and hasattr(c, "set_light"))
+st, ev = Stub(), lambda: json.loads((tmp / "set" / "spec.json").read_text())["exposure_ev100"]
+assert not cls.set_light(st, "p", None) and ev() == 5.0                 # (nothing found yet)
+assert not cls.set_light(st, "p", 0.3) and ev() == 5.0                  # (near enough)
+assert cls.set_light(st, "p", 1.86) and ev() == 6.86                    # (two stops too light: exposed down)
+assert cls.set_light(st, "p", -0.6) and ev() == 6.26                    # (the next measure: back a little)
+(tmp / "set" / "spec.json").write_text(json.dumps({"exposure_ev100": 5.0}))   # (the next build writes its spec anew)
+assert cls.set_light(st, "p", None) and ev() == 6.26                    # (... and starts from what was found)
+assert cls.set_light(st, "p", 9.0) and ev() == 8.0 and not cls.set_light(st, "p", 9.0)   # (its bound)
+print("ok exposure follows the drawing")
