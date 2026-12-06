@@ -39,6 +39,7 @@ from __future__ import annotations
 import argparse
 import fcntl
 import json
+import re
 import os
 import subprocess
 import sys
@@ -279,11 +280,22 @@ def sheet_prompt(desc: str, style: str, sourced: bool = False) -> str:
             f"light grey background, soft even lighting, no shadows, no text, no labels, no grid lines, no people.")
 
 
+def cut_name(desc: str) -> str:
+    """What a thing is called, of the words it is described by: its name alone ("One single object, alone:
+    fireplace, stone, grey; Victorian England, in 1883. The whole object in view ..." -> "fireplace")."""
+    d = re.sub(r"^\s*one single (?:object, alone:\s*)?", "", str(desc or "").strip(), flags=re.I)
+    return re.split(r"[,;.:]", d, 1)[0].strip() or "object"
+
+
 def cut_prompt(desc: str, style: str) -> str:
-    """One picture of the very object a cut of a place's drawing shows: for a thing made from its own drawing."""
-    return (f"Studio product reference picture for a 3D modeller of the {desc} that the reference picture shows: "
-            f"that very object, with exactly its shape, parts, proportions, materials and colours, seen from the "
-            f"same side and angle as the reference picture shows it. {style + '. ' if style else ''}The whole object "
+    """One picture of the very object a cut of a place's drawing shows: for a thing made from its own drawing.
+    The thing is named, not described: with its words for its material and colour beside the picture, the words
+    won (a study's fireplace, drawn dark wood round pale stone and described "stone, grey", was drawn again all
+    grey stone and stood white in its room, 12-05)."""
+    return (f"Studio product reference picture for a 3D modeller of the {cut_name(desc)} that the reference picture "
+            f"shows: that very object, with exactly its shape, parts, proportions, materials and colours as the "
+            f"reference picture has them, seen from the same side and angle as the reference picture shows it. "
+            f"{style + '. ' if style else ''}The whole object "
             f"alone and complete, what the reference picture hides or cuts off filled in as it would be, centred "
             f"and filling most of the frame. Nothing else of the reference picture: no wall, no floor, no other "
             f"objects, no people. Plain seamless light grey background, soft even lighting, no shadows, no text.")

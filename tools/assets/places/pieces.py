@@ -591,7 +591,10 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
                     + ((" remade" if piece["_remake"] in (True, 1) else f" remade {piece['_remake']}")
                        if piece.get("_remake") else "")
                     + (" at " + " ".join(f"{float(v):.2f}" for v in piece["_at_size"]) if piece.get("_at_size") else "")
-                    + (" tinted 4" if (piece.get("_own_words") or piece.get("_sheet_said"))
+                    # (made from its own picture: in that picture's colours, whatever its words name; 2: drawn
+                    # alone by its name only, refs/ref_draw.py cut_prompt)
+                    + (" own colour 2" if piece.get("source") else
+                       " tinted 4" if (piece.get("_own_words") or piece.get("_sheet_said"))
                        and _lab_of_words(_tokens(piece.get("look") or "")) else "")
                     + (" fit " + " ".join(f"{float(v):.2f}" for v in piece["_seen_size_m"])
                        if boxy(kind, K) and len(piece.get("_seen_size_m") or []) == 3 and not drawn_fit else "")
@@ -634,7 +637,10 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     if boxy(kind, K):
         spec["fit_box"] = True
     # (a thing its place's drawing describes, made in the colour its words name: the shape model pales it)
-    want_lab = shade_of_words(look) if (piece.get("_own_words") or piece.get("_sheet_said")) else None
+    # (not one made from its own picture of the drawing: it has that picture's colours. Tinted by its words, a
+    # study's fireplace, drawn dark wood round pale stone and planned as "stone, grey", stood white, 12-05)
+    want_lab = shade_of_words(look) if (piece.get("_own_words") or piece.get("_sheet_said")) and not piece.get("source") \
+        else None
     if want_lab:
         spec["tint_rgb"] = _lab_srgb(want_lab)
     if d.get("sized_by") == "longest":
