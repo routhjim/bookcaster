@@ -1859,7 +1859,10 @@ def take_structure(spec: dict) -> tuple:
     """(the spec without the pieces that are parts of the building, their ids). A plan phrase that named one names
     the room's first door where it has one (a doorframe is the frame of a doorway), else the open floor; the
     relations naming one go with it."""
-    gone = {p["id"] for p in spec.get("pieces") or [] if structure_name(p)}
+    # (not a thing its room's drawing shows, made from its picture there and stood by its fit: that is the window or
+    # the door as the drawing has it. Taken for the building's, the study's two fitted windows, the stable's doorway
+    # and the forge's open door were never built, and nothing said so, 12-06)
+    gone = {p["id"] for p in spec.get("pieces") or [] if structure_name(p) and not p.get("_fitted")}
     if not gone:
         return spec, []
     door = next((o.get("id") for o in spec.get("openings") or [] if o.get("kind") == "door" and o.get("id")), None)
