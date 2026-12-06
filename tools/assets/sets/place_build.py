@@ -3610,6 +3610,7 @@ def is_fire(light: dict) -> bool:
         float((light.get("position") or [0, 0, 9])[2]) < 1.5
 
 
+DRAWN_LM_M2 = 270.0              # the light a drawing's own lights share, a square metre of floor
 LIGHT_NOUNS = re.compile(r"\b(lights?|lamps?|lanterns?|sconces?|candles?|chandeliers?|torch(?:es)?|bulbs?|"
                          r"light (?:fixture|panel|strip)s?)\b")
 
@@ -3635,7 +3636,11 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
             src.append((q, p))
     if not src:
         return []
-    each = max(ROOM_LIGHT_LM, ROOM_LM_M2 * W * D / len(src))
+    each = max(ROOM_LIGHT_LM, DRAWN_LM_M2 * W * D / len(src))
+    # the light's colour is the drawing's own, as its fill's was (measured from the drawing: sheet_kelvin): by its
+    # words alone ("warm white") the quarters' grey steel stood orange, 12-05
+    was = next((l.get("kelvin") for l in out.get("lights") or [] if l.get("fill") and l.get("kelvin")), None)
+    kel = was or sheet_kelvin(spec.get("_sheet_png"))
     out["lights"] = [l for l in out.get("lights") or [] if not l.get("fill")]
     added = []
     for q, p in src:
@@ -3648,7 +3653,7 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
                round(z0 - 0.12 if up else z0 + hh + (0.05 if z0 < 0.05 else -hh / 2), 3)]
         look = str(p.get("look") or "").lower()
         l = {"type": "point", "position": pos, "lumens": round(each),
-             "kelvin": 3000 if re.search(r"\b(warm|amber|orange|yellow|candle|flame|oil)\b", look) else
+             "kelvin": kel if kel else 3000 if re.search(r"\b(warm|amber|orange|yellow|candle|flame|oil)\b", look) else
              6000 if re.search(r"\b(cold|cool|blue|white)\b", look) else 4000,
              "radius_m": round(max(6.0, 2.5 * min(H, 4.0)), 1), "source_radius_m": 0.15, "shadows": True,
              "of": q.get("name")}
