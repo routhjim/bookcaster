@@ -236,6 +236,28 @@ NOBODY_ASK = ("Is there any person anywhere in this picture, however small or fa
 ALONE_ASK = ("This picture should show one single {n}, alone. Does it also show another piece of furniture or another "
              "large separate object beside it, behind it, under it or joined to it (a chair, a bench, a table, a "
              "cabinet, a person)? Parts of the {n} itself and small things lying on it do not count. Answer yes or no.")
+ALONE_WHAT_ASK = ("This picture should show one single {n}, alone, but another piece of furniture or large separate "
+                  "object is with it. Name that other object in one to three plain words (for example: wooden bench).")
+
+
+def alone_fix(crop: Path, other: str, box: list | None) -> dict:
+    """What a cut's thing is drawn without from now on, kept beside the cut ("<cut>.hide.json": names, and boxes in
+    the cut's own picture): the other thing the judge found in its drawing. refs/ref_draw.py covers the boxes and
+    names the names. The forge's hearth was drawn with the bench before it three times over: the bench, in no list
+    of the room's things, was covered by nothing (12-06)."""
+    f = Path(crop).with_suffix(".hide.json")
+    try:
+        d = json.loads(f.read_text())
+    except (OSError, ValueError):
+        d = {"names": [], "boxes": []}
+    if other and other not in d["names"]:
+        d["names"].append(other)
+    if box and box not in d["boxes"] and (box[2] - box[0]) * (box[3] - box[1]) <= HIDE_OWN_MOST:
+        d["boxes"].append(box)
+    f.write_text(json.dumps(d))
+    return d
+
+
 BARE = {"walls": "bare stretch of wall with nothing on it or in front of it",
         "floor": "bare stretch of floor with nothing standing on it"}
 
@@ -1429,7 +1451,22 @@ def main():
         finally:
             CH.vl_close()
         ans = str((r.get("c") or {}).get("more") or "").strip().lower()
-        print(json.dumps({"picture": sys.argv[2], "name": sys.argv[3], "more": ans}))
+        fix = None
+        if ans.startswith("y") and len(sys.argv) > 4 and Path(sys.argv[4]).exists():
+            # (what came with it, and where that is in the cut it was drawn from: covered there for the next drawing)
+            try:
+                w = CH.vl_ask([{"id": "w", "image": sys.argv[2], "max_new_tokens": 12,
+                                "ask": {"what": ALONE_WHAT_ASK.format(n=sys.argv[3])}}])
+                other = re.sub(r"[^a-z \-]", "", str((w.get("w") or {}).get("what") or "").strip().lower()).strip()[:40]
+                if other:
+                    b_ = CH.vl_ask([{"id": "b", "image": sys.argv[4], "max_new_tokens": 30,
+                                     "ask": {"box": BOX_ASK.format(n=other)}}])
+                    fix = alone_fix(Path(sys.argv[4]), other, box_of((b_.get("b") or {}).get("box")))
+            except Exception as e:               # (not found: the next drawing is from the cut as it was)
+                fix = {"error": f"{type(e).__name__}: {e}"}
+            finally:
+                CH.vl_close()
+        print(json.dumps({"picture": sys.argv[2], "name": sys.argv[3], "more": ans, "fix": fix}))
         sys.exit(1 if ans.startswith("y") else 0)
     if sys.argv[1] == "--map":               # concept.py --map MAP.png PLACES.json OUT.json [KEY.png]: a ground map read
         sys.path.insert(0, str(HERE.parent / "places"))

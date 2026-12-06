@@ -166,13 +166,13 @@ def cut_of(dv: list) -> str:
     return cut_name(dv[dv.index("--desc") + 1])
 
 
-def not_alone(did: str, pic: Path, name: str, run) -> bool:
+def not_alone(did: str, pic: Path, name: str, run, crop: str = "") -> bool:
     """True when the vision judge sees another thing with the one drawn alone from its cut (scenes/concept.py
     --alone, through the line). The study's desk was drawn with the chair behind it and the forge's hearth with the
     bench before it, each then shaped as one model with it (12-06)."""
     r = run([sys.executable, str(HERE.parent / "run_asset.py"), "--line-cmd", "igpu", "choose", "--id",
              f"gen_alone_{did}", "--", str(os.environ.get("STORY_VENV_PY") or sys.executable),
-             str(HERE.parent / "scenes" / "concept.py"), "--alone", str(pic), name])
+             str(HERE.parent / "scenes" / "concept.py"), "--alone", str(pic), name] + ([crop] if crop else []))
     log(f"{did}: another thing with its {name}: {'yes' if r.returncode == 1 else 'no' if r.returncode == 0 else 'not judged'}")
     return r.returncode == 1
 
@@ -318,8 +318,11 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False, last
         return {"asset_id": aid, "ok": False, "why": f"no drawing ({pic.name})"}
     # (a thing drawn alone from its cut that came with another thing is drawn again; the last try is kept as it is:
     # a thing with a chair beside it is nearer its drawing than none)
-    alone = "" if relief or unsourced or last else cut_of(list(steps["draw"].get("argv") or []))
-    if alone and not_alone(did, pic, alone, run):
+    dv0 = list(steps["draw"].get("argv") or [])
+    alone = "" if relief or unsourced or last else cut_of(dv0)
+    # (the cut it was drawn from: what came with it is covered there for the next drawing)
+    crop = dv0[dv0.index("--sources") + 1] if "--sources" in dv0 and len(dv0) > dv0.index("--sources") + 1 else ""
+    if alone and not_alone(did, pic, alone, run, crop):
         return {"asset_id": aid, "ok": False, "why": f"its drawing shows another thing with the {alone}"}
     shell = steps["spec"]["spec"].get("made_as") == "shell"
     world = steps["spec"]["spec"].get("made_as") == "world"
