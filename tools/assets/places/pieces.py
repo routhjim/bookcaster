@@ -479,7 +479,9 @@ def cut_mark(path) -> str:
     wo = q.with_suffix(".without.txt")
     # (" alone": made since such a drawing is looked at for other things, generate.py not_alone; one made before is
     # made again)
-    wo = wo.read_bytes() + b" alone" if wo.exists() else b""
+    # (and what a drawing of it came with, found and covered since: "<cut>.hide.json", concept.py alone_fix)
+    hd = q.with_suffix(".hide.json")
+    wo = wo.read_bytes() + b" alone2" + (hd.read_bytes() if hd.exists() else b"") if wo.exists() or hd.exists() else b""
     key += (wo,)
     if key not in _CUT_MARKS:
         _CUT_MARKS[key] = hashlib.sha1(q.read_bytes() + wo).hexdigest()[:6]

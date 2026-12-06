@@ -25,3 +25,26 @@ assert not G.not_alone("d", "p.png", "desk", lambda a: R(0))
 assert not G.not_alone("d", "p.png", "desk", lambda a: R(2))        # (not judged: the drawing stands)
 assert "desk" in CO.ALONE_ASK.format(n="desk") and "yes or no" in CO.ALONE_ASK
 print("ok a thing drawn with another is known")
+
+# what came with it is covered in the cut for the next drawing, and named
+import json  # noqa: E402
+import tempfile  # noqa: E402
+from PIL import Image  # noqa: E402
+sys.path.insert(0, str(A / "refs"))
+import ref_draw as RD  # noqa: E402
+td = Path(tempfile.mkdtemp())
+Image.new("RGB", (100, 100), (200, 30, 30)).save(td / "p2.png")
+d = CO.alone_fix(td / "p2.png", "wooden bench", [0.5, 0.6, 0.9, 0.9])
+d = CO.alone_fix(td / "p2.png", "wooden bench", [0.5, 0.6, 0.9, 0.9])
+assert d == {"names": ["wooden bench"], "boxes": [[0.5, 0.6, 0.9, 0.9]]}, d
+assert CO.alone_fix(td / "p2.png", "wall", [0.0, 0.0, 1.0, 1.0])["boxes"] == [[0.5, 0.6, 0.9, 0.9]]   # (most of the cut: not covered)
+Image.open(td / "p2.png").save(td / "copy.png")
+assert RD._hide(td / "p2.png", td / "copy.png") == ["wooden bench", "wall"]
+im = Image.open(td / "copy.png")
+assert im.getpixel((70, 75)) == RD.HIDE_GREY and im.getpixel((10, 10)) == (200, 30, 30)
+assert Image.open(td / "p2.png").getpixel((70, 75)) == (200, 30, 30)        # (the cut itself is as it was)
+assert RD._hide(td / "none.png", td / "copy.png") == []
+calls.clear()
+G.not_alone("d", "p.png", "desk", lambda a: (calls.append(a), R(1))[1], "/x/p1.png")
+assert calls[0][-1] == "/x/p1.png" and calls[0][-2] == "desk"
+print("ok what came with it is covered for the next drawing")

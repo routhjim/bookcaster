@@ -280,6 +280,26 @@ def sheet_prompt(desc: str, style: str, sourced: bool = False) -> str:
             f"light grey background, soft even lighting, no shadows, no text, no labels, no grid lines, no people.")
 
 
+HIDE_GREY = (128, 128, 128)        # (scenes/concept.py: the flat grey a cut's other things are covered with)
+
+
+def _hide(sp: Path, dst: Path) -> list:
+    """A cut's later finds ("<cut>.hide.json", scenes/concept.py alone_fix: another thing its drawing came with)
+    covered in the copy it is drawn from. -> their names."""
+    try:
+        d = json.loads(sp.with_suffix(".hide.json").read_text())
+    except (OSError, ValueError):
+        return []
+    if d.get("boxes"):
+        from PIL import Image, ImageDraw
+        im = Image.open(dst).convert("RGB")
+        dr = ImageDraw.Draw(im)
+        for b in d["boxes"]:
+            dr.rectangle([b[0] * im.width, b[1] * im.height, b[2] * im.width, b[3] * im.height], fill=HIDE_GREY)
+        im.save(dst)
+    return [str(n) for n in d.get("names") or []]
+
+
 def _without(names) -> str:
     """The other things a cut shows, said by name as no part of the thing (the study's desk, cut with the chair
     behind it and the books and candlestick on it, was drawn and made with all of them, 12-06)."""
@@ -343,6 +363,7 @@ def draw_asset(d: Drawer, aid: str, desc: str, style: str = "", material: str = 
     for i, sp in enumerate(sources or ()):
         dst = out / f"source_{i + 1}_{Path(sp).stem}.png"
         dst.write_bytes(Path(sp).read_bytes())
+        _hide(Path(sp), dst)
         src.append(dst)
     size = [SIZE, SIZE]
     rows, views = [], {}
@@ -370,6 +391,10 @@ def draw_asset(d: Drawer, aid: str, desc: str, style: str = "", material: str = 
         for sp in sources or ():             # (the names beside each cut: scenes/concept.py cut)
             q = Path(sp).with_suffix(".without.txt")
             wo += [n for n in q.read_text().splitlines() if n.strip()] if q.exists() else []
+            try:                             # (and what a drawing of it came with before: _hide)
+                wo += [str(n) for n in json.loads(Path(sp).with_suffix(".hide.json").read_text()).get("names") or []]
+            except (OSError, ValueError):
+                pass
         me = cut_name(desc).lower()
         p = job("cut", cut_prompt(desc, style, [n for n in wo if n.lower() not in me and me not in n.lower()]), refs=src)
         for v in VIEWS:

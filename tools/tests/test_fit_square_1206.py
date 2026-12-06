@@ -35,3 +35,13 @@ assert abs(a0 - 60) <= 2, a0                       # (turned 60 more it lies squ
 r = SF.turned(t, math.radians(a0))
 assert min(np.ptp(r[:, 0]), np.ptp(r[:, 1])) < 0.56
 print("ok square as its own footprint lies")
+
+# a thing fitted a little over another's top stands on it
+out = {"desk": {"xy": [0.0, 1.0], "z": 0.0, "yaw_deg": 90.0, "size_m": [0.9, 1.2, 0.69]},
+       "lamp": {"xy": [-0.4, 0.9], "z": 0.79, "yaw_deg": 0.0, "size_m": [0.2, 0.2, 0.6]},
+       "clock": {"xy": [2.0, 3.0], "z": 1.5, "yaw_deg": 0.0, "size_m": [0.3, 0.2, 0.4]},
+       "sword": {"xy": [0.0, 1.0], "z": 0.75, "yaw_deg": 0.0, "size_m": [0.1, 0.02, 0.9], "at_wall": "back"}}
+assert SF.sit(out) == {"lamp": "desk"} and out["lamp"]["z"] == 0.69 and out["clock"]["z"] == 1.5 and out["sword"]["z"] == 0.75
+out["lamp"].update(xy=[0.0, 1.55], z=0.79)                    # (turned a quarter, the desk reaches 0.45 that way: off it)
+assert SF.sit(out) == {} and out["lamp"]["z"] == 0.79
+print("ok a thing over another's top stands on it")

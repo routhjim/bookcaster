@@ -438,6 +438,34 @@ def to_set(r: dict, cam: dict) -> dict:
             **({"at_wall": r["at_wall"]} if r.get("at_wall") else {}), **({"flat": True} if r.get("flat_at") else {})}
 
 
+SIT_M = 0.2         # a thing whose bottom comes out this near another's top, over it, stands on that top
+
+
+def sit(out: dict) -> dict:
+    """Fitted things (to_set) that stand on other fitted things set on their tops: a thing off the floor whose
+    middle lies over another's footprint, its bottom within SIT_M of that one's top. Each is fitted by itself, and
+    the study's lamp stood 10 cm over its desk's top, in the air (12-06). -> {thing: what it stands on}."""
+    on = {}
+    for k, t in out.items():
+        if t["z"] < FLOOR_M or t.get("at_wall") or t.get("flat"):
+            continue
+        best = None
+        for j, u in out.items():
+            if j == k or u["size_m"][0] * u["size_m"][1] <= t["size_m"][0] * t["size_m"][1]:
+                continue
+            top = u["z"] + u["size_m"][2]
+            a = math.radians(u["yaw_deg"])
+            dx, dy = t["xy"][0] - u["xy"][0], t["xy"][1] - u["xy"][1]
+            lx, ly = dx * math.cos(a) + dy * math.sin(a), -dx * math.sin(a) + dy * math.cos(a)
+            if abs(lx) <= u["size_m"][0] / 2 and abs(ly) <= u["size_m"][1] / 2 and abs(t["z"] - top) <= SIT_M \
+                    and (best is None or abs(t["z"] - top) < abs(t["z"] - best[1])):
+                best = (j, top)
+        if best:
+            t["z"] = round(best[1], 3)
+            on[k] = best[0]
+    return on
+
+
 def main():
     from PIL import Image
     img_p, dep_p, th_p, out_p = (Path(a) for a in sys.argv[1:5])
@@ -486,6 +514,8 @@ def main():
     for k, hid in way.items():
         print(f"{k}: in the way of {', '.join(f'{a} ({s_:.0%})' for a, s_ in hid.items())}: left out", file=sys.stderr)
         out.pop(k, None)
+    for k, j in sit(out).items():
+        print(f"{k}: stands on {j}, set on its top", file=sys.stderr)
     out_p.write_text(json.dumps({"things": out, "frame": "set", "in_the_way": way}, indent=1))
     print(json.dumps({"fitted": len(out), "of": len(things), "in_the_way": sorted(way)}))
 
