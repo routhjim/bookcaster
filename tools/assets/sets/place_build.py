@@ -3126,6 +3126,24 @@ def not_in_the_way(pieces: list, fit: dict | None) -> list:
     return out
 
 
+def fitted_or_out(pieces: list, fit: dict | None) -> list:
+    """In a room stood by its drawing's things, a thing of the drawing's own that has no fit (its model was not
+    made, or found no place on its outline) is left out, and said: stood by its box's measure, with whatever of
+    the library's goes by its name, it is a wrong thing in a wrong place (a red curtain on the study's back wall,
+    12-06). The story's own pieces stay."""
+    th = (fit or {}).get("things") or {}
+    if not drawn_first(fit):
+        return pieces
+    out = []
+    for p in pieces:
+        if p.get("_drawn") and p.get("source") and p.get("id") not in th:
+            print(f"{p['id']} ({str(p.get('look'))[:40]}): the drawing's, with no fit of its model: left out",
+                  file=sys.stderr)
+            continue
+        out.append(p)
+    return out
+
+
 def fitted_pieces(pieces: list, fit: dict | None) -> list:
     """Each piece its fit has (img3d/sheet_fit.py: its made model stood on its outline in the drawing) where that
     stands it, turned so and that big; up off the floor, it hangs at that height."""
@@ -3234,6 +3252,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     sp["pieces"] = not_in_the_way(sp["pieces"] + drawn_pieces(sp, depth, sources), fit)
     sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
     plan, sp["pieces"] = drawn_openings(plan, sp["pieces"], depth, fit)
+    sp["pieces"] = fitted_or_out(sp["pieces"], fit)
     # (a thing made from its own picture of the drawing is made as its shape comes, by its longest side, until its
     # fit has sized it: stretched first to its box's guess, the quarters' bunk was as deep as long and no turn of it
     # lay on its outline, 12-05)
@@ -3257,7 +3276,12 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     # (not in a room stood by its drawing's own things: each curtain there is the one its drawing shows, made from
     # its picture and stood by its fit. The rule made the study's dark red curtains again from words, as twins at
     # each window, and they stood pink, 12-05)
-    sp["pieces"] = desk_chairs(sp["pieces"] if drawn_first(fit) else curtains_at_windows(sp["pieces"], plan))
+    # (nor in one that will be: before its things are fitted, the first time through, the rule made the study's
+    # second drawn curtain its first one's twin, so it was never made from its own picture nor fitted, and a red
+    # curtain of the library's stood for it on the wrong wall, 12-06)
+    made = [t for t in (depth or {}).get("drawn") or [] if (sources or {}).get(t.get("id"))]
+    sp["pieces"] = desk_chairs(sp["pieces"] if drawn_first(fit) or len(made) >= DRAWN_LEAST
+                               else curtains_at_windows(sp["pieces"], plan))
     # a piece with no picture of its own in the sheet is made as the sheet was read to show it: the study's
     # armchair, its box shared, was the library's plain grey one where its drawing has a dark frame and a patterned
     # seat (12-04)
@@ -3723,6 +3747,32 @@ def is_fire(light: dict) -> bool:
         float((light.get("position") or [0, 0, 9])[2]) < 1.5
 
 
+LIT_LUM = 0.8                    # a pixel of the drawing this light or lighter shines
+LIT_LEAST = 0.03                 # a light with less than this share of the drawing's shine gives the room none
+WINDOW_IN_M = 0.35               # a window's light stands this far into the room from it
+
+
+def bright_areas(png, boxes: list) -> list:
+    """How much of the drawing shines within each box: the share of the whole picture that is its pixels of
+    LIT_LUM or lighter (0.0 for no box, or no picture)."""
+    try:
+        import numpy as np
+        from PIL import Image
+        im = np.asarray(Image.open(png).convert("RGB"), dtype=float) / 255.0
+    except Exception:
+        return [0.0] * len(boxes)
+    lum = im @ [0.2126, 0.7152, 0.0722]
+    H_, W_ = lum.shape
+    out = []
+    for b in boxes:
+        if not b:
+            out.append(0.0)
+            continue
+        c = lum[int(b[1] * H_):max(int(b[3] * H_), int(b[1] * H_) + 1), int(b[0] * W_):max(int(b[2] * W_), int(b[0] * W_) + 1)]
+        out.append(float((c >= LIT_LUM).sum()) / lum.size)
+    return out
+
+
 DRAWN_LM_M2 = 270.0              # the light a drawing's own lights share, a square metre of floor
 LIGHT_NOUNS = re.compile(r"\b(lights?|lamps?|lanterns?|sconces?|candles?|chandeliers?|torch(?:es)?|bulbs?|"
                          r"light (?:fixture|panel|strip)s?)\b")
@@ -3745,11 +3795,27 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
     for q in lay.get("pieces") or []:
         p = by.get(q.get("id")) or {}
         name = str(p.get("look") or "").split(",")[0].split(";")[0].lower()
-        if q.get("fitted") and (p.get("_drawn") or p.get("kind") in LAMP_KINDS) and LIGHT_NOUNS.search(name):
+        if q.get("fitted") and (p.get("_drawn") or p.get("kind") in LAMP_KINDS) and \
+                (LIGHT_NOUNS.search(name) or WINDOW_NAME.search(name)):
             src.append((q, p))
+    # the room's light is shared as the drawing shows its lights shine: by how much of the picture each is bright
+    # (a window by day, a lit lamp's flame; an unlit lamp next to nothing). Shared evenly among the things named
+    # lights, the study's whole light came from the unlit lamp on its desk, the desk top burned white, and its
+    # two bright windows gave none, 12-06
+    bx = dict(spec.get("_sheet_boxes") or {}, **(spec.get("_drawn_boxes") or {}))
+    glow = bright_areas(spec.get("_sheet_png"), [bx.get(q.get("id")) for q, _ in src])
+    if sum(glow) > 0:
+        src, glow = [x for x, g in zip(src, glow) if g >= LIT_LEAST * sum(glow)], \
+            [g for g in glow if g >= LIT_LEAST * sum(glow)]
+    else:
+        # (nothing in the drawing shines: its lamps share the light, as before; a window gives none)
+        src = [(q, p) for q, p in src
+               if LIGHT_NOUNS.search(str(p.get("look") or "").split(",")[0].split(";")[0].lower())]
+        glow = [1.0] * len(src)
     if not src:
         return []
-    each = max(ROOM_LIGHT_LM, DRAWN_LM_M2 * W * D / len(src))
+    total = max(ROOM_LIGHT_LM * len(src), DRAWN_LM_M2 * W * D)
+    share = {id(q): g / sum(glow) for (q, _), g in zip(src, glow)}
     # the light's colour is the drawing's own, as its fill's was (measured from the drawing: sheet_kelvin): by its
     # words alone ("warm white") the quarters' grey steel stood orange, 12-05
     was = next((l.get("kelvin") for l in out.get("lights") or [] if l.get("fill") and l.get("kelvin")), None)
@@ -3765,11 +3831,18 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
                round(float(q["position"][1]) + (0.0 if up else 0.15 * fy), 3),
                round(z0 - 0.12 if up else z0 + hh + (0.05 if z0 < 0.05 else -hh / 2), 3)]
         look = str(p.get("look") or "").lower()
-        l = {"type": "point", "position": pos, "lumens": round(each),
+        win = bool(WINDOW_NAME.search(look.split(",")[0].split(";")[0]))
+        if win:
+            # (a window's light comes in from it: a little into the room from its wall, at its middle)
+            x0, y0 = float(q["position"][0]), float(q["position"][1])
+            ax = 0 if abs(x0) / max(W, 1e-6) >= abs(y0) / max(D, 1e-6) else 1
+            pos = [round(x0 - (WINDOW_IN_M * (1 if x0 > 0 else -1) if ax == 0 else 0.0), 3),
+                   round(y0 - (WINDOW_IN_M * (1 if y0 > 0 else -1) if ax == 1 else 0.0), 3), round(z0 + hh / 2, 3)]
+        l = {"type": "point", "position": pos, "lumens": round(total * share[id(q)]),
              "kelvin": kel if kel else 3000 if re.search(r"\b(warm|amber|orange|yellow|candle|flame|oil)\b", look) else
              6000 if re.search(r"\b(cold|cool|blue|white)\b", look) else 4000,
-             "radius_m": round(max(6.0, 2.5 * min(H, 4.0)), 1), "source_radius_m": 0.15, "shadows": True,
-             "of": q.get("name")}
+             "radius_m": round(max(6.0, 2.5 * min(H, 4.0)), 1), "source_radius_m": 0.4 if win else 0.15,
+             "shadows": True, "of": q.get("name")}
         out.setdefault("lights", []).append(l)
         added.append(l)
     return added
@@ -3975,6 +4048,11 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
     hang(lay, hung, rec, (STAGE_NO_EDGE_M if spec.get("_picture_stage") else float(spec.get("_edge_m") or OPEN_EDGE_M))
          if open_top and not shell_ else None)
     fitted = as_fitted(lay, spec, rec, spec.get("_sheet_fit"))
+    # (said, each time: a thing the drawing's fit stands that the set does not hold was dropped by some rule on the
+    # way here, and for two days nothing said that windows and doors were, 12-06)
+    lost = sorted(set((spec.get("_sheet_fit") or {}).get("things") or {}) - set(fitted))
+    if lost:
+        print(f"fitted on the drawing, not in the set: {lost}", file=sys.stderr)
     lay["bases"] = L.lay_bases(lay, bases)
     ss = L.to_set_spec(spec, lay, data)
     kit = kit_for(spec.get("period"))
