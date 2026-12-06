@@ -757,7 +757,9 @@ def sheet_inventory(shows: list) -> list:
         m = SAID_M.search(part[at]) if at is not None else None
         where = ", ".join(x for x in part[2:at if at is not None else 3] if x)
         words = part[at + 1] if at is not None and len(part) > at + 1 else (part[4] if at is None and len(part) > 4 else "")
-        n = int(part[1]) if len(part) > 1 and part[1].isdigit() else 1
+        # ("about 12", "12 (stacked)": a hangar's wall of lockers, counted so, was one locker, 12-06)
+        nm = re.search(r"\d+", part[1]) if len(part) > 1 else None
+        n = max(1, min(int(nm.group(0)), N_MOST)) if nm else 1
         if name in out:
             out[name]["n"] += n
             out[name]["wheres"].append(where)
@@ -903,6 +905,7 @@ def things_lines(picture, ask=None) -> list:
 
 
 THINGS_LEAST = 3
+N_MOST = 16               # the most of one thing a line's count is taken for
 
 
 def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
@@ -914,15 +917,20 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     inv = sheet_inventory(things_lines(picture, ask))
     if not inv:
         return []
+    def named(t) -> str:
+        # (one thing with its place said: asked for "the wooden bench" alone, a forge's near, right bench was boxed
+        # as the table at its back wall, and the bench never made, 12-06)
+        w = re.sub(r"\s*\(.*?\)", "", str(t.get("where") or "")).strip(" ,;")
+        return f"{t['name']} ({w})" if t["n"] == 1 and w and len(w) <= 40 else t["name"]
     a = ask([{"id": f"_thing{i}", "image": str(picture), "max_new_tokens": 60 + 30 * t["n"], "max_side": BOX_SIDE,
-              "ask": {"boxes": ALL_BOX_ASK.format(n=t["name"])}} for i, t in enumerate(inv)])
+              "ask": {"boxes": ALL_BOX_ASK.format(n=named(t))}} for i, t in enumerate(inv)])
     def found(ans) -> list:
         return [b for b in boxes_of_list((ans or {}).get("boxes")) if (b[2] - b[0]) * (b[3] - b[1]) < WHOLE_SHARE]
     # (a thing found nowhere, or fewer times than it is said to be there, is looked for again at other sizes, the
     # fullest answer kept: the study's curtains and its picture were listed and never boxed, so never made, 12-06)
     short = [i for i, t in enumerate(inv) if len(found(a.get(f"_thing{i}"))) < t["n"]]
     more = ask([{"id": f"_thing{i}@{sd}", "image": str(picture), "max_new_tokens": 60 + 30 * inv[i]["n"],
-                 "max_side": sd, "ask": {"boxes": ALL_BOX_ASK.format(n=inv[i]["name"])}}
+                 "max_side": sd, "ask": {"boxes": ALL_BOX_ASK.format(n=named(inv[i]))}}
                 for i in short for sd in GROUP_RETRY_SIDES]) if short else {}
     things = []
     for i, t in enumerate(inv):

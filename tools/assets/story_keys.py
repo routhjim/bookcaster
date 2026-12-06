@@ -274,7 +274,7 @@ def line(station: str, kind: str, jid: str, logf: Path, cmd: list, env=None) -> 
         time.sleep(30)
 
 
-SURFACE_REV = 1                  # raised when a room's surfaces are drawn another way (each sheet's are drawn again)
+SURFACE_REV = 2                  # raised when a room's surfaces are drawn another way (each sheet's are drawn again)
 SURFACE_NAMES = {"wall": "walls", "floor": "floor"}
 
 
@@ -285,8 +285,32 @@ def surface_prompt(part: str, said: str) -> str:
     return (f"The surface of the {what} of the room in the reference picture, alone: a flat view of about two metres "
             f"of that same surface{' (' + said + ')' if said else ''}, seen straight on, filling the whole frame "
             f"edge to edge. The same material, the same colours and as dark as the {what} are in the reference "
-            f"picture, evenly lit. Only that surface: no furniture, no objects, no window, no door, no corner, no "
-            f"skirting, no shadows, no perspective, no text.")
+            f"picture, evenly lit, as light at its edges as in its middle. Only that bare surface, with nothing on "
+            f"it or before it: no rug, no carpet, no mat, no straw, no furniture, no objects, no window, no door, "
+            f"no corner, no skirting, no shadows, no perspective, no text.")
+
+
+SURFACE_UNEVEN = 0.55      # a drawn surface whose sixteen parts differ by more than this share of its middle light
+                           # is no surface (something lies on it): not worn
+
+
+def even_surface(im):
+    """A drawn surface with its light evened out (its slow change of light across the picture taken off: dark
+    corners made every repeat of the tile show), and how uneven it is: the spread of its sixteen parts' light over
+    their mean, its slowest change of light set aside (a rug drawn on a floor, tiled, laid four rugs every four
+    metres, 12-06). -> (it, spread)"""
+    from PIL import Image, ImageChops, ImageFilter, ImageStat
+    w, h = im.size
+
+    def evened(low):
+        mean = max(1.0, ImageStat.Stat(low).mean[0])
+        gain = low.point(lambda v: int(max(64, min(255, 128.0 * mean / max(v, 1.0)))))       # (128 = as it is)
+        return Image.merge("RGB", [ImageChops.multiply(c, gain).point(lambda v: min(255, v * 2)) for c in im.split()])
+    g = im.convert("L")
+    slow = g.resize((16, 16), Image.BILINEAR).filter(ImageFilter.GaussianBlur(4)).resize((w, h), Image.BICUBIC)
+    parts = list(evened(slow).convert("L").resize((4, 4), Image.BOX).getdata())
+    spread = (max(parts) - min(parts)) / max(1.0, sum(parts) / 16.0)
+    return evened(g.resize((6, 6), Image.BOX).filter(ImageFilter.GaussianBlur(0.7)).resize((w, h), Image.BICUBIC)), spread
 
 
 LIGHT_OFF_EV = 0.5               # a set's still this many stops lighter or darker than its drawing is exposed again
@@ -836,7 +860,7 @@ FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
 DEPTH_REV = 1              # 1: the back wall where the far points pile up, not past an open doorway
 SHEET_FIT_REV = 4           # raised when the fitting changes, so each sheet's things are fitted again by it (4: a model in the way of other drawn things loses and is left out; 3: a thing on a wall pressed as deep as its face stands off it)
-SHEET_CUT_REV = 27         # 27: a thing a fifth inside a cut is covered in it; 26: the drawing's things listed anew for building them (concept THINGS_ASK); 25: a cut's other things covered with grey; 24: which drawn thing each piece is, asked of the drawing with its things numbered; 22: a cut holding another thing is used (drawn alone from it); 21: a work piece called a door or hatch measures as a door; 20: of two kinds in one box the bigger keeps it; 19: a thing given an earlier one of its kind's box is unseen (drawn as it); 18: unseen = no box found; 17: the pieces the sheet does not show kept (unseen); 16: a thing above the horizon measured hung (depth); 15: label digits not read as numbers, small boxes kept, whole-picture boxes dropped; 14: 13 reverted (asked by kind again); 12: short group answers asked again; 11: seats' facing asked; 10: 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
+SHEET_CUT_REV = 28         # 28: one thing asked for with its place; 27: a thing a fifth inside a cut is covered in it; 26: the drawing's things listed anew for building them (concept THINGS_ASK); 25: a cut's other things covered with grey; 24: which drawn thing each piece is, asked of the drawing with its things numbered; 22: a cut holding another thing is used (drawn alone from it); 21: a work piece called a door or hatch measures as a door; 20: of two kinds in one box the bigger keeps it; 19: a thing given an earlier one of its kind's box is unseen (drawn as it); 18: unseen = no box found; 17: the pieces the sheet does not show kept (unseen); 16: a thing above the horizon measured hung (depth); 15: label digits not read as numbers, small boxes kept, whole-picture boxes dropped; 14: 13 reverted (asked by kind again); 12: short group answers asked again; 11: seats' facing asked; 10: 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
 #                            4: every box kept, for the sheet to be measured (12-04)
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
@@ -1464,7 +1488,11 @@ class Story:
                 tile.unlink(missing_ok=True)       # (not drawn: the cut patch, as before)
                 continue
             # laid mirrored two by two: each edge meets its own mirror, no seam in the repeat
-            im = Image.open(f).convert("RGB")
+            im, spread = even_surface(Image.open(f).convert("RGB"))
+            if spread > SURFACE_UNEVEN:
+                log(f"{place}: its {k} drawn as a surface is uneven ({spread:.2f}: something on it): its cut patch is worn")
+                tile.unlink(missing_ok=True)
+                continue
             w, h = im.size
             out = Image.new("RGB", (2 * w, 2 * h))
             out.paste(im, (0, 0))

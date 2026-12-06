@@ -57,7 +57,7 @@ def ask(asks):
     for a in asks:
         q = a["ask"]
         if "boxes" in q:
-            nm = next((n for n in TH if f"each {n} in" in q["boxes"]), None)
+            nm = next((n for n in TH if f"each {n} in" in q["boxes"] or f"each {n} (" in q["boxes"]), None)
             out[a["id"]] = {"boxes": TH.get(nm, "")}
         else:
             out[a["id"]] = {"seen": "yes" if a["id"] in OWN else "no", "box": OWN.get(a["id"], ""), "facing": "front"}
@@ -168,7 +168,7 @@ def ask3(asks):
             seen_asks[a["id"]] = (a["image"], q["which"])
             out[a["id"]] = {"which": WHICH.get(a["id"][7:], "")}
         elif "boxes" in q:
-            nm = next((n for n in TH3 if f"each {n} in" in q["boxes"]), None)
+            nm = next((n for n in TH3 if f"each {n} in" in q["boxes"] or f"each {n} (" in q["boxes"]), None)
             out[a["id"]] = {"boxes": TH3.get(nm, "")}
         else:
             out[a["id"]] = {"seen": "yes" if a["id"] in OWN3 else "no", "box": OWN3.get(a["id"], ""), "facing": "front"}
