@@ -79,3 +79,40 @@ pl = {"parts": [{"kind": "room", "name": "r"}, {"kind": "lights", "name": "hangi
                 {"kind": "lantern", "name": "stall lantern"}, {"kind": "pole", "name": "ceiling beam south"}]}
 assert [p["name"] for p in PB.plan_less_drawn(pl, dr3, {f"s{i}": 1 for i in range(4)})["parts"]] == ["r", "ceiling beam south"]
 print("ok the plan's dressing goes in a drawn room")
+
+# a fit on next to none of its outline is no fit: the drawn thing is left out
+ps2 = [{"id": "s1", "_drawn": True, "source": "a.png"}, {"id": "s13", "_drawn": True, "source": "b.png", "look": "tool"},
+       {"id": "p7", "source": "c.png"}]
+f2 = {"things": {"s1": {"iou": 0.7}, "s13": {"iou": 0.165}, "p7": {"iou": 0.1}, "x": {}}}
+assert [p["id"] for p in PB.fitted_or_out(ps2, f2)] == ["s1", "p7"]
+print("ok a poor fit is no fit")
+
+# a flame's light is a flame's colour, whatever the drawing's
+Image.new("RGB", (400, 200), (90, 90, 90)).save(td / "g.png")
+got, _ = room({"s1": "window, dark", "s2": "oil lamp, brass with amber flame"}, td / "g.png")
+assert got[0]["of"] == "l" and got[0]["kelvin"] == PB.FLAME_K, got
+print("ok a flame is warm")
+
+# the drawing's scale by its words: one voice a name
+dpt = {"drawn": [{"id": f"w{i}", "name": "window", "said_m": 1.0, "said_dim": "h"} for i in range(4)] +
+       [{"id": "t", "name": "throne", "said_m": 1.5, "said_dim": "h"}, {"id": "r", "name": "round table", "said_m": 1.0},
+        {"id": "g", "name": "rug", "said_m": 2.0}]}
+ftt = {"things": {**{f"w{i}": {"size_m": [0.1, 0.03, 0.3]} for i in range(4)}, "t": {"size_m": [0.8, 0.6, 1.5]},
+                  "r": {"size_m": [0.74, 0.74, 0.57]}, "g": {"size_m": [1.3, 0.9, 0.02]}}}
+k = PB.said_scale(dpt, ftt)
+assert 1.3 < k < 1.6, k
+print("ok one voice a name")
+
+# the many of one name are made once, from the largest of their pictures
+import tempfile as _tf  # noqa: E402
+tdm = Path(_tf.mkdtemp())
+srcs = {}
+for i in range(4):
+    (tdm / f"s{i}.png").write_bytes(b"x")
+    srcs[f"s{i}"] = str(tdm / f"s{i}.png")
+dm = {"drawn": [{"id": "s0", "name": "hanging lamp", "box": [0.1, 0.1, 0.14, 0.2]}, {"id": "s1", "name": "hanging lamp", "box": [0.2, 0.1, 0.26, 0.24]},
+                {"id": "s2", "name": "hanging lamp", "box": [0.3, 0.1, 0.33, 0.18]}, {"id": "s3", "name": "amphora", "box": [0.5, 0.5, 0.6, 0.7]}]}
+got = {p["id"]: p["source"] for p in PB.drawn_pieces({"pieces": []}, dm, srcs)}
+assert got == {"s0": srcs["s1"], "s1": srcs["s1"], "s2": srcs["s1"], "s3": srcs["s3"]}, got
+assert [(t["name"], t["n"]) for t in CO.sheet_inventory(["storage locker; about 12; middle distance; right; about 1 m tall; metal"])] == [("storage locker", 12)]
+print("ok the many of one name are made once")

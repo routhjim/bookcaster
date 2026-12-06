@@ -37,3 +37,20 @@ Image.new("RGB", (64, 64), (40, 30, 20)).save(sw / "floor_tile.png")
 m = PB.bare_walls(plan, sp, depth)["materials"]
 assert m["room_floor"]["texture"] == str(sw / "floor_tile.png") and m["room_floor"]["tile_m"] == PB.SURFACE_TILE_M
 print("ok the set wears the drawn surfaces")
+
+# 12-06: a drawn surface with something on it is no surface; dark corners are evened out
+from PIL import Image as _I, ImageDraw as _D  # noqa: E402
+import story_keys as _SK  # noqa: E402
+flat = _I.new("RGB", (256, 256), (120, 110, 100))
+im2, sp = _SK.even_surface(flat)
+assert sp < 0.05 and abs(im2.getpixel((128, 128))[0] - 120) <= 4, (sp, im2.getpixel((128, 128)))
+rug = flat.copy()
+_D.Draw(rug).rectangle([50, 20, 180, 220], fill=(40, 25, 20))
+assert _SK.even_surface(rug)[1] > _SK.SURFACE_UNEVEN
+vig = _I.new("RGB", (256, 256))
+vig.putdata([(int(140 - 60 * (((x - 128) / 128) ** 2 + ((y - 128) / 128) ** 2) / 2),) * 3 for y in range(256) for x in range(256)])
+raw = list(vig.convert("L").resize((4, 4), _I.BOX).getdata())
+ev = list(_SK.even_surface(vig)[0].convert("L").resize((4, 4), _I.BOX).getdata())
+assert (max(ev) - min(ev)) / (sum(ev) / 16) < 0.4 * (max(raw) - min(raw)) / (sum(raw) / 16)
+assert "no rug" in _SK.surface_prompt("floor", "")
+print("ok a drawn surface is even, with nothing on it")

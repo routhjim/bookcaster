@@ -2969,7 +2969,7 @@ def said_scale(depth: dict | None, fit: dict | None) -> float | None:
     the middle of them (1.0 when it is off by under SAID_OFF). None when fewer than SAID_VOICES speak. (The depth model's metres are near, not exact; the
     scale was set by rules before: a door 2 m high, the kinds' usual sizes, the room's kind's least. The quarters'
     round hatch, taken for a door, made its cabin 6.8 m wide with a bunk 3.4 m high, 12-05.)"""
-    ks = []
+    by = {}
     for t in (depth or {}).get("drawn") or []:
         if not isinstance(t.get("said_m"), (int, float)) or t["said_m"] <= 0:
             continue
@@ -2981,12 +2981,18 @@ def said_scale(depth: dict | None, fit: dict | None) -> float | None:
             continue
         got = float(sz[2]) if t.get("said_dim") == "h" else max(float(v) for v in sz)
         if got > 0.02:
-            ks.append(float(t["said_m"]) / got)
+            by.setdefault(str(t.get("name")), []).append(float(t["said_m"]) / got)
+    # (one voice a name, the middle of its things: the king's hall's four small windows, each said "about 1 m
+    # tall", outvoted its throne and its tables and the hall stood two and a half times its size, 12-06)
+    ks = [sorted(v)[(len(v) - 1) // 2] for v in by.values()]
     if len(ks) < SAID_VOICES:
         return None
     k = sorted(ks)[(len(ks) - 1) // 2]
     k = min(max(k, SAID_SCALE[0]), SAID_SCALE[1])
     return k if abs(k - 1.0) > SAID_OFF else 1.0
+
+
+MANY_FROM = 3           # this many drawn things of one name are one thing made once
 
 
 def drawn_pieces(sp: dict, depth: dict | None, sources: dict | None) -> list:
@@ -2996,8 +3002,17 @@ def drawn_pieces(sp: dict, depth: dict | None, sources: dict | None) -> list:
     have = {p.get("id") for p in sp.get("pieces") or []}
     per = str(sp.get("period_words") or "").strip()
     out = []
+    # (the many of one name are one thing made once, from the largest of their pictures, and stood at each of their
+    # places: a row of seven hanging lamps was seven lamps made one by one, each a little unlike the others, and a
+    # wall of twelve lockers would be twelve, 12-06)
+    groups = {}
     for t in (depth or {}).get("drawn") or []:
-        src = (sources or {}).get(t.get("id"))
+        if not (t.get("of") or t.get("on")) and (sources or {}).get(t.get("id")) and t.get("box"):
+            groups.setdefault(str(t.get("name")), []).append(t)
+    one = {nm: (sources or {}).get(max(g, key=lambda t: (t["box"][2] - t["box"][0]) * (t["box"][3] - t["box"][1]))["id"])
+           for nm, g in groups.items() if len(g) >= MANY_FROM}
+    for t in (depth or {}).get("drawn") or []:
+        src = one.get(str(t.get("name"))) or (sources or {}).get(t.get("id"))
         if t.get("of") or t.get("on") or t.get("id") in have or not src or not Path(str(src)).exists():
             continue
         look = str(t["name"]) + (f", {t['words']}" if t.get("words") else "") + (f"; {per}" if per else "")
@@ -3130,6 +3145,9 @@ def not_in_the_way(pieces: list, fit: dict | None) -> list:
     return out
 
 
+FIT_IOU_LEAST = 0.2     # a drawn thing's model on less of its outline than this is no fit of it
+
+
 def fitted_or_out(pieces: list, fit: dict | None) -> list:
     """In a room stood by its drawing's things, a thing of the drawing's own that has no fit (its model was not
     made, or found no place on its outline) is left out, and said: stood by its box's measure, with whatever of
@@ -3140,6 +3158,13 @@ def fitted_or_out(pieces: list, fit: dict | None) -> list:
         return pieces
     out = []
     for p in pieces:
+        t = th.get(p.get("id"))
+        if p.get("_drawn") and t and float(t.get("iou") or 0.0) < FIT_IOU_LEAST:
+            # (its model lies on next to none of its outline: some other thing was made. The forge's "wall-mounted
+            # iron tool", a barrel 1.8 m long hung by its lantern, and a second sword in its first one's box, 12-06)
+            print(f"{p['id']} ({str(p.get('look'))[:40]}): its model lies on {float(t.get('iou') or 0):.2f} of its "
+                  f"outline: left out", file=sys.stderr)
+            continue
         if p.get("_drawn") and p.get("source") and p.get("id") not in th:
             print(f"{p['id']} ({str(p.get('look'))[:40]}): the drawing's, with no fit of its model: left out",
                   file=sys.stderr)
@@ -3751,6 +3776,8 @@ def is_fire(light: dict) -> bool:
         float((light.get("position") or [0, 0, 9])[2]) < 1.5
 
 
+FLAME_K = 2300                   # a flame's light
+FLAME_WORDS = re.compile(r"\b(flames?|oil|candles?|candlesticks?|torch(?:es)?|lanterns?|wick|fire|tallow|rushlight)\b")
 LIT_LUM = 0.8                    # a pixel of the drawing this light or lighter shines
 LIT_LEAST = 0.03                 # a light with less than this share of the drawing's shine gives the room none
 WINDOW_IN_M = 0.35               # a window's light stands this far into the room from it
@@ -3843,7 +3870,10 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
             pos = [round(x0 - (WINDOW_IN_M * (1 if x0 > 0 else -1) if ax == 0 else 0.0), 3),
                    round(y0 - (WINDOW_IN_M * (1 if y0 > 0 else -1) if ax == 1 else 0.0), 3), round(z0 + hh / 2, 3)]
         l = {"type": "point", "position": pos, "lumens": round(total * share[id(q)]),
-             "kelvin": kel if kel else 3000 if re.search(r"\b(warm|amber|orange|yellow|candle|flame|oil)\b", look) else
+             # (a flame is a flame's colour whatever the drawing's middle colour is: the forge's oil lamps, in a
+             # drawing of grey stone, shone daylight white, 12-06)
+             "kelvin": min(kel or FLAME_K, FLAME_K) if not win and FLAME_WORDS.search(look) else
+             kel if kel else 3000 if re.search(r"\b(warm|amber|orange|yellow|candle|flame|oil)\b", look) else
              6000 if re.search(r"\b(cold|cool|blue|white)\b", look) else 4000,
              "radius_m": round(max(6.0, 2.5 * min(H, 4.0)), 1), "source_radius_m": 0.4 if win else 0.15,
              "shadows": True, "of": q.get("name")}
