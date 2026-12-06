@@ -64,3 +64,39 @@ assert [p["name"] for p in PB.drawn_dressing(pl, sp)["parts"]] == ["r", "ceiling
 assert [p["name"] for p in PB.drawn_dressing(pl, {"_sheet_shows": ["Timber posts; 4; along the walls."]})["parts"]] == \
     ["r", "rope tie ring post", "west wall post"]
 print("ok a plan's post stays when the drawing names one")
+
+# the drawing's things are listed anew for building them, once, and kept; a judge gone round is one line
+import json  # noqa: E402
+import tempfile  # noqa: E402
+sys.path.insert(0, str(A / "scenes"))
+import concept as CO  # noqa: E402
+td = Path(tempfile.mkdtemp())
+(td / "world_sheet.json").write_text(json.dumps({"shows": ["book; 1; left; 0.3; paper"] * 5 + ["desk; 1; centre; 1.2; wood"]}))
+asked = []
+
+
+def ask(items):
+    if items[0]["id"] == "lacks":
+        assert "glass-door bookcase" in items[0]["ask"]["shows"]
+        return {"lacks": {"shows": "A side chair; 1; middle distance, centre; about 1 m tall; wood.\nnone"}}
+    asked.append(items[0]["ask"]["shows"])
+    return {"things": {"shows": "1. A writing desk; 1; near, centre; about 1.5 m wide; wood.\n"
+                                "- A glass-door bookcase; 1; far, left; about 2 m tall; wood.\n"
+                                "A sash window; 1; near, right; about 1.5 m tall; wood.\n"
+                                "A sash window; 1; near, right; about 1.5 m tall; wood.\n"
+                                "A sash window; 1; middle distance, right; about 1.5 m tall; wood."}}
+
+
+got = CO.things_lines(td / "world_sheet.png", ask)
+assert len(got) == 5 and got[-1].startswith("A side chair") and asked == [CO.THINGS_ASK], got
+assert CO.things_lines(td / "world_sheet.png", ask) == got and len(asked) == 1          # (kept: asked once)
+inv = CO.sheet_inventory(got)
+assert [(t["name"], t["n"]) for t in inv] == [("writing desk", 1), ("glass-door bookcase", 1), ("sash window", 2), ("side chair", 1)], inv
+assert inv[1]["said_m"] == 2.0 and inv[1]["said_dim"] == "h"
+# no judge, or an answer too thin: the sheet's first list
+t2 = Path(tempfile.mkdtemp())
+(t2 / "world_sheet.json").write_text(json.dumps({"shows": ["desk; 1; centre; 1.2; wood"]}))
+assert CO.things_lines(t2 / "world_sheet.png") == ["desk; 1; centre; 1.2; wood"]
+assert CO.things_lines(t2 / "world_sheet.png", lambda items: {"things": {"shows": "A desk; 1; near; 1 m; wood."}}) == \
+    ["desk; 1; centre; 1.2; wood"] and not CO.things_file(t2 / "world_sheet.png").exists()
+print("ok the drawing's things are listed anew")

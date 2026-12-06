@@ -716,7 +716,7 @@ THING_AREA_LEAST = 0.001   # a drawn thing the story's words do not name is made
 SAME_THING_IOU = 0.5       # a piece's own box and a drawn thing's this alike: the piece is that thing
 ROOM_WORDS = {"wall", "walls", "floor", "ceiling", "roof", "room", "corner", "left", "right", "back", "front",
               "side", "the", "and", "with", "two", "three", "pair", "one"}
-SAID_M = re.compile(r"(\d+(?:\.\d+)?)\s*m\b\s*(tall|high|long|wide|diameter|across|deep)?", re.I)
+SAID_M = re.compile(r"(\d+(?:\.\d+)?)\s*m(?:et(?:re|er)s?)?\b\s*(tall|high|long|wide|diameter|across|deep)?", re.I)
 
 
 def _words(txt) -> set:
@@ -743,6 +743,7 @@ def sheet_inventory(shows: list) -> list:
     for ln in shows or []:
         part = [x.strip() for x in str(ln).split(";")]
         name = re.sub(r"\s+", " ", part[0].lower().replace("/", " or ")).strip().rstrip(".")
+        name = re.sub(r"^(?:an?|the|one|two|a pair of) ", "", name)
         if not thing_name(name) or len(name) >= 40 or ROOM_OWN.search(name) and not thing_heads(name) - {"wall", "floor", "ceiling", "roof"}:
             continue
         # (the size is the part that says one: a sheet read as "name; 1; middle distance; left; about 5 m; grey
@@ -830,25 +831,101 @@ def which_things(picture: Path, ask, pieces: list, things: list) -> dict:
     return out
 
 
+# the things of a drawing, listed for building them one by one. (The sheet's first list, SHEET_ASK, was written for
+# the plan's writer, read once when the sheet was drawn and kept: the study's, read by the small judge, said "book"
+# fourteen times and one bookcase of its two, so shelves of books were made as things and a bookcase was not, 12-06)
+THINGS_ASK = ("This is a drawing of a film set with nobody in it. List every separate thing that stands, lies or hangs "
+              "in it, the nearest and largest first, one per line, at most 24 lines, each line as: what it is; how "
+              "many; where it is (near, middle distance or far; left, centre or right); about how large in metres, "
+              "with which side that is (about 2 m tall, about 1.5 m wide, about 3 m long); what it is made of and "
+              "its colour. A piece of furniture is one line, whole: do not list what is kept "
+              "in it or lies on it (the books in a bookcase, the papers on a desk), unless it is a thing of its own "
+              "kind standing out (a lamp, a clock). Name each thing by what it is, never by where it is (a window, "
+              "not a far window): the same kind of thing in two places is two lines of one name, each with its own "
+              "place. Doors, doorways and windows are things; walls, floors and ceilings are not. No line twice. "
+              "No other text.")
+THINGS_LACK_ASK = ("This is a drawing of a film set with nobody in it, and a list of the things in it:\n{lines}\n"
+                   "Look over the whole drawing again. Which separate things that stand, lie or hang in it does the "
+                   "list lack (a piece of furniture, a door or doorway, a window, a curtain, a lamp, a picture; not "
+                   "what is kept in or lies on a listed thing, not walls, floors or ceilings, and nothing the list "
+                   "has)? One per line, each line as the list's: what it is; how many; where it is; about how large "
+                   "in metres; what it is made of and its colour. If it lacks nothing, answer: none.")
+THINGS_REV = 1
+
+
+def things_file(picture) -> Path:
+    return Path(picture).with_name(f"{Path(picture).stem}.things{THINGS_REV}.json")
+
+
+def things_lines(picture, ask=None) -> list:
+    """The lines of what the drawing shows, for its things (THINGS_ASK, asked once of the judge there is now and
+    kept beside the sheet); the sheet's first list where that cannot be had."""
+    tf = things_file(picture)
+    try:
+        got = json.loads(tf.read_text()).get("shows") or []
+    except (OSError, ValueError):
+        got = []
+    if not got and ask is not None:
+        a = ask([{"id": "things", "image": str(picture), "ask": {"shows": THINGS_ASK}, "max_new_tokens": 900}])
+        lines = [re.sub(r"^[\s\-\*\d\.\)]+", "", ln).strip() for ln in
+                 str((a.get("things") or {}).get("shows") or "").splitlines()]
+        # (a line said twice over and over is a judge gone round: the lines of one name and one place are one)
+        got, seen = [], set()
+        for ln in lines:
+            key = tuple(x.strip().lower() for x in ln.split(";")[:3])
+            if len(ln) > 3 and key not in seen:
+                seen.add(key)
+                got.append(ln)
+        if len(got) >= THINGS_LEAST:
+            # (and asked once what the list lacks: one reading of the study listed its bookcases and its curtains
+            # and no chair behind its desk, 12-06)
+            b = ask([{"id": "lacks", "image": str(picture), "max_new_tokens": 400,
+                      "ask": {"shows": THINGS_LACK_ASK.format(lines="\n".join(got))}}])
+            for ln in str((b.get("lacks") or {}).get("shows") or "").splitlines():
+                ln = re.sub(r"^[\s\-\*\d\.\)]+", "", ln).strip()
+                key = tuple(x.strip().lower() for x in ln.split(";")[:3])
+                if ln.count(";") >= 3 and key not in seen:
+                    seen.add(key)
+                    got.append(ln)
+        got = got[:SHEET_MOST]
+        if len(got) >= THINGS_LEAST:
+            tf.write_text(json.dumps({"shows": got}, indent=1))
+    if len(got) >= THINGS_LEAST:
+        return got
+    try:
+        return json.loads(Path(picture).with_suffix(".json").read_text()).get("shows") or []
+    except (OSError, ValueError):
+        return []
+
+
+THINGS_LEAST = 3
+
+
 def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     """Everything the place's drawing shows, each with its box in it (the drawing as the list of what the place
     holds; the story's pieces were the list before, and of the quarters' twelve drawn things two were built, its
     stool, curtain, vent and boots among the rest, 12-05): [{"id" "s<n>", "name", "box", "where", "words",
     "said_m", "said_dim", "of": the story's piece it is, "on": the drawn thing it lies on}]. A piece of the story
     that is a drawn thing by its name takes that thing's box (boxes is filled with it)."""
-    js = Path(picture).with_suffix(".json")
-    try:
-        inv = sheet_inventory(json.loads(js.read_text()).get("shows"))
-    except (OSError, ValueError):
-        return []
+    inv = sheet_inventory(things_lines(picture, ask))
     if not inv:
         return []
     a = ask([{"id": f"_thing{i}", "image": str(picture), "max_new_tokens": 60 + 30 * t["n"], "max_side": BOX_SIDE,
               "ask": {"boxes": ALL_BOX_ASK.format(n=t["name"])}} for i, t in enumerate(inv)])
+    def found(ans) -> list:
+        return [b for b in boxes_of_list((ans or {}).get("boxes")) if (b[2] - b[0]) * (b[3] - b[1]) < WHOLE_SHARE]
+    # (a thing found nowhere, or fewer times than it is said to be there, is looked for again at other sizes, the
+    # fullest answer kept: the study's curtains and its picture were listed and never boxed, so never made, 12-06)
+    short = [i for i, t in enumerate(inv) if len(found(a.get(f"_thing{i}"))) < t["n"]]
+    more = ask([{"id": f"_thing{i}@{sd}", "image": str(picture), "max_new_tokens": 60 + 30 * inv[i]["n"],
+                 "max_side": sd, "ask": {"boxes": ALL_BOX_ASK.format(n=inv[i]["name"])}}
+                for i in short for sd in GROUP_RETRY_SIDES]) if short else {}
     things = []
     for i, t in enumerate(inv):
-        bs = [b for b in boxes_of_list((a.get(f"_thing{i}") or {}).get("boxes"))
-              if (b[2] - b[0]) * (b[3] - b[1]) < WHOLE_SHARE]
+        bs = max([found(a.get(f"_thing{i}"))] + [found(more.get(f"_thing{i}@{sd}")) for sd in GROUP_RETRY_SIDES],
+                 key=lambda b: (min(len(b), t["n"]), -len(b)))
+        if not bs:
+            print(f"{t['name']}: listed in the drawing, found nowhere in it", file=sys.stderr)
         for k, b in enumerate(sorted(bs[:max(1, t["n"])], key=lambda b: b[0])):
             things.append({"id": f"s{len(things) + 1}", "name": t["name"], "box": b,
                            "where": t["wheres"][min(k, len(t["wheres"]) - 1)], "words": t["words"],
