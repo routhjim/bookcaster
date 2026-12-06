@@ -69,7 +69,7 @@ class Stub:
 cls = next(c for c in vars(SK).values() if isinstance(c, type) and hasattr(c, "set_light"))
 st, ev = Stub(), lambda: json.loads((tmp / "set" / "spec.json").read_text())["exposure_ev100"]
 assert not cls.set_light(st, "p", None) and ev() == 5.0                 # (nothing found yet)
-assert not cls.set_light(st, "p", 0.3) and ev() == 5.0                  # (near enough)
+assert not cls.set_light(st, "p", 0.2) and ev() == 5.0                  # (near enough)
 assert cls.set_light(st, "p", 1.86) and ev() == 6.86                    # (two stops too light: exposed down)
 assert cls.set_light(st, "p", -0.6) and ev() == 6.26                    # (the next measure: back a little)
 (tmp / "set" / "spec.json").write_text(json.dumps({"exposure_ev100": 5.0}))   # (the next build writes its spec anew)

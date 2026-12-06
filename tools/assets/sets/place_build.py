@@ -3792,14 +3792,19 @@ def is_fire(light: dict) -> bool:
 
 # (3400, not a flame's own 2300: these lights carry the whole room's light, and at 2300 the forge stood orange from
 # wall to wall, its colour 15 off its drawing's where it had been 5, 12-06)
-FLAME_K = 3400                   # a flame lamp's light, at most
+FLAME_K = 2700                   # a flame lamp's light, at most (the room's soft light is the drawing's own colour)
+FIRE_K = 1900                    # a burning fire's
+FIRE_NAMES = re.compile(r"\b(fires?|fireplaces?|hearths?|forges?|furnaces?|braziers?|embers|coals|campfires?|stoves?)\b")
+DRAWN_SOFT_SHARE = 0.5           # of a flame-lit drawn room's light, this much is soft light from under its ceiling
+EMBER = (0.4, 2.2, 1.4)          # a pixel of a fire shines: this light or lighter, its red this many times its blue
+                                 # and this many times its green
 FLAME_WORDS = re.compile(r"\b(flames?|oil|candles?|candlesticks?|torch(?:es)?|lanterns?|wick|fire|tallow|rushlight)\b")
 LIT_LUM = 0.8                    # a pixel of the drawing this light or lighter shines
 LIT_LEAST = 0.03                 # a light with less than this share of the drawing's shine gives the room none
 WINDOW_IN_M = 0.35               # a window's light stands this far into the room from it
 
 
-def bright_areas(png, boxes: list) -> list:
+def bright_areas(png, boxes: list, ember: bool = False) -> list:
     """How much of the drawing shines within each box: the share of the whole picture that is its pixels of
     LIT_LUM or lighter (0.0 for no box, or no picture)."""
     try:
@@ -3816,7 +3821,13 @@ def bright_areas(png, boxes: list) -> list:
             out.append(0.0)
             continue
         c = lum[int(b[1] * H_):max(int(b[3] * H_), int(b[1] * H_) + 1), int(b[0] * W_):max(int(b[2] * W_), int(b[0] * W_) + 1)]
-        out.append(float((c >= LIT_LUM).sum()) / lum.size)
+        if ember:
+            r, g, bl = (im[int(b[1] * H_):max(int(b[3] * H_), int(b[1] * H_) + 1),
+                           int(b[0] * W_):max(int(b[2] * W_), int(b[0] * W_) + 1), k] for k in range(3))
+            hot = (c >= EMBER[0]) & (r >= EMBER[1] * (bl + 1e-3)) & (r >= EMBER[2] * (g + 1e-3))
+            out.append(float(hot.sum()) / lum.size)
+        else:
+            out.append(float((c >= LIT_LUM).sum()) / lum.size)
     return out
 
 
@@ -3845,12 +3856,24 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
         if q.get("fitted") and (p.get("_drawn") or p.get("kind") in LAMP_KINDS) and \
                 (LIGHT_NOUNS.search(name) or WINDOW_NAME.search(name)):
             src.append((q, p))
+        elif q.get("fitted") and FIRE_NAMES.search(name):
+            # (a fire the drawing shows burning lights its room: the forge's hearth, the brightest thing in its
+            # drawing, gave its set next to no light, and the forge stood dark, the user 12-06)
+            src.append((q, p))
     # the room's light is shared as the drawing shows its lights shine: by how much of the picture each is bright
     # (a window by day, a lit lamp's flame; an unlit lamp next to nothing). Shared evenly among the things named
     # lights, the study's whole light came from the unlit lamp on its desk, the desk top burned white, and its
     # two bright windows gave none, 12-06
     bx = dict(spec.get("_sheet_boxes") or {}, **(spec.get("_drawn_boxes") or {}))
     glow = bright_areas(spec.get("_sheet_png"), [bx.get(q.get("id")) for q, _ in src])
+    # (a fire's coals are not white: they shine by their red, measured so)
+    fires = {id(q) for q, p in src
+             if FIRE_NAMES.search(str(p.get("look") or "").split(",")[0].split(";")[0].lower())}
+    embers = bright_areas(spec.get("_sheet_png"), [bx.get(q.get("id")) if id(q) in fires else None for q, _ in src],
+                          ember=True)
+    glow = [max(g, e) for g, e in zip(glow, embers)]
+    src, glow = [x for x, g in zip(src, glow) if id(x[0]) not in fires or g > 0], \
+        [g for x, g in zip(src, glow) if id(x[0]) not in fires or g > 0]      # (a cold hearth lights nothing)
     if sum(glow) > 0:
         src, glow = [x for x, g in zip(src, glow) if g >= LIT_LEAST * sum(glow)], \
             [g for g in glow if g >= LIT_LEAST * sum(glow)]
@@ -3862,6 +3885,13 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
     if not src:
         return []
     total = max(ROOM_LIGHT_LM * len(src), DRAWN_LM_M2 * W * D)
+    # its flames carry part of the room's light and a soft light under the ceiling the rest, in the drawing's own
+    # middle colour: a drawing's room is seen everywhere, warm only round its flames. All of it carried by two
+    # lamps, the forge was black a few steps from them, and made as warm as flames it was orange wall to wall;
+    # made as cool as the drawing instead, its lamps shone white (12-06)
+    flames = any(id(q) in fires or FLAME_WORDS.search(str(p.get("look") or "").lower()) for q, p in src)
+    soft = total * DRAWN_SOFT_SHARE if flames else 0.0
+    total -= soft
     share = {id(q): g / sum(glow) for (q, _), g in zip(src, glow)}
     # the light's colour is the drawing's own, as its fill's was (measured from the drawing: sheet_kelvin): by its
     # words alone ("warm white") the quarters' grey steel stood orange, 12-05
@@ -3885,16 +3915,33 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
             ax = 0 if abs(x0) / max(W, 1e-6) >= abs(y0) / max(D, 1e-6) else 1
             pos = [round(x0 - (WINDOW_IN_M * (1 if x0 > 0 else -1) if ax == 0 else 0.0), 3),
                    round(y0 - (WINDOW_IN_M * (1 if y0 > 0 else -1) if ax == 1 else 0.0), 3), round(z0 + hh / 2, 3)]
+        fire = id(q) in fires
+        if fire:                                   # (low in it, before its mouth: where its coals lie)
+            pos = [round(float(q["position"][0]) + 0.35 * fx, 3), round(float(q["position"][1]) + 0.35 * fy, 3),
+                   round(z0 + min(0.9, 0.4 * hh), 3)]
+        flame = fire or (not win and bool(FLAME_WORDS.search(look)))
         l = {"type": "point", "position": pos, "lumens": round(total * share[id(q)]),
              # (a flame is a flame's colour whatever the drawing's middle colour is: the forge's oil lamps, in a
              # drawing of grey stone, shone daylight white, 12-06)
-             "kelvin": min(kel or FLAME_K, FLAME_K) if not win and FLAME_WORDS.search(look) else
+             "kelvin": FIRE_K if fire else min(kel or FLAME_K, FLAME_K) if flame else
              kel if kel else 3000 if re.search(r"\b(warm|amber|orange|yellow|candle|flame|oil)\b", look) else
              6000 if re.search(r"\b(cold|cool|blue|white)\b", look) else 4000,
              "radius_m": round(max(6.0, 2.5 * min(H, 4.0)), 1), "source_radius_m": 0.4 if win else 0.15,
-             "shadows": True, "of": q.get("name")}
+             "shadows": True, "of": q.get("name"), **({"flame": True} if flame else {})}
         out.setdefault("lights", []).append(l)
         added.append(l)
+    if soft > 0:
+        rm = next((p for p in (spec.get("_solid_world") or {}).get("parts") or [] if p.get("kind") == "room"), None)
+        Hr = float(rm["size_m"][2]) if rm and len(rm.get("size_m") or []) > 2 else float(H)
+        nx, ny = max(1, round(W / ROOM_LIGHT_GAP_M)), max(1, round(D / ROOM_LIGHT_GAP_M))
+        for i in range(nx):
+            for j in range(ny):
+                l = {"type": "point", "lumens": round(soft / (nx * ny)), "kelvin": kel or 4500,
+                     "radius_m": round(max(6.0, 2.5 * min(Hr, 4.0)), 1), "source_radius_m": 0.5, "shadows": False,
+                     "position": [round((i + 0.5) * W / nx - W / 2, 2), round((j + 0.5) * D / ny - D / 2, 2),
+                                  round(max(1.2, Hr - ROOM_LIGHT_UNDER_M), 2)], "soft": True}
+                out["lights"].append(l)
+                added.append(l)
     return added
 
 
