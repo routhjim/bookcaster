@@ -3871,7 +3871,8 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
              if FIRE_NAMES.search(str(p.get("look") or "").split(",")[0].split(";")[0].lower())}
     embers = bright_areas(spec.get("_sheet_png"), [bx.get(q.get("id")) if id(q) in fires else None for q, _ in src],
                           ember=True)
-    glow = [max(g, e) for g, e in zip(glow, embers)]
+    # (by its red alone: by its white too, the study's cold fireplace, pale marble, was taken for a fire and lit, 12-06)
+    glow = [e if id(x[0]) in fires else g for x, g, e in zip(src, glow, embers)]
     src, glow = [x for x, g in zip(src, glow) if id(x[0]) not in fires or g > 0], \
         [g for x, g in zip(src, glow) if id(x[0]) not in fires or g > 0]      # (a cold hearth lights nothing)
     if sum(glow) > 0:
