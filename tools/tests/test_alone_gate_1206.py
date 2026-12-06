@@ -48,3 +48,17 @@ calls.clear()
 G.not_alone("d", "p.png", "desk", lambda a: (calls.append(a), R(1))[1], "/x/p1.png")
 assert calls[0][-1] == "/x/p1.png" and calls[0][-2] == "desk"
 print("ok what came with it is covered for the next drawing")
+
+# a thing in the library from before is looked at once where it is
+G.REFS = td / "refs"
+(G.REFS / "desk_gen_1").mkdir(parents=True)
+Image.new("RGB", (8, 8)).save(G.REFS / "desk_gen_1" / "three_quarter.png")
+req = {"asset_id": "desk_gen_1_tr", "plan": {"draw_id": "desk_gen_1", "steps": [
+    {"step": "draw", "argv": ["x", "--desc", "desk, oak", "--recipe", "cut", "--sources", str(td / "p2.png")]}]}}
+n = []
+assert not G.checked_alone(req, lambda a: (n.append(a), R(1))[1]) and not G.alone_mark("desk_gen_1").exists()
+assert G.checked_alone(req, lambda a: (n.append(a), R(0))[1]) and G.alone_mark("desk_gen_1").exists()
+assert G.checked_alone(req, lambda a: (n.append(a), R(1))[1]) and len(n) == 2          # (not asked again)
+req2 = {"asset_id": "s_tr", "plan": {"draw_id": "s", "steps": [{"step": "draw", "argv": ["x", "--desc", "d", "--recipe", "sheet"]}]}}
+assert G.checked_alone(req2, lambda a: R(1))
+print("ok a thing made before is looked at once")

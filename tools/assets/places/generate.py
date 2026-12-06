@@ -177,6 +177,32 @@ def not_alone(did: str, pic: Path, name: str, run, crop: str = "") -> bool:
     return r.returncode == 1
 
 
+def alone_mark(did: str) -> Path:
+    """Where it is kept that a thing's drawing was looked at for other things (beside the drawing)."""
+    return REFS / did / "alone.json"
+
+
+def checked_alone(req: dict, run) -> bool:
+    """False when a thing in the library, drawn alone from its cut before such drawings were looked at, shows
+    another thing with it (it is then made again); looked at once, and kept (alone_mark)."""
+    plan = req["plan"]
+    steps = {s_["step"]: s_ for s_ in plan.get("steps") or []}
+    dv = list((steps.get("draw") or {}).get("argv") or [])
+    did = plan["draw_id"]
+    pic = REFS / (steps.get("draw") or {}).get("ref_id", did) / (steps.get("draw") or {}).get("picture", "three_quarter.png")
+    name = cut_of(dv)
+    if not name or not pic.exists() or alone_mark(did).exists():
+        return True
+    crop = dv[dv.index("--sources") + 1] if "--sources" in dv and len(dv) > dv.index("--sources") + 1 else ""
+    nm = Path(crop).with_suffix(".name.txt") if crop else None
+    if nm and nm.exists() and nm.read_text().strip():
+        name = nm.read_text().strip()
+    if not_alone(did, pic, name, run, crop):
+        return False
+    alone_mark(did).write_text(json.dumps({"alone": True}))
+    return True
+
+
 def count_shells(library: Path, run) -> None:
     """Every cabin shell in the library whose panorama has not been counted gets its count ("panorama_people" in
     its record): the lookup passes over a shell that shows someone (a person drawn into the panorama is built into
@@ -327,6 +353,8 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False, last
         alone = nm.read_text().strip()
     if alone and not_alone(did, pic, alone, run, crop):
         return {"asset_id": aid, "ok": False, "why": f"its drawing shows another thing with the {alone}"}
+    if cut_of(dv0) and not relief:           # (looked at, or the last try kept as it is: not looked at again)
+        alone_mark(did).write_text(json.dumps({"alone": bool(alone), "kept": not alone}))
     shell = steps["spec"]["spec"].get("made_as") == "shell"
     world = steps["spec"]["spec"].get("made_as") == "world"
     if shell or world:
@@ -719,12 +747,15 @@ def make(req: dict, library: Path, seed: int = 11, run=subprocess.run) -> dict:
     big = shell_too_big(req, library)
     lies = "lie" in (req.get("needs") or [])
     roof = lies and open_above(req.get("kind")) and roofed(aid, library)
-    if record(aid, library) and not big and not (lies and tiered(aid, library)) and not roof:
+    was = bool(record(aid, library)) and not big and not (lies and tiered(aid, library)) and not roof
+    more = was and not checked_alone(req, run)
+    if was and not more:
         return {"asset_id": aid, "ok": True, "why": "already in the library"}
     out, why = {}, ""
     if record(aid, library):
         _clear(plan["draw_id"], aid, library, draw_refs(plan))
-        why = big or ("it has a roof over where one lies" if roof else "it has a tier above its mattress")
+        why = big or ("its drawing shows another thing with it" if more else
+                      "it has a roof over where one lies" if roof else "it has a tier above its mattress")
         log(f"{aid}: in the library, but {why}; made again")
     # (a shell made too big is drawn again from the next seed: the same seed draws the same panorama; so is a
     # cradle that came with a roof)

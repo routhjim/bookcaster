@@ -475,21 +475,14 @@ def cut_mark(path, look: str = "") -> str:
         key = (str(q), q.stat().st_mtime_ns, q.stat().st_size)
     except OSError:
         return ""
-    # (and of what it is drawn without, scenes/concept.py cut: the same cut drawn without its chair is another thing)
-    wo = q.with_suffix(".without.txt")
-    # (" alone": made since such a drawing is looked at for other things, generate.py not_alone; one made before is
-    # made again)
-    wo = wo.read_bytes() + b" alone2" if wo.exists() else b""
-    # (and of the drawing's own name for it where the story's words name another thing: it is drawn by that name,
-    # scenes/concept.py cut. What a drawing came with, "<cut>.hide.json", is no part of the mark: found while a
-    # thing is made, it renamed the thing in the middle of its build and the study's desk was fitted nowhere, 12-06)
-    nm = q.with_suffix(".name.txt")
-    nm = nm.read_text().strip().lower() if nm.exists() else ""
-    if nm and nm.split()[-1] not in str(look).lower():
-        wo += b" named " + nm.encode()
-    key += (wo,)
+    # (its picture alone. What it is drawn without, "<cut>.without.txt", and the drawing's own name for it are no
+    # part of the mark: a set is built in two passes, the second with the drawing's own things among its pieces,
+    # and those lists came out a little different in each. Every thing then had two ids in one build, was made
+    # twice, and was fitted under one id and stood under the other: the study's desk stood nowhere and a hangar
+    # stood its story's crowd where its fitted things should have been, 12-06. A thing made before its drawing
+    # was looked at for other things is looked at once where it is, places/generate.py checked_alone)
     if key not in _CUT_MARKS:
-        _CUT_MARKS[key] = hashlib.sha1(q.read_bytes() + wo).hexdigest()[:6]
+        _CUT_MARKS[key] = hashlib.sha1(q.read_bytes()).hexdigest()[:6]
     return _CUT_MARKS[key]
 
 
