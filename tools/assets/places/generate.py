@@ -322,6 +322,9 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False, last
     alone = "" if relief or unsourced or last else cut_of(dv0)
     # (the cut it was drawn from: what came with it is covered there for the next drawing)
     crop = dv0[dv0.index("--sources") + 1] if "--sources" in dv0 and len(dv0) > dv0.index("--sources") + 1 else ""
+    nm = Path(crop).with_suffix(".name.txt") if crop else None
+    if alone and nm and nm.exists() and nm.read_text().strip():      # (the drawing's own name for it)
+        alone = nm.read_text().strip()
     if alone and not_alone(did, pic, alone, run, crop):
         return {"asset_id": aid, "ok": False, "why": f"its drawing shows another thing with the {alone}"}
     shell = steps["spec"]["spec"].get("made_as") == "shell"

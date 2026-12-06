@@ -378,7 +378,7 @@ def beside(box: list, named: list) -> list:
 
 
 def cut(concept: Path, box: list, dest: Path, margin: float = 0.03, hide: list | None = None,
-        without: list | None = None) -> str:
+        without: list | None = None, name: str | None = None) -> str:
     """A thing's own picture, cut from its place's drawing by its box. hide: the boxes of other things in it,
     covered with flat grey: the thing is drawn alone from this picture, and with a hangar's fighter standing
     before its window, the window was drawn and shaped with a fighter on it (12-05)."""
@@ -398,6 +398,14 @@ def cut(concept: Path, box: list, dest: Path, margin: float = 0.03, hide: list |
         wo.write_text("\n".join(without))
     elif wo.exists():
         wo.unlink()
+    # (and what the drawing's own list calls it: the thing is drawn again by that name, refs/ref_draw.py. By the
+    # story's words for it, "a forge fire of burning coals set in a low stone hearth", a forge's hooded stone
+    # fireplace was drawn again as an open fire pit, 12-06)
+    nm = Path(dest).with_suffix(".name.txt")
+    if name:
+        nm.write_text(str(name).strip())
+    elif nm.exists():
+        nm.unlink()
     return str(dest)
 
 
@@ -1175,8 +1183,10 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
         if not PROP_AREA[0] <= area <= CUT_MOST or any(box_iou(box, t) >= SHARED_IOU for t in taken):
             continue                         # (two pieces are never made from one part of the picture)
         taken.append(box)
+        dn = next((t.get("name") for t in things if t.get("of") == p["id"] and t.get("name")), None)
         out[p["id"]] = cut(Path(picture), box, out_dir / f"{p['id']}.png", hide=others_in(box, every),
-                           without=others(box, lk.get(p["id"])))
+                           without=[n for n in others(box, lk.get(p["id"])) if n.lower() != str(dn or "").lower()],
+                           name=dn)
     return out
 
 

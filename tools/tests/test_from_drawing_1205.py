@@ -233,3 +233,15 @@ import ref_draw as _RD  # noqa: E402
 pr = _RD.cut_prompt("One single object, alone: desk, oak", "", ["chair", "books"])
 assert "chair, books" in pr and "no part of it" in pr and "also shows" not in _RD.cut_prompt("desk", "")
 print("ok a thing is drawn without what else its cut shows")
+
+# 12-06: a thing is drawn again by the drawing's own name for it; that name marks the cut only where the story's
+# words name another thing, and what a drawing came with (found while it is made) marks nothing
+CO.cut(_d / "sheet.png", desk, _d / "p2.png", name="stone fireplace")
+assert (_d / "p2.name.txt").read_text() == "stone fireplace"
+m_same = _P.cut_mark(_d / "p2.png", "fireplace, stone, grey")
+m_other = _P.cut_mark(_d / "p2.png", "A forge fire of burning coals set in a low stone hearth")
+(_d / "p2.hide.json").write_text('{"names": ["bench"], "boxes": []}')
+assert _P.cut_mark(_d / "p2.png", "fireplace, stone, grey") == m_same != m_other
+CO.cut(_d / "sheet.png", desk, _d / "p2.png")
+assert not (_d / "p2.name.txt").exists() and _P.cut_mark(_d / "p2.png", "A forge fire") == m_same
+print("ok a thing is drawn by the drawing's own name")
