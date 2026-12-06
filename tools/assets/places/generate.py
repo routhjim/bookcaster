@@ -697,7 +697,7 @@ def make(req: dict, library: Path, seed: int = 11, run=subprocess.run) -> dict:
         log(f"{aid}: in the library, but {why}; made again")
     # (a shell made too big is drawn again from the next seed: the same seed draws the same panorama; so is a
     # cradle that came with a roof)
-    first = 1 if big or roof else 0
+    first = max(1 if big or roof else 0, int(req.get("remake") or 0))
     for n in range(first, first + plan.get("max_redraws", 3)):
         # (after a try with a tier above the mattress, the next is drawn without the piece's own picture: the
         # picture is what shows the tiers)

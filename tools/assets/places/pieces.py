@@ -465,6 +465,21 @@ def lookup(piece, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted=F
                                       s["asset_id"]))
 
 
+_CUT_MARKS = {}
+
+
+def cut_mark(path) -> str:
+    """A short mark of a cut picture's own content ("" when it cannot be read)."""
+    q = Path(str(path))
+    try:
+        key = (str(q), q.stat().st_mtime_ns, q.stat().st_size)
+    except OSError:
+        return ""
+    if key not in _CUT_MARKS:
+        _CUT_MARKS[key] = hashlib.sha1(q.read_bytes()).hexdigest()[:6]
+    return _CUT_MARKS[key]
+
+
 def _asset_id(kind, look):
     h = hashlib.sha1(f"{kind}|{' '.join(_tokens(look))}".encode()).hexdigest()[:6]
     return f"{kind}_gen_{h}_01"
@@ -563,7 +578,10 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     thin_m = pole_thin_m(look) if d.get("sized_by") == "longest" else None
     # (" cut": made from its place's drawing by the "cut" recipe, its own thing; one made before from a turnaround
     # sheet drawn from its words is another)
-    aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem + " cut" if piece.get("source") else "")
+    # (and the cut's own picture, by its bytes: a room drawn anew cuts other pictures under the same names, and
+    # another room's "s6" is another thing; by the name alone, the first one made stood for them all)
+    aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem + " cut " + cut_mark(piece["source"])
+                                  if piece.get("source") else "")
                     + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else "")
                     + (f" thin {thin_m}" if thin_m else "")
                     # (drawn without its kind's gloss: other words, another thing; the backed bench stays its own)
@@ -830,6 +848,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
                       "on_fail": "re-draw with the next seed"})
     return {"kind": kind, "look": look, "size_m": d["size_m"], "want_m": spec["size_m"], "needs": needs,
             "asset_id": f"{aid}_tr",
+            # (made again, "_remake": drawn from a later seed; the same seed draws the same picture of its cut)
+            **({"remake": int(piece["_remake"])} if piece.get("_remake") and piece.get("source") else {}),
             "dry_run": True, "plan": {"draw_id": aid, "max_redraws": MAX_REDRAWS, "steps": steps}}
 
 

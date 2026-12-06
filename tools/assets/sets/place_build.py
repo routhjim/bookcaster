@@ -3160,13 +3160,19 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
 
 def with_looks(pieces: list, looks: dict) -> list:
     """Each piece the set check found unlike its drawing (story_keys set_like) given its shape in the drawing's own
-    words: its look's first part replaced, the rest (its period) kept; a new look is a new piece to make. Its own
-    picture from the sheet is dropped with it, the words are what it is made from now."""
+    words: its look's first part replaced, the rest (its period) kept; a new look is a new piece to make. One with
+    its own picture cut from the sheet keeps that and its look, and is drawn from the picture again ("_remake")."""
     out = []
     for p in pieces:
         lk = looks.get(p.get("id"))
         if not lk or not isinstance(lk, str):
             out.append(p)
+            continue
+        if p.get("source") and Path(str(p["source"])).exists():
+            # (a thing with its own picture cut from the drawing is made again from that picture, drawn anew: its
+            # words are no better than the picture they were read from, and made from them it was some other
+            # thing of its name, 12-05)
+            out.append(dict(p, _remake=max(1, int(p.get("_remake") or 0))))
             continue
         rest = str(p.get("look") or "").split(";", 1)
         q = dict(p, look=lk.rstrip(". ") + (";" + rest[1] if len(rest) > 1 else ""), _look_drawn=True)
