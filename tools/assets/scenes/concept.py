@@ -232,6 +232,10 @@ CLEAN_ASK = ("Does this picture show anything other than one flat wall surface s
              "cabinet, door, floor, ceiling, pipe, cable or other object? Answer yes or no.")
 NOBODY_ASK = ("Is there any person anywhere in this picture, however small or far off, or a figure standing or sitting? "
               "Answer yes or no.")
+# (a thing drawn alone from its cut: the redraw is told to leave the other things out, and does not always)
+ALONE_ASK = ("This picture should show one single {n}, alone. Does it also show another piece of furniture or another "
+             "large separate object beside it, behind it, under it or joined to it (a chair, a bench, a table, a "
+             "cabinet, a person)? Parts of the {n} itself and small things lying on it do not count. Answer yes or no.")
 BARE = {"walls": "bare stretch of wall with nothing on it or in front of it",
         "floor": "bare stretch of floor with nothing standing on it"}
 
@@ -1418,6 +1422,15 @@ def main():
         ans = str((r.get("c") or {}).get("who") or "").strip().lower()
         print(json.dumps({"picture": sys.argv[2], "someone": ans}))
         sys.exit(0 if ans.startswith("n") else 1)
+    if sys.argv[1] == "--alone":             # concept.py --alone PICTURE NAME: exit 0 when it shows that thing alone
+        try:
+            r = CH.vl_ask([{"id": "c", "image": sys.argv[2], "max_new_tokens": 4,
+                            "ask": {"more": ALONE_ASK.format(n=sys.argv[3])}}])
+        finally:
+            CH.vl_close()
+        ans = str((r.get("c") or {}).get("more") or "").strip().lower()
+        print(json.dumps({"picture": sys.argv[2], "name": sys.argv[3], "more": ans}))
+        sys.exit(1 if ans.startswith("y") else 0)
     if sys.argv[1] == "--map":               # concept.py --map MAP.png PLACES.json OUT.json [KEY.png]: a ground map read
         sys.path.insert(0, str(HERE.parent / "places"))
         import numpy as np

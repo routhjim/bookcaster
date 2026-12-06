@@ -477,7 +477,9 @@ def cut_mark(path) -> str:
         return ""
     # (and of what it is drawn without, scenes/concept.py cut: the same cut drawn without its chair is another thing)
     wo = q.with_suffix(".without.txt")
-    wo = wo.read_bytes() if wo.exists() else b""
+    # (" alone": made since such a drawing is looked at for other things, generate.py not_alone; one made before is
+    # made again)
+    wo = wo.read_bytes() + b" alone" if wo.exists() else b""
     key += (wo,)
     if key not in _CUT_MARKS:
         _CUT_MARKS[key] = hashlib.sha1(q.read_bytes() + wo).hexdigest()[:6]
