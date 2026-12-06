@@ -3437,7 +3437,7 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
                                                 round(z_, 3)],
                  "lumens": round((INSIDE_FILL_LM if dark else INSIDE_FILL_LM * 2) * k_),
                  "kelvin": fill_k or (INSIDE_FILL_K if dark else 4500),
-                 "radius_m": round(max(8.8, 1.5 * z_), 1), "source_radius_m": 0.3, "shadows": True}
+                 "radius_m": round(max(8.8, 1.5 * z_), 1), "source_radius_m": 0.3, "shadows": True, "fill": True}
                 for i in range(nx) for j in range(ny)]
         # ... and a little haze in the air: lamp light is seen in it, and the far wall stands back from the near things
         out["lights"] = [{"type": "sky", "intensity": INSIDE_SKY}, dict(INSIDE_HAZE)] + own + w["lights"] + fill
@@ -3619,9 +3619,13 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
     light, a lamp, a lantern) shines from where it stands, the room's light shared among them (room_light then
     adds none). A grid of lights under the ceiling stood for them before, in no place the drawing has a light, and
     the quarters' two warm ceiling lights were two dark plates (12-05). -> the lights added."""
-    if not any(w.get("kind") == "ceiling" for w in out.get("structure") or []):
+    # (a room of its own structure, or a place indoors of a solid world: there its fill under the roof goes)
+    inside = bool((spec.get("_solid_world") or {}).get("inside"))
+    if not inside and not any(w.get("kind") == "ceiling" for w in out.get("structure") or []):
         return []
     W, D, H = out["size_m"]
+    if inside:
+        W, D = (float(v) for v in spec["_solid_world"]["stage_m"][:2])
     by = {p.get("id"): p for p in spec.get("pieces") or []}
     src = []
     for q in lay.get("pieces") or []:
@@ -3632,6 +3636,7 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
     if not src:
         return []
     each = max(ROOM_LIGHT_LM, ROOM_LM_M2 * W * D / len(src))
+    out["lights"] = [l for l in out.get("lights") or [] if not l.get("fill")]
     added = []
     for q, p in src:
         z0, hh = float(q.get("z_m") or 0.0), float((q.get("size_m") or [0, 0, 0.2])[2])
