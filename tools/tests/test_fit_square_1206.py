@@ -1,0 +1,27 @@
+"""12-06: a thing the room's measure has against a wall is fitted square to that wall. Turned to fill an outline
+half hidden by the hearth, the forge's bench stood at 55 degrees to its back wall, a metre out from it, beside the
+hearth it is drawn behind. Run: python tools/tests/test_fit_square_1206.py"""
+import math
+import sys
+from pathlib import Path
+A = Path(__file__).resolve().parents[1] / "assets"
+for sub in ("img3d", "sets", ""):
+    sys.path.insert(0, str(A / sub))
+import numpy as np  # noqa: E402
+import sheet_fit as SF  # noqa: E402
+
+walls = {"left": -3.0, "right": 3.0, "back": 5.0}
+rng = np.random.default_rng(1)
+pts = rng.uniform([-1.0, 3.8, 0.0], [0.6, 4.3, 0.9], (400, 3))          # a bench's seen points, out from the back wall
+ext = np.array([1.8, 1.0, 0.8])
+y, flat, deep = SF.yaws_for(ext, pts, walls)
+assert len(y) == SF.YAWS and flat is None and deep is None
+y, flat, deep = SF.yaws_for(ext, pts, walls, "back")
+assert [round(math.degrees(a)) for a in y] == [0, 90, 180, 270] and flat is None and deep is None
+# (a flat thing on a wall keeps its own two faces)
+thin = np.array([1.2, 0.05, 0.9])
+on = rng.uniform([-0.5, 4.9, 1.0], [0.5, 4.98, 1.8], (400, 3))
+y, flat, deep = SF.yaws_for(thin, on, walls, "back")
+assert len(y) == 2 and flat == "back"
+assert SF.AGAINST == {"north": "back", "west": "left", "east": "right"}
+print("ok a thing against a wall stands square to it")
