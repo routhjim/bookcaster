@@ -465,6 +465,21 @@ def lookup(piece, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted=F
                                       s["asset_id"]))
 
 
+_CUT_MARKS = {}
+
+
+def cut_mark(path) -> str:
+    """A short mark of a cut picture's own content ("" when it cannot be read)."""
+    q = Path(str(path))
+    try:
+        key = (str(q), q.stat().st_mtime_ns, q.stat().st_size)
+    except OSError:
+        return ""
+    if key not in _CUT_MARKS:
+        _CUT_MARKS[key] = hashlib.sha1(q.read_bytes()).hexdigest()[:6]
+    return _CUT_MARKS[key]
+
+
 def _asset_id(kind, look):
     h = hashlib.sha1(f"{kind}|{' '.join(_tokens(look))}".encode()).hexdigest()[:6]
     return f"{kind}_gen_{h}_01"
@@ -561,9 +576,14 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     d = K[kind]
     lit = piece.get("gives_light") is True           # (the director's: it burns or glows)
     thin_m = pole_thin_m(look) if d.get("sized_by") == "longest" else None
+    drawn_fit = piece.get("_drawn_fit") if piece.get("source") and (
+        piece.get("_drawn_fit") == "natural" or len(piece.get("_seen_size_m") or []) == 3) else None
     # (" cut": made from its place's drawing by the "cut" recipe, its own thing; one made before from a turnaround
     # sheet drawn from its words is another)
-    aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem + " cut" if piece.get("source") else "")
+    # (and the cut's own picture, by its bytes: a room drawn anew cuts other pictures under the same names, and
+    # another room's "s6" is another thing; by the name alone, the first one made stood for them all)
+    aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem + " cut " + cut_mark(piece["source"])
+                                  if piece.get("source") else "")
                     + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else "")
                     + (f" thin {thin_m}" if thin_m else "")
                     # (drawn without its kind's gloss: other words, another thing; the backed bench stays its own)
@@ -574,7 +594,11 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
                     + (" tinted 4" if (piece.get("_own_words") or piece.get("_sheet_said"))
                        and _lab_of_words(_tokens(piece.get("look") or "")) else "")
                     + (" fit " + " ".join(f"{float(v):.2f}" for v in piece["_seen_size_m"])
-                       if boxy(kind, K) and len(piece.get("_seen_size_m") or []) == 3 else ""))
+                       if boxy(kind, K) and len(piece.get("_seen_size_m") or []) == 3 else "")
+                    # (made from its own picture of its place's drawing: as its shape comes until it is fitted
+                    # there, then at its fit's size, each its own thing)
+                    + (" as it comes" if drawn_fit == "natural" else
+                       " own " + " ".join(f"{float(v):.2f}" for v in piece["_seen_size_m"]) if drawn_fit == "fitted" else ""))
     tools = Path(tools or HERE.parent)
     work = Path(work or (C.UE_HOME / "lab" / "img3d_props"))
     name = kind.replace("_", " ")
@@ -641,6 +665,16 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
             spec["fit_box"] = True
             if piece.get("_fit_lo"):            # (a thing that may be drawn in far to its width: a curtain panel)
                 spec["fit_k"] = [float(piece["_fit_lo"]), 1.6]
+    if drawn_fit == "natural" and "shell" not in str(d.get("made_as")):
+        # as its shape comes, its longest side its kind's or its picture's, kept as the generator turned it (its fit
+        # turns it: img3d/sheet_fit.py)
+        lng_ = float(max(seen) if seen and len(seen) == 3 else piece.get("longest_m") or max(d["size_m"]))
+        spec.update(size_m=[lng_, lng_, lng_], longest_m=round(lng_, 3), size_tolerance=1.0, yaw_deg=0)
+        spec.pop("fit_box", None)
+    elif drawn_fit == "fitted":
+        # at its fit's size every way, turned as it was when it was fitted
+        spec.update(size_m=[round(float(v), 3) for v in seen], fit_box=True, yaw_deg=0, size_tolerance=1.0)
+        spec.pop("longest_m", None)
     if lit:
         spec["regions"] = [dict(FIRE_REGION)]
     if piece.get("seats_abreast"):
@@ -830,6 +864,8 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
                       "on_fail": "re-draw with the next seed"})
     return {"kind": kind, "look": look, "size_m": d["size_m"], "want_m": spec["size_m"], "needs": needs,
             "asset_id": f"{aid}_tr",
+            # (made again, "_remake": drawn from a later seed; the same seed draws the same picture of its cut)
+            **({"remake": int(piece["_remake"])} if piece.get("_remake") and piece.get("source") else {}),
             "dry_run": True, "plan": {"draw_id": aid, "max_redraws": MAX_REDRAWS, "steps": steps}}
 
 

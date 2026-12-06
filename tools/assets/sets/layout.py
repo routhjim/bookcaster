@@ -616,11 +616,13 @@ def asset_items(S, spec, assets, key):
                 p[2] = it["on_z_m"]
             out.append({"asset": it["asset"], "position": p, "facing": it.get("facing", [0, -1]),
                         "name": it.get("name", it["asset"]), "on": it.get("on"), "hang": bool(it.get("hang")),
-                        "outside": bool(it.get("outside")), "world": bool(it.get("world"))})
+                        "outside": bool(it.get("outside")), "world": bool(it.get("world")),
+                        "as_made": bool(it.get("as_made"))})
     for o in out:
         a = assets[o["asset"]]
         yaw = yaw_from_facing(o["facing"])
-        if a.get("front"):                      # a mesh whose real front is not -Y: turn that front onto the facing
+        # (a thing stood by its fit, "as_made", faces as its mesh was turned onto its drawing: no front of its own)
+        if a.get("front") and not o.get("as_made"):   # a mesh whose real front is not -Y: turn that front onto the facing
             yaw += math.degrees(math.atan2(a["front"][1], a["front"][0])) + 90.0
         S.assets.append({"id": o["asset"], "name": o["name"], "path": a["ue_path"], "c": ue_pt(o["position"]),
                          "yaw": round(yaw, 3), "f": f"{key.capitalize()}",
