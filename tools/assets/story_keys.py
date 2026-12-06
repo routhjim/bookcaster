@@ -315,6 +315,7 @@ def even_surface(im):
 
 
 WARM_OFF = 0.12                  # a set's still this much warmer or cooler than its drawing (red over blue) is lit again
+WARM_STEP = 0.5                  # ... by this power of how far off it is, a build
 KELVIN_MUL = (0.5, 3.0)          # ... its lights' colour temperatures multiplied by this at most either way
 
 
@@ -2059,7 +2060,9 @@ class Story:
         if warm is not None:
             if abs(math.log(max(warm, 1e-3))) < math.log(1.0 + WARM_OFF):
                 return False
-            new = max(KELVIN_MUL[0], min(KELVIN_MUL[1], mul * warm))
+            # (by half the way, in ratio: a still's red over blue moves faster than its lights' colour does. Moved
+            # the whole way at once, an orange stable and forge stood blue-grey at the next build, 12-06)
+            new = max(KELVIN_MUL[0], min(KELVIN_MUL[1], mul * warm ** WARM_STEP))
             if abs(new - mul) < 0.03:
                 return False
             log(f"{place}: its set is {warm:.2f} times as warm as its drawing: its lights' colour moved by "

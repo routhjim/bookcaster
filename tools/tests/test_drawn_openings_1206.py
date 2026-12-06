@@ -38,7 +38,10 @@ assert [(d["side"], d["at_m"], d["width_m"], d["material"]) for d in r["doors"]]
     [("north", 0.54, 1.33, PB.DOORWAY_DARK)], r["doors"]
 assert not r["doors"][0].get("open") and r["windows"] == []
 # (the doorway and what is seen through it are no things of the room; the amphora beside it and the window are)
-assert [p["id"] for p in got] == ["s3", "s8"], [p["id"] for p in got]
+assert [p["id"] for p in got if not p.get("_doorway")] == ["s3", "s8"], [p["id"] for p in got]
+assert [p["id"] for p in got if p.get("_doorway")] == ["p5", "s19", "s9"] and len(got) == len(pieces)   # (marked, kept)
+import place_layout as _L  # noqa: E402
+assert _L.take_structure({"pieces": [dict(p, kind="work_piece", _fitted=True) for p in got]})[1] == ["p5", "s19", "s9"]
 assert plan["parts"][0]["doors"][0]["width_m"] == 2                 # (the plan given is not changed)
 print("ok a drawn doorway is a doorway in its wall")
 
@@ -52,7 +55,8 @@ assert PB.drawn_openings(plan, pieces, depth, f3) == (plan, pieces)
 f4 = {"things": {"a": ft(-3.2, 3.5, 0.98, 1.8, "back", 0.29), "b": ft(0, 0, 1, 1, None), "c": ft(1, 0, 1, 1, None)}}
 p4, g4 = PB.drawn_openings(plan, [pc("a", "open doorway to dark passage"), pc("b", "anvil"), pc("c", "table")], {}, f4)
 d = p4["parts"][0]["doors"][0]
-assert d["at_m"] - d["width_m"] / 2 >= -2.0 and abs(d["height_m"] - 2.09) < 1e-6 and len(g4) == 2, d
+assert d["at_m"] - d["width_m"] / 2 >= -2.0 and abs(d["height_m"] - 2.09) < 1e-6 and \
+    [p["id"] for p in g4 if not p.get("_doorway")] == ["b", "c"], d
 assert p4["parts"][0]["windows"] == room["windows"]                 # (no drawn window: the shell's windows stay)
 print("ok a doorway stays within its wall")
 

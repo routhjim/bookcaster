@@ -3128,7 +3128,11 @@ def drawn_openings(plan: dict, pieces: list, depth: dict | None, fit: dict | Non
         q["windows"] = []
     for i in sorted(gone):
         print(f"{i}: a doorway of the drawing's, or seen through one: in the wall, no thing of the room", file=sys.stderr)
-    return dict(plan, parts=[q if p is room else p for p in plan["parts"]]), [p for p in pieces if p.get("id") not in gone]
+    # (marked, not taken out here: the set's build leaves them out, place_layout.take_structure. Taken out here, they
+    # were no pieces when the models to fit were listed, their fits were dropped, and the next time through no
+    # doorway was found: the stable's doorway was cut one build and gone the next, 12-06)
+    return dict(plan, parts=[q if p is room else p for p in plan["parts"]]), \
+        [dict(p, _doorway=True) if p.get("id") in gone else p for p in pieces]
 
 
 def not_in_the_way(pieces: list, fit: dict | None) -> list:
