@@ -76,3 +76,20 @@ assert cls.set_light(st, "p", -0.6) and ev() == 6.26                    # (the n
 assert cls.set_light(st, "p", None) and ev() == 6.26                    # (... and starts from what was found)
 assert cls.set_light(st, "p", 9.0) and ev() == 8.0 and not cls.set_light(st, "p", 9.0)   # (its bound)
 print("ok exposure follows the drawing")
+
+# 12-06: and its lights' colour: a still warmer than its drawing is lit cooler, kept beside the exposure's shift
+(tmp / "set" / "spec.json").write_text(json.dumps({"exposure_ev100": 5.0, "lights": [
+    {"type": "sky"}, {"type": "point", "kelvin": 3400}, {"type": "point", "kelvin": 6000}]}))
+kel = lambda: [l.get("kelvin") for l in json.loads((tmp / "set" / "spec.json").read_text())["lights"]]  # noqa: E731
+assert not cls.set_colour(st, "p", None) and not cls.set_colour(st, "p", 1.08) and kel() == [None, 3400, 6000]
+assert cls.set_colour(st, "p", 1.86) and kel() == [None, 6324, 11160]
+assert cls.set_colour(st, "p", 0.9) is False                           # (near enough now)
+assert cls.set_colour(st, "p", 0.8) and kel() == [None, 5059, 8928]    # (from what each was built at)
+kept = json.loads((tmp / "set_light.json").read_text())
+assert kept["kelvin_mul"] == 1.488 and kept["ev_shift"] == 3.0, kept   # (both kept)
+(tmp / "set" / "spec.json").write_text(json.dumps({"lights": [{"type": "point", "kelvin": 3400}]}))
+assert cls.set_colour(st, "p", None) and kel() == [5059]
+from PIL import Image as _I  # noqa: E402
+_I.new("RGB", (64, 36), (200, 150, 100)).save(tmp / "w.png")
+assert abs(SK.warmth(tmp / "w.png") - 201 / 101) < 0.02
+print("ok lights' colour follows the drawing")

@@ -40,6 +40,7 @@ from __future__ import annotations
 import glob
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -311,6 +312,17 @@ def even_surface(im):
     parts = list(evened(slow).convert("L").resize((4, 4), Image.BOX).getdata())
     spread = (max(parts) - min(parts)) / max(1.0, sum(parts) / 16.0)
     return evened(g.resize((6, 6), Image.BOX).filter(ImageFilter.GaussianBlur(0.7)).resize((w, h), Image.BICUBIC)), spread
+
+
+WARM_OFF = 0.12                  # a set's still this much warmer or cooler than its drawing (red over blue) is lit again
+KELVIN_MUL = (0.5, 3.0)          # ... its lights' colour temperatures multiplied by this at most either way
+
+
+def warmth(png) -> float:
+    """A picture's middle red over its middle blue."""
+    from PIL import Image, ImageStat
+    r, _, b = ImageStat.Stat(Image.open(png).convert("RGB").resize((96, 54))).median
+    return (r + 1.0) / (b + 1.0)
 
 
 LIGHT_OFF_EV = 0.5               # a set's still this many stops lighter or darker than its drawing is exposed again
@@ -1945,9 +1957,12 @@ class Story:
             log(f"{place}: the place's world is missing: {(rep['world'] or {}).get('why')}")
             return False
         self.set_light(place, None)      # (as lit as its drawing: what earlier builds of it found, set first)
+        self.set_colour(place, None)
         if sh([PY, HERE / "sets" / "build_set.py", self.set_dir(place) / "spec.json"], d / "build_set.log"):
             return False
-        if self.set_light(place, self.light_off(place)):
+        # (both measured of the one still, before either is moved)
+        off, warm = self.light_off(place), self.colour_off(place)
+        if self.set_light(place, off) | self.set_colour(place, warm):
             if sh([PY, HERE / "sets" / "build_set.py", self.set_dir(place) / "spec.json"], d / "build_set.log"):
                 return False
             now = self.light_off(place)
@@ -2001,11 +2016,59 @@ class Story:
             log(f"{place}: its set is {off:+.1f} stop(s) from its drawing's light: exposure moved by {new - shift:+.1f} "
                 f"({new:+.1f} in all)")
             shift = new
-            keep.write_text(json.dumps({"ev_shift": round(shift, 2)}))
+            keep.write_text(json.dumps({**json.loads(keep.read_text() if keep.exists() else "{}"),
+                                        "ev_shift": round(shift, 2)}))
         if not shift:
             return False
         base = float(spec.get("_exposure_built", spec.get("exposure_ev100") or 5.0))
         spec.update(_exposure_built=base, exposure_ev100=round(base + shift, 2))
+        sp_p.write_text(json.dumps(spec, indent=1))
+        return True
+
+    def colour_off(self, place) -> float | None:
+        """How much warmer the set's drawing-eye still is than the place's drawing: its middle red over its middle
+        blue, over the drawing's (1.0: as warm), or None where there is nothing to compare."""
+        eye = next(iter(sorted((self.set_dir(place) / "ue").glob("*_wide_eye.png"))), None)
+        sheet = self.d(place) / "world_sheet.png"
+        if not eye or not sheet.exists():
+            return None
+        try:
+            return warmth(eye) / warmth(sheet)
+        except Exception as exc:             # (a measure that cannot be made changes nothing)
+            log(f"{place}: its set's colour was not measured ({type(exc).__name__}: {str(exc)[:100]})")
+            return None
+
+    def set_colour(self, place, warm) -> bool:
+        """The set's lights made cooler or warmer so its still is as warm as its drawing, as its exposure is moved
+        (set_light). warm None: what earlier builds found (set_light.json "kelvin_mul") is written into the set's
+        spec. warm a ratio: off by WARM_OFF or more, the lights' colour temperatures are all multiplied by it more
+        (within KELVIN_MUL), True then: the set is to be built again. (Each light's colour came from rules and
+        words: the stable and the forge, lit by flame lamps alone, stood orange where their drawings are tan and
+        grey, 12-06.)"""
+        d, sp_p = self.d(place), self.set_dir(place) / "spec.json"
+        keep = d / "set_light.json"
+        try:
+            kept = json.loads(keep.read_text()) if keep.exists() else {}
+            mul = float(kept.get("kelvin_mul") or 1.0)
+            spec = json.loads(sp_p.read_text())
+        except (OSError, ValueError):
+            return False
+        if warm is not None:
+            if abs(math.log(max(warm, 1e-3))) < math.log(1.0 + WARM_OFF):
+                return False
+            new = max(KELVIN_MUL[0], min(KELVIN_MUL[1], mul * warm))
+            if abs(new - mul) < 0.03:
+                return False
+            log(f"{place}: its set is {warm:.2f} times as warm as its drawing: its lights' colour moved by "
+                f"{new / mul:.2f} ({new:.2f} in all)")
+            mul = new
+            keep.write_text(json.dumps({**kept, "kelvin_mul": round(mul, 3)}))
+        if abs(mul - 1.0) < 0.03:
+            return False
+        for l in spec.get("lights") or []:
+            if isinstance(l.get("kelvin"), (int, float)):
+                base = float(l.get("_kelvin_built", l["kelvin"]))
+                l.update(_kelvin_built=base, kelvin=int(max(1500, min(12000, base * mul))))
         sp_p.write_text(json.dumps(spec, indent=1))
         return True
 
