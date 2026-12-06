@@ -316,10 +316,34 @@ def box_of(txt) -> list | None:
     return [x0, y0, x1, y1] if x1 - x0 > BOX_LEAST and y1 - y0 > BOX_LEAST else None
 
 
-def cut(concept: Path, box: list, dest: Path, margin: float = 0.03) -> str:
-    from PIL import Image
+HIDE_GREY = (128, 128, 128)   # the flat grey a cut's other things are covered with (refs/ref_draw.py cut_prompt)
+HIDE_INSIDE = 0.5             # another thing this much inside a cut's own box is covered in the cut
+
+
+def others_in(box: list, boxes: list) -> list:
+    """The boxes of the other, smaller things that lie in a thing's own box (HIDE_INSIDE of them or more): what
+    its cut shows that is not it."""
+    area = (box[2] - box[0]) * (box[3] - box[1])
+    out = []
+    for b in boxes:
+        a = (b[2] - b[0]) * (b[3] - b[1])
+        w, h = min(box[2], b[2]) - max(box[0], b[0]), min(box[3], b[3]) - max(box[1], b[1])
+        if a > 0 and a < area and w > 0 and h > 0 and w * h >= HIDE_INSIDE * a and box_iou(box, b) < SHARED_IOU:
+            out.append(b)
+    return out
+
+
+def cut(concept: Path, box: list, dest: Path, margin: float = 0.03, hide: list | None = None) -> str:
+    """A thing's own picture, cut from its place's drawing by its box. hide: the boxes of other things in it,
+    covered with flat grey: the thing is drawn alone from this picture, and with a hangar's fighter standing
+    before its window, the window was drawn and shaped with a fighter on it (12-05)."""
+    from PIL import Image, ImageDraw
     im = Image.open(concept).convert("RGB")
     w, h = im.size
+    if hide:
+        dr = ImageDraw.Draw(im)
+        for b in hide:
+            dr.rectangle([b[0] * w, b[1] * h, b[2] * w, b[3] * h], fill=HIDE_GREY)
     x0, y0, x1, y1 = box
     im.crop((int(max(0, x0 - margin) * w), int(max(0, y0 - margin) * h), int(min(1, x1 + margin) * w),
              int(min(1, y1 + margin) * h))).save(dest)
@@ -990,10 +1014,11 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
          # hatch was not, the scale came from its beds and curtain, and the cabin measured 10 m deep, 3.9 m high, 12-05)
          "_spec_kinds": {**{p["id"]: ("door" if p.get("kind") == "work_piece" and _door_words(p.get("look")) else p.get("kind"))
                             for p in pieces}, **{t["id"]: "work_piece" for t in own}}}, indent=1))
+    every = [t["box"] for t in things] + [b for b in boxes.values() if b]     # (every thing's box, for the cuts)
     for t in own:                            # (each cut out for itself: what it is made from)
         if not any(box_iou(t["box"], q) >= SHARED_IOU for q in taken):
             taken.append(t["box"])
-            out[t["id"]] = cut(Path(picture), t["box"], out_dir / f"{t['id']}.png")
+            out[t["id"]] = cut(Path(picture), t["box"], out_dir / f"{t['id']}.png", hide=others_in(t["box"], every))
     for p in pieces:
         box = boxes.get(p["id"])
         if not box:
@@ -1008,7 +1033,7 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
         if not PROP_AREA[0] <= area <= CUT_MOST or any(box_iou(box, t) >= SHARED_IOU for t in taken):
             continue                         # (two pieces are never made from one part of the picture)
         taken.append(box)
-        out[p["id"]] = cut(Path(picture), box, out_dir / f"{p['id']}.png")
+        out[p["id"]] = cut(Path(picture), box, out_dir / f"{p['id']}.png", hide=others_in(box, every))
     return out
 
 

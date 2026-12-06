@@ -197,3 +197,17 @@ print("ok which thing a piece is")
 # a room stood by its drawing's own things: no rule remakes a kind of thing from words after
 assert PB.drawn_first({"things": {"a": {}, "b": {}, "c": {}}}) and not PB.drawn_first({"things": {"a": {}}}) and not PB.drawn_first(None)
 print("ok drawn first")
+
+# a thing's cut shows it alone: the other, smaller things inside its box are covered (a hangar's window was drawn
+# and shaped with the fighter that stood before it); a bigger thing behind it, and its own box, are not
+win, ship, lamp, wall = [0.2, 0.2, 0.8, 0.6], [0.25, 0.4, 0.5, 0.7], [0.9, 0.1, 0.95, 0.2], [0.0, 0.0, 1.0, 0.9]
+assert CO.others_in(win, [win, ship, lamp, wall, [0.21, 0.2, 0.8, 0.6]]) == [ship]
+assert CO.others_in(ship, [win, ship, lamp, wall]) == []
+d4 = Path(tempfile.mkdtemp())
+Image.new("RGB", (100, 100), (200, 30, 30)).save(d4 / "p.png")
+CO.cut(d4 / "p.png", win, d4 / "a.png", hide=[ship])
+a = Image.open(d4 / "a.png")
+assert a.getpixel((15, 30)) == CO.HIDE_GREY and a.getpixel((50, 10)) == (200, 30, 30), (a.size, a.getpixel((15, 30)))
+CO.cut(d4 / "p.png", win, d4 / "b.png")
+assert Image.open(d4 / "b.png").getpixel((15, 30)) == (200, 30, 30)
+print("ok a cut shows its thing alone")
