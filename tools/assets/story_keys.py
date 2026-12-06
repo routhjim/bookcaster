@@ -274,6 +274,8 @@ def line(station: str, kind: str, jid: str, logf: Path, cmd: list, env=None) -> 
         time.sleep(30)
 
 
+LIGHT_OFF_EV = 0.5               # a set's still this many stops lighter or darker than its drawing is exposed again
+LIGHT_SHIFT_MOST = 3.0           # ... its exposure moved from the rules' by this much at most
 LLM_NEED_GB = 96                 # what the directing model needs free to start (tts_reader/animate.py STRATA_NEED_GB)
 
 
@@ -1846,8 +1848,14 @@ class Story:
         if "world" in rep and not (rep["world"] or {}).get("world"):    # a place in the open without its land and sky
             log(f"{place}: the place's world is missing: {(rep['world'] or {}).get('why')}")
             return False
+        self.set_light(place, None)      # (as lit as its drawing: what earlier builds of it found, set first)
         if sh([PY, HERE / "sets" / "build_set.py", self.set_dir(place) / "spec.json"], d / "build_set.log"):
             return False
+        if self.set_light(place, self.light_off(place)):
+            if sh([PY, HERE / "sets" / "build_set.py", self.set_dir(place) / "spec.json"], d / "build_set.log"):
+                return False
+            now = self.light_off(place)
+            log(f"{place}: built again at that exposure: now {now if now is not None else 0.0:+.1f} stop(s) from its drawing")
         # a set whose own stills are nearly black is no set to stage in (three rooms lit only by a sky light that
         # does not reach inside staged every shot black, 11-16)
         from PIL import Image
@@ -1857,6 +1865,52 @@ class Story:
             log(f"{place}: the set's own stills are nearly black (brightest {max(lums):.1f} of 255)")
             return False
         self.wide_check(place)
+        return True
+
+    def light_off(self, place) -> float | None:
+        """By how many stops the set's drawing-eye still is lighter than the place's drawing (sets/set_match.py
+        ev_off), or None where there is nothing to compare."""
+        eye = next(iter(sorted((self.set_dir(place) / "ue").glob("*_wide_eye.png"))), None)
+        sheet = self.d(place) / "world_sheet.png"
+        if not eye or not sheet.exists():
+            return None
+        try:
+            sys.path.insert(0, str(HERE / "sets"))
+            import set_match as SM
+            return SM.ev_off(sheet, eye)
+        except Exception as exc:             # (a measure that cannot be made changes nothing)
+            log(f"{place}: its set's light was not measured ({type(exc).__name__}: {str(exc)[:100]})")
+            return None
+
+    def set_light(self, place, off) -> bool:
+        """The set's exposure moved so its still is as light as its drawing. off None: the shift earlier builds
+        found (set_light.json) is written into the set's spec. off a number of stops: when it is LIGHT_OFF_EV or
+        more, the kept shift moves by it (LIGHT_SHIFT_MOST at most either way) and is written; True then: the
+        set is to be built again. (The rules lit each room by its kind and its words: one hall stood two stops
+        lighter than its drawing, one cabin half a stop darker, 12-05. The lights stay as they are: the eye's
+        exposure moves.)"""
+        d, sp_p = self.d(place), self.set_dir(place) / "spec.json"
+        keep = d / "set_light.json"
+        try:
+            shift = float(json.loads(keep.read_text()).get("ev_shift") or 0.0) if keep.exists() else 0.0
+            spec = json.loads(sp_p.read_text())
+        except (OSError, ValueError):
+            return False
+        if off is not None:
+            if abs(off) < LIGHT_OFF_EV:
+                return False
+            new = max(-LIGHT_SHIFT_MOST, min(LIGHT_SHIFT_MOST, shift + off))
+            if abs(new - shift) < 0.05:
+                return False
+            log(f"{place}: its set is {off:+.1f} stop(s) from its drawing's light: exposure moved by {new - shift:+.1f} "
+                f"({new:+.1f} in all)")
+            shift = new
+            keep.write_text(json.dumps({"ev_shift": round(shift, 2)}))
+        if not shift:
+            return False
+        base = float(spec.get("_exposure_built", spec.get("exposure_ev100") or 5.0))
+        spec.update(_exposure_built=base, exposure_ev100=round(base + shift, 2))
+        sp_p.write_text(json.dumps(spec, indent=1))
         return True
 
     def wide_check(self, place) -> dict:
