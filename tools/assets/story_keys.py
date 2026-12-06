@@ -870,6 +870,7 @@ FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: th
               "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
 FLAT_DRAWN_WORDS = ("The very {kind} that lies on the floor in the reference picture: the same pattern, the same "
                     "colours, as worn and as dark.")
+FLAT_FROM_CUT = False
 FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
 DEPTH_REV = 1              # 1: the back wall where the far points pile up, not past an open doorway
@@ -1752,7 +1753,9 @@ class Story:
                                       period=f", {per}" if per else "")
             # (the very one its room's drawing shows, drawn from its own picture there: by its words the king's
             # hall's red and gold patterned rug lay as a plain brown mat, 12-06)
-            src = p.get("source") if p.get("source") and Path(str(p["source"])).exists() else None
+            # (12-06, later: off again, FLAT_FROM_CUT. Drawn with its cut beside the words, the picture kept the cut's
+            # slant and whatever stood on the rug: the study's rug, right by its words, lay as a skewed part of one)
+            src = p.get("source") if FLAT_FROM_CUT and p.get("source") and Path(str(p["source"])).exists() else None
             if src:
                 words = FLAT_DRAWN_WORDS.format(kind=str(p["kind"]).replace("_", " ")) + " " + words
             pid = f"flat_{self.prefix}_{self.places[place]['slug']}_{p['id']}_" + hashlib.sha1(
