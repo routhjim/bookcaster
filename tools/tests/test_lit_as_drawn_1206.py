@@ -63,3 +63,19 @@ sp = {"pieces": [{"id": "s10", "kind": "work_piece", "look": "window, wood frame
 out, gone = L.take_structure(sp)
 assert gone == ["p9"] and [p["id"] for p in out["pieces"]] == ["s10", "p1"], gone
 print("ok a fitted window is built")
+
+# another thing a third inside a cut's box is covered in it; one that would cover much of the thing itself is not
+sys.path.insert(0, str(A / "scenes"))
+import concept as CO  # noqa: E402
+bench, stool, rope, cloth = [0.0, 0.604, 0.222, 0.951], [0.187, 0.656, 0.285, 0.856], [0.196, 0.021, 0.252, 0.431], \
+    [0.021, 0.02, 0.212, 0.466]
+assert CO.others_in(bench, [bench, stool, rope, cloth]) == [stool] and CO.others_in(cloth, [bench, stool, rope, cloth]) == [rope]
+assert CO.others_in(stool, [bench, stool]) == [] and CO.others_in([0, 0, 0.4, 0.4], [[0.05, 0.0, 0.4, 0.38]]) == []
+print("ok a neighbour partly in a cut is covered")
+
+# the plan's own string of lights goes once the drawing gives its things; the room's beams stay
+dr3 = {"drawn": [{"id": f"s{i}", "name": "x", "box": [0, 0, 1, 1]} for i in range(4)]}
+pl = {"parts": [{"kind": "room", "name": "r"}, {"kind": "lights", "name": "hanging oil lamps"},
+                {"kind": "lantern", "name": "stall lantern"}, {"kind": "pole", "name": "ceiling beam south"}]}
+assert [p["name"] for p in PB.plan_less_drawn(pl, dr3, {f"s{i}": 1 for i in range(4)})["parts"]] == ["r", "ceiling beam south"]
+print("ok the plan's dressing goes in a drawn room")

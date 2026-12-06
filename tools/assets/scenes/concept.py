@@ -317,7 +317,10 @@ def box_of(txt) -> list | None:
 
 
 HIDE_GREY = (128, 128, 128)   # the flat grey a cut's other things are covered with (refs/ref_draw.py cut_prompt)
-HIDE_INSIDE = 0.5             # another thing this much inside a cut's own box is covered in the cut
+# (a fifth, not a half: the stable's stool, a third inside its bench's box, was drawn onto the bench and made with it,
+# and its rope, a quarter inside its hung cloth's, hung there twice, 12-06)
+HIDE_INSIDE = 0.2             # another thing this much inside a cut's own box is covered in the cut
+HIDE_OWN_MOST = 0.3           # ... unless that covers more than this much of the thing itself
 
 
 def others_in(box: list, boxes: list) -> list:
@@ -328,7 +331,8 @@ def others_in(box: list, boxes: list) -> list:
     for b in boxes:
         a = (b[2] - b[0]) * (b[3] - b[1])
         w, h = min(box[2], b[2]) - max(box[0], b[0]), min(box[3], b[3]) - max(box[1], b[1])
-        if a > 0 and a < area and w > 0 and h > 0 and w * h >= HIDE_INSIDE * a and box_iou(box, b) < SHARED_IOU:
+        if a > 0 and a < area and w > 0 and h > 0 and HIDE_INSIDE * a <= w * h <= HIDE_OWN_MOST * area \
+                and box_iou(box, b) < SHARED_IOU:
             out.append(b)
     return out
 

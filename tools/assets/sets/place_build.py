@@ -3008,7 +3008,11 @@ def drawn_pieces(sp: dict, depth: dict | None, sources: dict | None) -> list:
 
 # the plan's plain solids that the drawing's own things stand for (stalls: a row of partitions, posts and troughs
 # guessed along a wall; a stable whose drawing has none had a post standing in the middle of its floor, 12-05)
-DRAWN_STANDS_FOR = ("block", "stalls") + PROP_KINDS
+# (and its dressing: a string of lights, a lantern, a garland the plan hung by its words. The stable's drawn lamps,
+# each made from its picture, hung beside the plan's own string of lamps, whose ends, above the measured roof, each
+# stood on a post from the floor, 12-06. The light is the drawn lights' then, drawn_lights)
+DRAWN_STANDS_FOR = ("block", "stalls", "garland", "lights", "lamp", "lantern", "jars", "sheaf", "banner", "flags") \
+    + PROP_KINDS
 WHERE_WORDS = {"left", "right", "north", "south", "east", "west", "upper", "lower", "mid", "middle", "far", "near",
                "back", "front", "centre", "center", "top", "bottom"}
 DRAWN_LEAST = 3                                # ... once the drawing has given this many things of its own
@@ -3047,7 +3051,7 @@ OPENING_NAME = re.compile(r"\b(doorways?|doorframes?|archways?|passage(?:way)?s?
 WINDOW_NAME = re.compile(r"\bwindows?\b")
 FIT_SIDE = {"left": "west", "back": "north", "right": "east"}
 DOORWAY_M = ((0.6, 3.0), (1.6, 3.2))     # a drawn doorway's width and height kept within these
-DOORWAY_DARK = "window_dark"             # what stands in it: the dark beyond, set a little into the wall
+DOORWAY_DARK = "doorway_dark"            # what stands in it: the dark beyond, set a little into the wall
 
 
 def _thing_head(p: dict) -> str:
