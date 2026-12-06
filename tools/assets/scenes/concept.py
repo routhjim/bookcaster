@@ -688,12 +688,121 @@ def _kind_volume(kind) -> float:
         return 0.0
 
 
+THING_AREA_LEAST = 0.001   # a drawn thing the story's words do not name is made when it is this share of the sheet
+SAME_THING_IOU = 0.5       # a piece's own box and a drawn thing's this alike: the piece is that thing
+ROOM_WORDS = {"wall", "walls", "floor", "ceiling", "roof", "room", "corner", "left", "right", "back", "front",
+              "side", "the", "and", "with", "two", "three", "pair", "one"}
+SAID_M = re.compile(r"(\d+(?:\.\d+)?)\s*m\b\s*(tall|high|long|wide|diameter|across|deep)?", re.I)
+
+
+def _words(txt) -> set:
+    return {w for w in re.findall(r"[a-z]+", str(txt or "").lower()) if len(w) > 2} - ROOM_WORDS
+
+
+def thing_heads(name: str) -> set:
+    """A drawn thing's own nouns: the last word of its name, of each of its names ("wall shelf or table" -> shelf,
+    table; "bunk bed with two mattresses" -> bed)."""
+    out = set()
+    for part in re.split(r"\bor\b|/", str(name or "").lower()):
+        part = re.sub(r"^\s*(?:a |the )?(?:pair|set|stack|pile|row|group|bundle|heap|couple) of\b", "", part)
+        w = re.findall(r"[a-z]+", re.split(r"\b(?:with|of|for|on|in)\b", part, 1)[0])
+        if w:
+            out.add(w[-1])
+    return out
+
+
+def sheet_inventory(shows: list) -> list:
+    """What a sheet was read to show, thing by thing ("Hanging curtain; 1; middle distance, right; about 2 m tall,
+    1 m wide; fabric, grey." -> {"name", "n", "where", "said_m", "said_dim", "words"}): the lines of one name are
+    one thing, that many times. The room's own parts (a wall, a ceiling) are no things."""
+    out = {}
+    for ln in shows or []:
+        part = [x.strip() for x in str(ln).split(";")]
+        name = re.sub(r"\s+", " ", part[0].lower().replace("/", " or ")).strip().rstrip(".")
+        if not thing_name(name) or len(name) >= 40 or ROOM_OWN.search(name) and not thing_heads(name) - {"wall", "floor", "ceiling", "roof"}:
+            continue
+        m = SAID_M.search(part[3]) if len(part) > 3 else None
+        n = int(part[1]) if len(part) > 1 and part[1].isdigit() else 1
+        if name in out:
+            out[name]["n"] += n
+            out[name]["wheres"].append(part[2] if len(part) > 2 else "")
+            continue
+        out[name] = {"name": name, "n": n, "where": part[2] if len(part) > 2 else "",
+                     "wheres": [part[2] if len(part) > 2 else ""],
+                     "said_m": float(m.group(1)) if m else None,
+                     "said_dim": ("h" if m and (m.group(2) or "").lower() in ("tall", "high") else "longest") if m else None,
+                     "words": part[4].rstrip(". ") if len(part) > 4 else ""}
+    return list(out.values())
+
+
+def piece_words(p: dict, kinds: dict) -> set:
+    """The words a piece of the story is known by: its kind's and its look's first words ("lightweight moulded
+    plastic stool with no back, grey" -> lightweight, moulded, plastic, stool)."""
+    k = kinds.get(p.get("kind")) or {}
+    first = re.split(r"\b(?:with|of|that|for)\b", str(p.get("look") or "").split(",")[0].lower(), 1)[0]
+    return _words(" ".join([str(p.get("kind") or "").replace("_", " "), first] + list(k.get("synonyms") or [])))
+
+
+def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
+    """Everything the place's drawing shows, each with its box in it (the drawing as the list of what the place
+    holds; the story's pieces were the list before, and of the quarters' twelve drawn things two were built, its
+    stool, curtain, vent and boots among the rest, 12-05): [{"id" "s<n>", "name", "box", "where", "words",
+    "said_m", "said_dim", "of": the story's piece it is, "on": the drawn thing it lies on}]. A piece of the story
+    that is a drawn thing by its name takes that thing's box (boxes is filled with it)."""
+    js = Path(picture).with_suffix(".json")
+    try:
+        inv = sheet_inventory(json.loads(js.read_text()).get("shows"))
+    except (OSError, ValueError):
+        return []
+    if not inv:
+        return []
+    a = ask([{"id": f"_thing{i}", "image": str(picture), "max_new_tokens": 60 + 30 * t["n"], "max_side": BOX_SIDE,
+              "ask": {"boxes": ALL_BOX_ASK.format(n=t["name"])}} for i, t in enumerate(inv)])
+    things = []
+    for i, t in enumerate(inv):
+        bs = [b for b in boxes_of_list((a.get(f"_thing{i}") or {}).get("boxes"))
+              if (b[2] - b[0]) * (b[3] - b[1]) < WHOLE_SHARE]
+        for k, b in enumerate(sorted(bs[:max(1, t["n"])], key=lambda b: b[0])):
+            things.append({"id": f"s{len(things) + 1}", "name": t["name"], "box": b,
+                           "where": t["wheres"][min(k, len(t["wheres"]) - 1)], "words": t["words"],
+                           "said_m": t["said_m"], "said_dim": t["said_dim"]})
+    # the story's piece each is: the one whose own box is its box; then, for a piece no box was found for, the
+    # drawn thing whose noun is among the piece's words
+    for t in things:
+        best = max(((box_iou(t["box"], b), pid) for pid, b in boxes.items() if b), default=(0.0, None))
+        if best[0] >= SAME_THING_IOU and not any(q.get("of") == best[1] for q in things):
+            t["of"] = best[1]
+    try:
+        kinds = json.loads((HERE.parent / "places" / "piece_kinds.json").read_text())["kinds"]
+    except (OSError, ValueError, KeyError):
+        kinds = {}
+    for p in pieces:
+        if any(t.get("of") == p["id"] for t in things):
+            continue
+        # (a piece whose own box is no drawn thing's is where the drawn thing of its name is too: the list of the
+        # drawing's things, read from the drawing, is found in it surer than the story's words for them)
+        t = next((t for t in things if not t.get("of") and thing_heads(t["name"]) & piece_words(p, kinds)), None)
+        if t:
+            t["of"] = p["id"]
+            boxes[p["id"]] = t["box"]
+    # a thing drawn lying on another ("left on lower bunk", "on shelf") is in that one's own picture
+    for t in things:
+        m = re.search(r"\bon\b(.*)$", str(t.get("where") or "").lower())
+        if not m:
+            continue
+        host = next((q for q in things if q is not t and _words(q["name"]) & _words(m.group(1))), None)
+        if host:
+            t["on"] = host["id"]
+    return things
+
+
 def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     """{piece id: file}: each piece of a place cut out of the place's own drawn sheet, where the sheet shows it:
     the picture its shape is made from (drawn anew from its words alone, a thing was some such thing, not the one
     the place was drawn with). A piece the sheet does not show, or shows as most of the picture, has none."""
+    # (a thing taken from the drawing itself before, "_drawn", is looked for again with the drawing's things, below)
     pieces = [p for p in spec.get("pieces") or [] if isinstance(p, dict) and p.get("id") and plain_name(p)
-              and p.get("kind") not in ("bystander", "terrain")]
+              and p.get("kind") not in ("bystander", "terrain") and not p.get("_drawn")]
     if not Path(picture).exists() or not pieces:
         return {}
     names = asked_names(pieces)
@@ -740,6 +849,10 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     # (a box of nearly the whole picture is no thing's: asked for "the picture" on the study's mantel, the desktop's
     # model boxed the drawing itself, 12-04)
     boxes = {k: b for k, b in boxes.items() if not b or (b[2] - b[0]) * (b[3] - b[1]) < WHOLE_SHARE}
+    things = drawn_things(Path(picture), ask, pieces, boxes)
+    # (a drawn thing that is no piece of the story's, and lies on no other drawn thing, is a thing of the place)
+    own = [t for t in things if not t.get("of") and not t.get("on")
+           and (t["box"][2] - t["box"][0]) * (t["box"][3] - t["box"][1]) >= THING_AREA_LEAST]
     # ("the same box": nearly one box, by their overlap over their union; by the overlap over the smaller one a
     # lamp's box inside its desk's, the desk's inside the rug's, was "the same", and one reading of the study's
     # sheet kept no box at all, 12-04)
@@ -783,11 +896,17 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
          # "stone hearth" had its forge fire's box, was neither measured nor unseen, and stood a second hearth
          # before the camera)
          "unseen": sorted(p["id"] for p in pieces if not boxes.get(p["id"]) or p["id"] in twins),
-         "spec": {k: {"box": b} for k, b in boxes.items() if b and k not in shared},
+         "spec": {**{k: {"box": b} for k, b in boxes.items() if b and k not in shared},
+                  **{t["id"]: {"box": t["box"]} for t in own}},
+         "things": things,
          # (a work piece the words call a door or a hatch is a door to the measure: it sets the scale. The quarters'
          # hatch was not, the scale came from its beds and curtain, and the cabin measured 10 m deep, 3.9 m high, 12-05)
-         "_spec_kinds": {p["id"]: ("door" if p.get("kind") == "work_piece" and _door_words(p.get("look")) else p.get("kind"))
-                         for p in pieces}}, indent=1))
+         "_spec_kinds": {**{p["id"]: ("door" if p.get("kind") == "work_piece" and _door_words(p.get("look")) else p.get("kind"))
+                            for p in pieces}, **{t["id"]: "work_piece" for t in own}}}, indent=1))
+    for t in own:                            # (each cut out for itself: what it is made from)
+        if not any(box_iou(t["box"], q) >= SHARED_IOU for q in taken):
+            taken.append(t["box"])
+            out[t["id"]] = cut(Path(picture), t["box"], out_dir / f"{t['id']}.png")
     for p in pieces:
         box = boxes.get(p["id"])
         if not box:

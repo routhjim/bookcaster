@@ -766,7 +766,8 @@ FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: th
 FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
 DEPTH_REV = 1              # 1: the back wall where the far points pile up, not past an open doorway
-SHEET_CUT_REV = 22         # 22: a cut holding another thing is used (drawn alone from it); 21: a work piece called a door or hatch measures as a door; 20: of two kinds in one box the bigger keeps it; 19: a thing given an earlier one of its kind's box is unseen (drawn as it); 18: unseen = no box found; 17: the pieces the sheet does not show kept (unseen); 16: a thing above the horizon measured hung (depth); 15: label digits not read as numbers, small boxes kept, whole-picture boxes dropped; 14: 13 reverted (asked by kind again); 12: short group answers asked again; 11: seats' facing asked; 10: 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
+SHEET_FIT_REV = 1           # raised when the fitting changes, so each sheet's things are fitted again by it
+SHEET_CUT_REV = 23         # 22: a cut holding another thing is used (drawn alone from it); 21: a work piece called a door or hatch measures as a door; 20: of two kinds in one box the bigger keeps it; 19: a thing given an earlier one of its kind's box is unseen (drawn as it); 18: unseen = no box found; 17: the pieces the sheet does not show kept (unseen); 16: a thing above the horizon measured hung (depth); 15: label digits not read as numbers, small boxes kept, whole-picture boxes dropped; 14: 13 reverted (asked by kind again); 12: short group answers asked again; 11: seats' facing asked; 10: 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
 #                            4: every box kept, for the sheet to be measured (12-04)
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
@@ -1536,7 +1537,9 @@ class Story:
             (["--sheet-looks", d / "world_sheet_looks.json"] if (d / "world_sheet_looks.json").exists()
              and "--world-plan" in [str(x) for x in con] else []) + \
             (["--sheet-depth", d / "world_sheet_depth.json"] if (d / "world_sheet_depth.json").exists()
-             and "--world-plan" in [str(x) for x in con] else [])
+             and "--world-plan" in [str(x) for x in con] else []) + \
+            (["--sheet-fit", d / "world_sheet_fit.json"] if (d / "world_sheet_fit.json").exists()
+             and (d / "world_sheet_depth.json").exists() and "--world-plan" in [str(x) for x in con] else [])
         return sh([PY, HERE / "sets" / "place_build.py", d / "place_spec.json", self.places[place]["set"]] + con
                   + drs + sty + sol + srp + list(extra), d / "place_build.log")
 
@@ -1627,7 +1630,9 @@ class Story:
         out.unlink(missing_ok=True)                      # (the list is made of the pieces as built without it)
         if self._build(place, "--emit", d / "place_spec_c.json"):
             return
-        ids = sorted(str(p.get("id")) + "|" + str(p.get("look")) for p in json.loads((d / "place_spec_c.json").read_text()).get("pieces") or [])
+        # (the things taken from the drawing itself, "_drawn", are no part of the list they are looked for by)
+        ids = sorted(str(p.get("id")) + "|" + str(p.get("look")) for p in json.loads((d / "place_spec_c.json").read_text()).get("pieces") or []
+                     if not p.get("_drawn"))
         # (SHEET_CUT_REV: raised when the cutting changes, so a sheet's pieces are cut again by it)
         tag = hashlib.sha1((sheet.read_bytes()[:65536] + "\n".join(ids + [f"rev {SHEET_CUT_REV}"]).encode())).hexdigest()[:10]
         kept = d / f"world_sheet_props.{tag}.json"
@@ -1638,6 +1643,53 @@ class Story:
             shutil.copy2(kept, out)
             log(f"{place}: {len(json.loads(out.read_text()))} piece(s) are shaped from their own picture in its sheet")
         self.sheet_depth(place, kept.with_suffix("") / "boxes.json")
+        # (the things' fits kept with the sheet's cuts: a sheet read anew is fitted anew)
+        fitk = kept.with_suffix("") / f"fit{SHEET_FIT_REV}.json"
+        if fitk.exists() and (d / "world_sheet_depth.json").exists():
+            shutil.copy2(fitk, d / "world_sheet_fit.json")
+        else:
+            (d / "world_sheet_fit.json").unlink(missing_ok=True)
+        self._fit_kept = getattr(self, "_fit_kept", {})
+        self._fit_kept[place] = fitk
+
+    def sheet_fit(self, place) -> bool:
+        """Each made thing of a room stood where the room's drawing has it (img3d/sheet_fit.py at the image station:
+        its model turned, sized and placed on its own outline in the drawing and on the drawing's points), into
+        world_sheet_fit.json, which the set builder stands the things by (sets/place_build.py fitted_pieces,
+        as_fitted). A thing is fitted once for its box in the sheet and its look. -> whether any was fitted now
+        (its size is then its fit's: the pieces are looked through again, and one made at another size made at it)."""
+        d = self.d(place)
+        fitk = getattr(self, "_fit_kept", {}).get(place)
+        dep, out, models = d / "world_sheet_depth.json", d / "world_sheet_fit.json", d / "world_sheet_models.json"
+        if not fitk or not dep.exists() or not (d / "world_sheet.png").exists():
+            return False
+        models.unlink(missing_ok=True)
+        if self._build(place, "--models-out", models) or not models.exists():
+            return False
+        want = json.loads(models.read_text()).get("things") or {}
+        try:
+            have = json.loads(fitk.read_text()).get("things") or {}
+        except (OSError, ValueError):
+            have = {}
+        key = lambda t: json.dumps([t.get("box"), t.get("look")])   # noqa: E731
+        have = {k: t for k, t in have.items() if k in want and t.get("_key") == key(want[k])}
+        todo = {k: t for k, t in want.items() if k not in have}
+        if todo:
+            part, tj = d / "world_sheet_fit.part.json", d / "world_sheet_fit.todo.json"
+            part.unlink(missing_ok=True)
+            tj.write_text(json.dumps({"things": todo}, indent=1))
+            py = os.environ.get("ASSETS_SHELL_PY") or PY
+            line(C.IMAGE_STATION, "shape", f"sheet_fit_{self.places[place]['slug']}", d / "world_sheet_fit.log",
+                 [py, HERE / "img3d" / "sheet_fit.py", d / "world_sheet.png", dep, tj, part])
+            try:
+                got = json.loads(part.read_text()).get("things") or {}
+            except (OSError, ValueError):
+                got = {}
+            have.update({k: dict(t, _key=key(todo[k])) for k, t in got.items() if k in todo})
+            log(f"{place}: {len(got)} of {len(todo)} thing(s) stood on the drawing by their models (world_sheet_fit.log)")
+        fitk.write_text(json.dumps({"things": have, "frame": "set"}, indent=1))
+        shutil.copy2(fitk, out)
+        return bool(todo)
 
     def sheet_yaw(self, place, png):
         """How far a room's sheet turns its back wall from square to the eye (degrees, img3d/concept_depth.py on the
@@ -1684,6 +1736,7 @@ class Story:
                 dp["boxes"].update({f"_window{i}": w["box"] for i, w in enumerate(bj.get("seen") or []) if w.get("box")})
                 dp["facings"] = bj.get("facing") or {}        # (which way each seat faces, as the drawing has it)
                 dp["unseen"] = bj.get("unseen") or []         # (the pieces the drawing does not show)
+                dp["drawn"] = bj.get("things") or []          # (everything the drawing shows, thing by thing)
             except (OSError, ValueError):
                 pass
             out.write_text(json.dumps(dp, indent=1))
@@ -1702,6 +1755,11 @@ class Story:
             self.flat_pieces(place)
             self._build(place, "--emit", d / "place_spec_c.json")
             rc = sh([PY, HERE / "places" / "generate.py", d / "place_spec_c.json"], d / "generate.log")
+            if self.sheet_fit(place):
+                # (each thing's size is its fit's now, and the room's scale its things': one made at another size
+                # is made at it)
+                self._build(place, "--emit", d / "place_spec_c.json")
+                rc = sh([PY, HERE / "places" / "generate.py", d / "place_spec_c.json"], d / "generate.log")
             if not rc:
                 return True
             log(f"{place}: some pieces were not made from their pictures (generate.log); those are built from plain solids")
