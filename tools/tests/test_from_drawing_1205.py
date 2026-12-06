@@ -1,0 +1,123 @@
+"""12-05: a room's drawing is the list of what the room holds. Of the quarters' twelve drawn things two were built
+(the story's pieces were the list), three were measured, and the cabin stood 6.8 m wide with a bunk 3.4 m high (a
+round hatch taken for a 2 m door). Every thing the drawing shows is boxed in it and is a piece, made from its own
+picture; each made model is stood on its outline in the drawing (img3d/sheet_fit.py) and the set stands it exactly
+so; the drawing's own words for its things' sizes set its scale.
+Run: python tools/tests/test_from_drawing_1205.py"""
+import json
+import sys
+import tempfile
+from pathlib import Path
+A = Path(__file__).resolve().parents[1] / "assets"
+for sub in ("scenes", "sets", "places", ""):
+    sys.path.insert(0, str(A / sub))
+sys.path.insert(0, str(A.parent))
+import concept as CO  # noqa: E402
+import place_build as PB  # noqa: E402
+from PIL import Image  # noqa: E402
+
+SHOWS = ["Plastic stool; 1; near, left; about 0.5 m; moulded plastic, grey.",
+         "Bunk bed with two mattresses; 1; middle distance, left; about 2 m tall, 2 m long; rusted steel frame.",
+         "Hanging curtain; 1; middle distance, right; about 2 m tall, 1 m wide; fabric, grey.",
+         "Wall shelf/table; 1; near, left; about 0.6 m; wood with white top.",
+         "Pair of boots; 1; middle distance, left floor; about 0.3 m; leather, brown.",
+         "Metal cup; 1; near, left on shelf; about 0.1 m; metal, silver.",
+         "Recessed ceiling light; 1; far, top left; about 0.3 m; fixture, warm white.",
+         "Recessed ceiling light; 1; far, top right; about 0.3 m; fixture, warm white.",
+         "Riveted steel wall; 1; all round; about 3 m; steel."]
+
+# the sheet's lines, thing by thing
+inv = {t["name"]: t for t in CO.sheet_inventory(SHOWS)}
+assert "riveted steel wall" not in inv, inv.keys()               # (the room's own part: no thing)
+assert inv["recessed ceiling light"]["n"] == 2
+assert inv["bunk bed with two mattresses"]["said_m"] == 2.0 and inv["bunk bed with two mattresses"]["said_dim"] == "h"
+assert inv["plastic stool"]["said_dim"] == "longest"
+assert CO.thing_heads("wall shelf or table") == {"shelf", "table"}
+assert CO.thing_heads("pair of boots") == {"boots"} and CO.thing_heads("bunk bed with two mattresses") == {"bed"}
+print("ok inventory")
+
+# every drawn thing boxed; the story's pieces are the drawn things of their names; the rest are things of the place
+d = Path(tempfile.mkdtemp())
+pic = d / "world_sheet.png"
+Image.new("RGB", (1000, 600), (110, 105, 95)).save(pic)
+pic.with_suffix(".json").write_text(json.dumps({"shows": SHOWS}))
+spec = {"pieces": [{"id": "p1", "kind": "bed", "look": "bunk, a narrow sleeping platform"},
+                   {"id": "p2", "kind": "curtain", "look": "heavy grey fabric curtain, frayed"},
+                   {"id": "p3", "kind": "locker", "look": "storage locker, a narrow box with a door"},
+                   {"id": "p5", "kind": "chair", "look": "lightweight moulded plastic stool with no back, grey"}]}
+TH = {"plastic stool": "[[10, 700, 160, 985]]", "bunk bed with two mattresses": "[[95, 155, 375, 862]]",
+      "hanging curtain": "[[565, 125, 775, 735]]", "wall shelf or table": "[[0, 550, 172, 690]]",
+      "pair of boots": "[[346, 651, 415, 751]]", "metal cup": "[[38, 520, 72, 575]]",
+      "recessed ceiling light": "[[185, 0, 276, 48], [700, 0, 790, 48]]"}
+OWN = {"p1": "[100, 160, 372, 858]"}                              # (only the bed is found by its own name)
+
+
+def ask(asks):
+    out = {}
+    for a in asks:
+        q = a["ask"]
+        if "boxes" in q:
+            nm = next((n for n in TH if f"each {n} in" in q["boxes"]), None)
+            out[a["id"]] = {"boxes": TH.get(nm, "")}
+        else:
+            out[a["id"]] = {"seen": "yes" if a["id"] in OWN else "no", "box": OWN.get(a["id"], ""), "facing": "front"}
+    return out
+
+
+got = CO.sheet_props(pic, spec, ask, d / "cuts")
+bj = json.loads((d / "cuts" / "boxes.json").read_text())
+by = {t["name"]: t for t in bj["things"]}
+assert by["bunk bed with two mattresses"]["of"] == "p1"           # (its own box is the drawn bunk's)
+assert by["hanging curtain"]["of"] == "p2" and by["plastic stool"]["of"] == "p5"   # (by their names)
+assert "p3" in bj["unseen"] and "p2" not in bj["unseen"] and "p5" not in bj["unseen"], bj["unseen"]
+assert by["metal cup"].get("on") == by["wall shelf or table"]["id"]               # (in the shelf's own picture)
+own = [t for t in bj["things"] if not t.get("of") and not t.get("on")]
+assert {t["name"] for t in own} == {"wall shelf or table", "pair of boots", "recessed ceiling light"}, own
+assert len([t for t in own if t["name"] == "recessed ceiling light"]) == 2
+for t in own:                                                     # (each cut out for itself and measured)
+    assert t["id"] in bj["spec"] and bj["_spec_kinds"][t["id"]] == "work_piece"
+assert "p2" in got and "p5" in got and by["pair of boots"]["id"] in got, got
+print("ok drawn things")
+
+# the drawing's words for its things' sizes set its scale; the fit's sizes speak before the measure's
+depth = {"room_m": [6.0, 10.0, 4.0], "eye": [0.0, -3.0, 2.0], "camera": {"scale": 1.6},
+         "things": {"spec:p1": {"xy": [-2.0, 3.0], "size_m": [2.0, 3.5, 3.4]},
+                    "spec:p2": {"xy": [2.0, 4.0], "size_m": [2.4, 0.4, 4.2]},
+                    "spec:p5": {"xy": [-2.5, 1.0], "size_m": [0.8, 0.8, 1.0]}},
+         "drawn": [dict(by[n], id=by[n]["id"]) for n in by]}
+k = PB.said_scale(depth, None)
+assert k is not None and abs(k - 0.5) < 0.1, k                    # (2 / 3.4, 2 / 4.2, 0.5 / 1.0: the middle)
+assert PB.said_scale({"drawn": depth["drawn"][:1], "things": depth["things"]}, None) is None   # (too few speak)
+fit = {"things": {"p1": {"xy": [-2.2, 3.2], "z": 0.0, "facing": [-1.0, 0.0], "yaw_deg": 270, "size_m": [3.4, 1.7, 3.4]},
+                  "s9": {"xy": [3.3, 2.2], "z": 3.4, "facing": [1.0, 0.0], "yaw_deg": 90, "size_m": [1.2, 0.1, 0.7]}}}
+f2 = PB.fit_scaled(fit, 0.5)
+assert f2["things"]["p1"]["size_m"] == [1.7, 0.85, 1.7] and f2["things"]["s9"]["z"] == 1.7
+d2 = PB.scaled(depth, 0.5)
+assert d2["room_m"] == [3.0, 5.0, 2.0] and d2["things"]["spec:p1"]["xy"] == [-1.0, 1.5] and d2["camera"]["scale"] == 0.8
+print("ok scale by the drawing's words")
+
+# a fitted piece stands as its fit has it; up off the floor it hangs there
+ps = PB.fitted_pieces([{"id": "p1", "kind": "bed", "at_xy": [0, 0], "hangs_m": 1.0, "_plan_size_m": [1, 1, 1]},
+                       {"id": "s9", "kind": "work_piece"}, {"id": "p9", "kind": "chair", "at_xy": [1, 1]}], f2)
+assert ps[0]["at_xy"] == [-1.1, 1.6] and ps[0]["facing_xy"] == [-1.0, 0.0] and "hangs_m" not in ps[0]
+assert ps[0]["_seen_size_m"] == [1.7, 0.85, 1.7] and ps[0]["_fitted"]
+assert ps[1]["hangs_m"] == 1.7 and ps[2] == {"id": "p9", "kind": "chair", "at_xy": [1, 1]}
+# ... and the layout is set exactly so, a piece it left out put back
+lay = {"pieces": [{"id": "p1", "name": "bed_p1", "kind": "bed", "asset": "a1", "position": [0.3, 0.3],
+                   "facing": [0, -1], "size_m": [1.7, 0.85, 1.7], "rect": [0, 0, 1, 1], "on": "x", "on_z_m": 0.4}]}
+rec = {"p1": {"asset": "a1", "size_m": [1.7, 0.85, 1.7]}, "s9": {"asset": "a9", "size_m": [0.6, 0.05, 0.35]}}
+done = PB.as_fitted(lay, {"pieces": ps}, rec, f2)
+q1, q9 = lay["pieces"]
+assert done == ["p1", "s9"] and q1["position"] == [-1.1, 1.6] and q1["facing"] == [-1.0, 0.0] and "on" not in q1
+assert q1["rect"] == [-1.525, 0.75, -0.675, 2.45], q1["rect"]     # (turned a quarter: its length along y)
+assert q9["hang"] and q9["z_m"] == 1.7 and q9["asset"] == "a9" and q9["position"] == [1.65, 1.1]
+print("ok fitted")
+
+# the plan's plain solids for things go once the drawing gives its own; the room's own parts stay
+plan = {"parts": [{"kind": "room", "name": "crew quarters"}, {"kind": "block", "name": "ventilation grate"},
+                  {"kind": "block", "name": "wall access panel"}, {"kind": "block", "name": "dais step"},
+                  {"kind": "barrel", "name": "barrel"}, {"kind": "pole", "name": "west wall post"}]}
+kept = [p["name"] for p in PB.plan_less_drawn(plan, depth, {})["parts"]]
+assert kept == ["crew quarters", "dais step", "west wall post"], kept
+assert PB.plan_less_drawn(plan, {"drawn": depth["drawn"][:1]}, {}) == plan       # (too few drawn things: as it was)
+print("ok plan less drawn")

@@ -2234,23 +2234,7 @@ def depth_at_scale(depth: dict | None, least) -> dict | None:
             return dict(depth, _scale_ok=True)
     if k <= MEASURE_SMALL_K:
         return depth
-    def xs(v):
-        return [round(float(x) * k, 3) for x in v] if isinstance(v, list) else v
-    def thing(t):
-        t = dict(t)
-        for key in ("xy", "size_m"):
-            if isinstance(t.get(key), list):
-                t[key] = xs(t[key])
-        for key in ("raised_m", "hangs_m", "at_m"):
-            if isinstance(t.get(key), (int, float)):
-                t[key] = round(float(t[key]) * k, 3)
-        return t
-    out = dict(depth, room_m=xs(rm), eye=xs(depth.get("eye")) if depth.get("eye") else depth.get("eye"),
-               things={n: thing(t) for n, t in (depth.get("things") or {}).items()},
-               off_floor={n: thing(t) for n, t in (depth.get("off_floor") or {}).items()}, _rescaled=round(k, 3))
-    if isinstance(depth.get("camera"), dict) and depth["camera"].get("scale"):
-        out["camera"] = dict(depth["camera"], scale=float(depth["camera"]["scale"]) * k)
-    return out
+    return scaled(depth, k)
 
 def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
     """The plan's room as its drawing measures it (img3d/concept_depth.py on the world sheet: "room_m"): the room
@@ -2268,10 +2252,15 @@ def measured_room(plan: dict, depth: dict | None, least=None) -> dict:
         least = (min(float(least[0]), MEASURE_SMALL_K * float(rm[0])), min(float(least[1]), float(rm[1])))
     new = [max(float(v), MEASURED_LEAST_M[i], float((least or (0, 0))[i]) if i < 2 else 0.0)
            for i, v in enumerate(rm[:3])]
-    if depth.get("_rescaled"):
+    said = depth.get("_said_scale") is not None
+    if said:
+        # (scaled by the drawing's own words for its things: the room is as it measures, its walls where its things
+        # were stood against them; widened to its kind's least, the things at its walls stood out in the room)
+        new = [float(v) for v in rm[:3]]
+    if depth.get("_rescaled") and not said:
         new[2] = min(new[2], max(old[2], MEASURED_LEAST_M[2]))      # (rescaled: no taller than the plan's room)
     up = max(new[0] / max(1e-6, float(rm[0])), new[1] / max(1e-6, float(rm[1])))
-    if up > MEASURE_SMALL_K:
+    if up > MEASURE_SMALL_K and not said:
         # (raised that far across to hold its kind, the measure's scale is off by as much: its height goes up with it,
         # to the plan's at most; the hangar, measured 4.4 m wide and 2.6 m high, stood 36 m wide under a 2.6 m roof,
         # its fill lights and light panels 11.5 m up above it, and every picture of it was black, 12-05)
@@ -2917,7 +2906,161 @@ def drawn_dressing(plan: dict, sp: dict) -> dict:
     return dict(plan, parts=keep)
 
 
-def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) -> dict:
+SAID_VOICES = 3            # the drawing's own words for its things' sizes set its scale when this many speak ...
+SAID_SCALE = (0.35, 2.5)   # ... by a factor kept within this ...
+SAID_OFF = 0.1             # ... and only when it is off by more than this
+FIT_FLOOR_M = 0.05         # a fitted thing whose bottom is this near the floor stands on it; higher, it hangs there
+
+
+def scaled(depth: dict, k: float) -> dict:
+    """A drawing's measure with every length of it multiplied by k (the room, its things, the hung ones, the eye and
+    the camera)."""
+    def xs(v):
+        return [round(float(x) * k, 3) for x in v] if isinstance(v, list) else v
+    def thing(t):
+        t = dict(t)
+        for key in ("xy", "size_m"):
+            if isinstance(t.get(key), list):
+                t[key] = xs(t[key])
+        for key in ("raised_m", "hangs_m", "at_m"):
+            if isinstance(t.get(key), (int, float)):
+                t[key] = round(float(t[key]) * k, 3)
+        return t
+    out = dict(depth, room_m=xs(depth.get("room_m")), eye=xs(depth.get("eye")) if depth.get("eye") else depth.get("eye"),
+               things={n: thing(t) for n, t in (depth.get("things") or {}).items()},
+               off_floor={n: thing(t) for n, t in (depth.get("off_floor") or {}).items()},
+               _rescaled=round(float(depth.get("_rescaled") or 1.0) * k, 3))
+    if isinstance(depth.get("camera"), dict) and depth["camera"].get("scale"):
+        out["camera"] = dict(depth["camera"], scale=float(depth["camera"]["scale"]) * k)
+    return out
+
+
+def fit_scaled(fit: dict | None, k: float) -> dict | None:
+    """The things' fits (img3d/sheet_fit.py) with every length multiplied by k."""
+    if not fit or abs(k - 1.0) < 1e-6:
+        return fit
+    return dict(fit, things={n: dict(t, xy=[round(float(v) * k, 3) for v in t["xy"]], z=round(float(t["z"]) * k, 3),
+                                     size_m=[round(float(v) * k, 3) for v in t["size_m"]])
+                             for n, t in (fit.get("things") or {}).items()})
+
+
+def said_scale(depth: dict | None, fit: dict | None) -> float | None:
+    """By how much a drawing's measure is off, by the drawing's own words for its things: each thing the sheet was
+    read to show with a size ("about 2 m tall") against the size it was measured (its fit's, else the measure's),
+    the middle of them (1.0 when it is off by under SAID_OFF). None when fewer than SAID_VOICES speak. (The depth model's metres are near, not exact; the
+    scale was set by rules before: a door 2 m high, the kinds' usual sizes, the room's kind's least. The quarters'
+    round hatch, taken for a door, made its cabin 6.8 m wide with a bunk 3.4 m high, 12-05.)"""
+    ks = []
+    for t in (depth or {}).get("drawn") or []:
+        if not isinstance(t.get("said_m"), (int, float)) or t["said_m"] <= 0:
+            continue
+        key = t.get("of") or t.get("id")
+        sz = ((fit or {}).get("things") or {}).get(key, {}).get("size_m") or \
+            ((depth.get("things") or {}).get(f"spec:{key}") or {}).get("size_m") or \
+            ((depth.get("off_floor") or {}).get(f"spec:{key}") or {}).get("size_m")
+        if not sz or len(sz) != 3:
+            continue
+        got = float(sz[2]) if t.get("said_dim") == "h" else max(float(v) for v in sz)
+        if got > 0.02:
+            ks.append(float(t["said_m"]) / got)
+    if len(ks) < SAID_VOICES:
+        return None
+    k = sorted(ks)[(len(ks) - 1) // 2]
+    k = min(max(k, SAID_SCALE[0]), SAID_SCALE[1])
+    return k if abs(k - 1.0) > SAID_OFF else 1.0
+
+
+def drawn_pieces(sp: dict, depth: dict | None, sources: dict | None) -> list:
+    """The things the place's drawing shows that are no piece of the story's or of the plan's (scenes/concept.py
+    drawn_things: no "of", lying "on" no other thing), each a piece made from its own picture cut from the drawing:
+    the room holds what its drawing holds."""
+    have = {p.get("id") for p in sp.get("pieces") or []}
+    per = str(sp.get("period_words") or "").strip()
+    out = []
+    for t in (depth or {}).get("drawn") or []:
+        src = (sources or {}).get(t.get("id"))
+        if t.get("of") or t.get("on") or t.get("id") in have or not src or not Path(str(src)).exists():
+            continue
+        look = str(t["name"]) + (f", {t['words']}" if t.get("words") else "") + (f"; {per}" if per else "")
+        out.append({"id": t["id"], "kind": "work_piece", "look": look, "phrases": [], "against": "free",
+                    "longest_m": float(t.get("said_m") or 1.0), "source": str(src), "_drawn": True, "_real": True})
+    return out
+
+
+DRAWN_STANDS_FOR = ("block",) + PROP_KINDS     # the plan's plain solids that the drawing's own things stand for
+WHERE_WORDS = {"left", "right", "north", "south", "east", "west", "upper", "lower", "mid", "middle", "far", "near",
+               "back", "front", "centre", "center", "top", "bottom"}
+DRAWN_LEAST = 3                                # ... once the drawing has given this many things of its own
+ROOM_OWN_WORDS = re.compile(r"\b(walls?|floors?|ceilings?|roofs?|beams?|rafters?|truss(?:es)?|arch(?:es)?|pillars?|"
+                            r"columns?|steps?|stairs?|dais|platform|chimney|breast|hood|alcove|ledge|loft|gallery)\b")
+
+
+def plan_less_drawn(plan: dict, depth: dict | None, sources: dict | None) -> dict:
+    """The plan without the plain solids that stand for things (a block, a barrel, a bench: not the room's own
+    parts, a dais, a beam, a chimney breast), once the drawing has given its own things: the drawing is the list of
+    what the room holds, each thing made from its picture, and the plan's solids were the same things guessed from
+    words. Both built, the quarters had its vent, its panel and its boots twice, once as grey boxes (12-05)."""
+    made = [t for t in (depth or {}).get("drawn") or []
+            if t.get("of") or t.get("on") or (sources or {}).get(t.get("id"))]
+    if len(made) < DRAWN_LEAST:
+        return plan
+    def own(name) -> bool:
+        # (by its own noun, its last word but for where it is: a "wall access panel" is a panel, a "dais step" a step)
+        w = [x for x in re.findall(r"[a-z]+", str(name or "").lower()) if x not in WHERE_WORDS]
+        return bool(w and ROOM_OWN_WORDS.fullmatch(w[-1]))
+    parts = [p for p in plan.get("parts") or [] if p.get("kind") not in DRAWN_STANDS_FOR or own(p.get("name"))]
+    return dict(plan, parts=parts)
+
+
+def fitted_pieces(pieces: list, fit: dict | None) -> list:
+    """Each piece its fit has (img3d/sheet_fit.py: its made model stood on its outline in the drawing) where that
+    stands it, turned so and that big; up off the floor, it hangs at that height."""
+    th = (fit or {}).get("things") or {}
+    out = []
+    for p in pieces:
+        t = th.get(p.get("id"))
+        if not t or p.get("kind") == "terrain":
+            out.append(p)
+            continue
+        q = {k: v for k, v in p.items() if k not in ("hangs_m", "at_z", "_plan_size_m")}
+        q.update(at_xy=[float(v) for v in t["xy"][:2]], facing_xy=[float(v) for v in t["facing"][:2]],
+                 _seen_size_m=[float(v) for v in t["size_m"][:3]], _measured=True, _fitted=True)
+        if float(t.get("z") or 0.0) > FIT_FLOOR_M:
+            q["hangs_m"] = round(float(t["z"]), 3)
+        out.append(q)
+    return out
+
+
+def as_fitted(lay: dict, spec: dict, rec: dict, fit: dict | None) -> list:
+    """The layout with each fitted piece exactly where its fit stands it (the layout's own rules moved it by their
+    lights; a fitted piece the layout left out is put back). -> the ids set so."""
+    th = (fit or {}).get("things") or {}
+    by = {q.get("id"): q for q in lay.get("pieces") or []}
+    done = []
+    for p in spec.get("pieces") or []:
+        t, r = th.get(p.get("id")), rec.get(p.get("id"))
+        if not t or not r or p.get("_unseen") or p.get("kind") == "terrain":
+            continue
+        sx, sy, sz = (float(v) for v in r["size_m"][:3])
+        x, y = float(t["xy"][0]), float(t["xy"][1])
+        fx, fy = float(t["facing"][0]), float(t["facing"][1])
+        hx, hy = (abs(fy) * sx + abs(fx) * sy) / 2, (abs(fx) * sx + abs(fy) * sy) / 2   # (its footprint, turned)
+        q = by.get(p["id"])
+        if q is None:
+            q = {"id": p["id"], "name": f"{p['kind']}_{p['id']}", "kind": p["kind"], "asset": r["asset"],
+                 "size_m": [sx, sy, sz], "flat": False, "seat": False, "look": p.get("look"), "generate": False}
+            lay["pieces"].append(q)
+        for k in ("post_m", "post_at", "on", "on_z_m", "hang", "z_m", "wall"):
+            q.pop(k, None)
+        q.update(position=[round(x, 3), round(y, 3)], facing=[round(fx, 4), round(fy, 4)],
+                 rect=[round(x - hx, 3), round(y - hy, 3), round(x + hx, 3), round(y + hy, 3)], fitted=True)
+        if float(t.get("z") or 0.0) > FIT_FLOOR_M:
+            q.update(hang=True, z_m=round(float(t["z"]), 3))
+        done.append(p["id"])
+    return done
+
+
+def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fit: dict | None = None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
     piece the plan gives a spot stands there. `depth`: its drawn sheet measured (img3d/concept_depth.py): the room
@@ -2928,7 +3071,17 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     if depth and len([k for k in (depth.get("things") or {}) if k.startswith("spec:")]) < MEASURED_LEAST:
         depth = None
     least = kind_least(sp.get("sheet", sp).get("kind"))
-    depth = depth_at_scale(depth, least)
+    ks = said_scale(depth, fit) if depth else None
+    if depth and ks is not None:
+        # (the drawing's own words for its things' sizes set its scale: no rule of kinds after them, and the room
+        # is as it measures, measured_room)
+        depth, fit = dict(scaled(depth, ks) if ks != 1.0 else depth, _scale_ok=True, _said_scale=round(ks, 3)), \
+            fit_scaled(fit, ks)
+    elif depth:
+        d0 = float(depth["room_m"][0]) if depth.get("room_m") else 0.0
+        depth = depth_at_scale(depth, least)
+        if d0 > 0 and depth.get("room_m"):
+            fit = fit_scaled(fit, float(depth["room_m"][0]) / d0)
     # (measured first, the curtains then beside the windows where the drawing has them)
     plan = curtains_aside(measured_room(same_things(sp, own_parts(sp, plan)), depth, least=least))
     if depth:
@@ -2937,6 +3090,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
         plan = front_clear(plan)        # (a measured room stands as its drawing has it: its eye is the camera's)
     plan = bare_walls(plan, sp, depth)
     props, plan = world_props(sp, plan, sources=sources)
+    plan = plan_less_drawn(plan, depth, sources)
     sp = dict(sp, kind="outdoors", openings=[], outside="", _open_top=True, _edge_m=STAGE_NO_EDGE_M,
               _picture_stage=True, _solid_world=plan,
               _room_m=[float(plan["stage_m"][0]), float(plan["stage_m"][1]),
@@ -2963,7 +3117,8 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
     # (the place's own pieces too: each shaped from its picture in the sheet, where the sheet shows it)
     sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
-    sp["pieces"] = blocked(measured_pieces(sp["pieces"], depth), depth)
+    sp["pieces"] = sp["pieces"] + drawn_pieces(sp, depth, sources)
+    sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
     # a piece its drawing does not show, that the story's words do not name, is left out: built from its drawing, the
     # room holds what the drawing holds (12-04: the forge's plan listed a cabinet, a barrel, a quenching trough and
     # scrap the drawing has none of; the cabinet stood before the hearth). A piece the words name stays
@@ -2991,6 +3146,8 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None) ->
                     if p.get("look") and p.get("kind") not in ("work_piece", "terrain")
                     and (sw := sheet_words(sp.get("_sheet_shows"), p.get("kind") or "")) and sw not in p["look"]
                     else p for p in sp["pieces"]]
+    if fit and fit.get("things"):
+        sp["_sheet_fit"] = fit                   # (the layout stands each fitted piece exactly so: build as_fitted)
     if (depth or {}).get("eye"):
         sp["_sheet_eye"] = depth["eye"]          # (where the drawing was seen from: a camera stands there)
         sp["_sheet_hfov"] = depth.get("hfov_deg")
@@ -3636,6 +3793,7 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
     shell_ = any(p.get("kind") == "room" for p in (spec.get("_solid_world") or {}).get("parts") or [])
     hang(lay, hung, rec, (STAGE_NO_EDGE_M if spec.get("_picture_stage") else float(spec.get("_edge_m") or OPEN_EDGE_M))
          if open_top and not shell_ else None)
+    fitted = as_fitted(lay, spec, rec, spec.get("_sheet_fit"))
     lay["bases"] = L.lay_bases(lay, bases)
     ss = L.to_set_spec(spec, lay, data)
     kit = kit_for(spec.get("period"))
@@ -3741,6 +3899,8 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
                  if lay.get("refused") else {})}
     if spec.get("_sheet_boxes") and spec.get("_sheet_cam"):
         report["blocks"] = blocks_seen(lay, spec)
+    if fitted:
+        report["fitted"] = fitted
     return out, ss["named_places"], report
 
 
@@ -3785,8 +3945,11 @@ def main():
         if shp.exists():                               # (what its drawing was read to show: each thing's words)
             spec["_sheet_shows"] = json.loads(shp.read_text()).get("shows") or []
             spec["_sheet_png"] = str(shp.with_suffix(".png"))
+        fitp = Path(a[a.index("--sheet-fit") + 1]) if "--sheet-fit" in a else None
         spec = with_world(spec, json.loads(Path(a[a.index("--world-plan") + 1]).read_text()), sources=srcs,
-                          depth=dep)
+                          depth=dep, fit=json.loads(fitp.read_text()) if fitp and fitp.exists() else None)
+        if dep and dep.get("drawn"):                   # (which drawn thing each piece is: its box in the drawing)
+            spec["_drawn_boxes"] = {str(t.get("of") or t.get("id")): t["box"] for t in dep["drawn"] if t.get("box")}
         if "--sheet-looks" in a:                       # (a piece unlike its drawing: made again from its words)
             spec["pieces"] = with_looks(spec.get("pieces") or [],
                                         json.loads(Path(a[a.index("--sheet-looks") + 1]).read_text()))
@@ -3799,6 +3962,21 @@ def main():
     if "--emit" in a:                                  # the spec as it is built (after the concept check)
         Path(a[a.index("--emit") + 1]).write_text(json.dumps(spec, indent=1))
     lib = Path(a[a.index("--library") + 1]) if "--library" in a else None
+    if "--models-out" in a:
+        # each piece the drawing shows with the model made for it: what img3d/sheet_fit.py stands in the drawing
+        import config as C
+        rec, _ = records_for(spec, lib)
+        bx = dict(spec.get("_sheet_boxes") or {}, **(spec.get("_drawn_boxes") or {}))
+        th = {}
+        for p in spec.get("pieces") or []:
+            g = Path(lib or C.LIBRARY) / "prop" / rec[p["id"]]["asset"] / "export" / f"{rec[p['id']]['asset']}.glb" \
+                if p.get("id") in rec else None
+            if g and g.exists() and bx.get(p["id"]) and not p.get("_unseen") and p.get("kind") not in ("terrain", "rug"):
+                th[p["id"]] = {"box": bx[p["id"]], "glb": str(g), "asset": rec[p["id"]]["asset"],
+                               "look": str(p.get("look") or "")}
+        Path(a[a.index("--models-out") + 1]).write_text(json.dumps({"things": th}, indent=1))
+        print(json.dumps({"models": len(th)}))
+        return 0
     out, named, report = build(spec, a[1], lib)
     print(json.dumps(report, indent=1)[:4000])
     if "--write" in a:

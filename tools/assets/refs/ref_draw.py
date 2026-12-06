@@ -16,6 +16,8 @@ Recipes (see README.md beside this file for the comparison):
   hero      the three-quarter view first, then front/side/top each drawn with the hero picture as a reference input
             (Qwen's multi-reference conditioning). Same design, but the "front" and "side" came out as angled views.
   separate  four independent prompts sharing one description and seed: true views, but four different designs.
+  cut       one picture of the very object a cut of a place's drawing shows (--sources), alone on the plain
+            background, at the drawing's own angle: what a thing made from its place's drawing is shaped from.
   extras    only the extra views again, beside a set already drawn (its views and source_*.png as references).
 
 Device and lock: the drawer runs on REFS_DEVICE (the line's image station passes ASSETS_IMAGE_DEVICE: card 05 by
@@ -277,6 +279,16 @@ def sheet_prompt(desc: str, style: str, sourced: bool = False) -> str:
             f"light grey background, soft even lighting, no shadows, no text, no labels, no grid lines, no people.")
 
 
+def cut_prompt(desc: str, style: str) -> str:
+    """One picture of the very object a cut of a place's drawing shows: for a thing made from its own drawing."""
+    return (f"Studio product reference picture for a 3D modeller of the {desc} that the reference picture shows: "
+            f"that very object, with exactly its shape, parts, proportions, materials and colours, seen from the "
+            f"same side and angle as the reference picture shows it. {style + '. ' if style else ''}The whole object "
+            f"alone and complete, what the reference picture hides or cuts off filled in as it would be, centred "
+            f"and filling most of the frame. Nothing else of the reference picture: no wall, no floor, no other "
+            f"objects, no people. Plain seamless light grey background, soft even lighting, no shadows, no text.")
+
+
 def material_prompt(material: str) -> str:
     return (f"Close-up macro photograph of a flat surface of {material}, the material filling the whole frame edge to "
             f"edge, seen straight on, soft even diffuse lighting, sharp fine detail of the surface texture, wear and "
@@ -328,7 +340,15 @@ def draw_asset(d: Drawer, aid: str, desc: str, style: str = "", material: str = 
         views = {v: out / f"{v}.png" for v in VIEWS}
         src = sorted(out.glob("source_*.png"))
         material = ""
-    elif recipe == "sheet":
+    elif recipe == "cut" and src:
+        # the object as its place's drawing shows it, alone: every view is that one picture (the shape is made from
+        # the three-quarter view). Drawn as a turnaround sheet from its words with the cut beside them, a thing came
+        # out some other such thing: the quarters' plain steel bunk an ornate brass bed, 12-05
+        p = job("cut", cut_prompt(desc, style), refs=src)
+        for v in VIEWS:
+            views[v] = out / f"{v}.png"
+            place(p, views[v])
+    elif recipe in ("sheet", "cut"):
         p = job("turnaround", sheet_prompt(desc, style, bool(src)), refs=src, sz=[SIZE * 3 // 2 // 32 * 32] * 2)
         for v, q in cut_sheet(p, raw).items():
             views[v] = out / f"{v}.png"
@@ -403,7 +423,7 @@ def main() -> int:
     a1.add_argument("--desc", required=True)
     a1.add_argument("--style", default="")
     a1.add_argument("--material", default="", help="also draw material.png: a close-up of this surface")
-    a1.add_argument("--recipe", choices=("hero", "separate", "sheet", "extras"), default="sheet")
+    a1.add_argument("--recipe", choices=("hero", "separate", "sheet", "cut", "extras"), default="sheet")
     a1.add_argument("--seed", type=int, default=11)
     a1.add_argument("--also", nargs="*", default=[], help="other ids to link to this set (a modeller's id)")
     a1.add_argument("--out", default="", help="write under this folder instead of REFS_DIR")
