@@ -155,7 +155,7 @@ bed = [e for e in st if e["kind"] == "ball"]
 assert len(bed) == 1 and bed[0]["material"] == "glow_ember" and len([e for e in st if e["kind"] == "cone"]) == PB.TONGUES
 assert out["materials"]["glow_ember"]["preset"] == "emissive" and out["materials"]["glow_tongue"]["nits"] > 0
 # (the thing faces +x from x 1.9: seen edge on, 0.1 across; up it where the coals are, 0.8 + (1 - 0.54) x 1.4)
-assert abs(bed[0]["center"][0] - 1.9) < 0.1 and abs(bed[0]["center"][1] - 1.0) < 0.01 and 1.3 < bed[0]["center"][2] < 1.6, bed
+assert abs(bed[0]["center"][0] - 1.9) < 0.1 and abs(bed[0]["center"][1] - 1.0) < 0.01 and 1.25 < bed[0]["center"][2] < 1.5, bed
 assert got[0]["position"][2] == round(bed[0]["center"][2] + 0.25, 3) and all(e["base"][2] > bed[0]["center"][2] for e in st if e["kind"] == "cone")
 got, out = room({"s1": "fireplace, marble", "s2": "oil lamp, brass"}, td / "c.png")
 assert not out.get("structure"), out.get("structure")

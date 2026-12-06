@@ -3879,7 +3879,7 @@ def ember_rect(png, box) -> list | None:
     return [round(float(x0) / w, 3), round(float(y0) / h, 3), round(float(x1 + 1) / w, 3), round(float(y1 + 1) / h, 3)]
 
 
-EMBER_GLOW = {"preset": "emissive", "color": "#ff4a12", "nits": 260.0}     # a bed of coals, as the set's exposure
+EMBER_GLOW = {"preset": "emissive", "color": "#d92e06", "nits": 90.0}       # a bed of coals, as the set's exposure
 TONGUE_GLOW = {"preset": "emissive", "color": "#ff9a2e", "nits": 700.0}    # shows them; the flames over it
 TONGUES = 5                      # the flames over a bed of coals
 EMBER_BED_M = (0.25, 0.9)        # a bed of coals is this wide, at least and at most
@@ -3898,7 +3898,8 @@ def burning(out: dict, q: dict, rect: list | None) -> list:
     bw = max(EMBER_BED_M[0], min(EMBER_BED_M[1], (u1 - u0) * across, 0.8 * across))
     x = float(q["position"][0]) + ((u0 + u1) / 2 - 0.5) * across + 0.1 * d * fx
     y = float(q["position"][1]) + 0.1 * d * fy
-    z = z0 + max(0.1, min(0.6 * h, (1.0 - (v0 + v1) / 2) * h))
+    # (at the foot of where they shine: at their middle the bed hung over the hearth's own coals, a pale disc, 12-06)
+    z = z0 + max(0.1, min(0.6 * h, (1.0 - (v0 + 3 * v1) / 4) * h))
     name = f"{q.get('name') or 'fire'}_burning"
     out.setdefault("materials", {}).setdefault("glow_ember", dict(EMBER_GLOW))
     out["materials"].setdefault("glow_tongue", dict(TONGUE_GLOW))
