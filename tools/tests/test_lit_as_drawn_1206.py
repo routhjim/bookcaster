@@ -21,7 +21,7 @@ g = PB.bright_areas(td / "s.png", [boxes["s1"], boxes["s2"], None])
 assert g[0] > 50 * g[1] > 0 and g[2] == 0.0, g
 
 
-def room(names, png=td / "s.png"):
+def room(names, png=td / "s.png", soft=False):
     spec = {"_solid_world": {"inside": True, "stage_m": [4.0, 6.0, 2.6]}, "_sheet_png": str(png), "_drawn_boxes": boxes,
             "pieces": [{"id": i, "look": n, "_drawn": True} for i, n in names.items()]}
     lay = {"pieces": [{"id": "s1", "name": "w", "fitted": True, "position": [1.9, 1.0], "z_m": 0.8, "size_m": [0.8, 0.1, 1.4],
@@ -29,7 +29,8 @@ def room(names, png=td / "s.png"):
                       {"id": "s2", "name": "l", "fitted": True, "position": [-0.5, 0.5], "z_m": 0.76,
                        "size_m": [0.2, 0.2, 0.6], "facing": [0.0, -1.0]}]}
     out = {"size_m": [4.0, 6.0, 2.6], "lights": [{"fill": True, "kelvin": 5200}]}
-    return PB.drawn_lights(out, lay, spec), out
+    got = PB.drawn_lights(out, lay, spec)
+    return (got if soft else [l for l in got if not l.get("soft")]), out
 
 
 got, out = room({"s1": "window, wood frame, white", "s2": "lamp, brass and glass"})
@@ -40,7 +41,7 @@ print("ok the window lights the room, the unlit lamp does not")
 # a drawing where nothing shines: its lamps share the light as before, a window gives none
 Image.new("RGB", (400, 200), (40, 50, 40)).save(td / "d.png")
 got, _ = room({"s1": "window, dark", "s2": "lamp, brass"}, td / "d.png")
-assert [l["of"] for l in got] == ["l"] and got[0]["lumens"] == round(PB.DRAWN_LM_M2 * 24), got
+assert [l["of"] for l in got] == ["l"] and got[0]["lumens"] == round(PB.DRAWN_LM_M2 * 24), got   # (no flame: all its own)
 # two lit things: by how much each shines
 dr.rectangle([88, 60, 111, 100], fill=(255, 240, 200))
 im.save(td / "t.png")
@@ -116,3 +117,21 @@ got = {p["id"]: p["source"] for p in PB.drawn_pieces({"pieces": []}, dm, srcs)}
 assert got == {"s0": srcs["s1"], "s1": srcs["s1"], "s2": srcs["s1"], "s3": srcs["s3"]}, got
 assert [(t["name"], t["n"]) for t in CO.sheet_inventory(["storage locker; about 12; middle distance; right; about 1 m tall; metal"])] == [("storage locker", 12)]
 print("ok the many of one name are made once")
+
+# a flame-lit room: its flames carry half its light, a soft light under the ceiling the rest in the drawing's colour;
+# a burning fire lights its room, a cold hearth does not
+fi = _I.new("RGB", (400, 200), (60, 60, 60)) if "_I" in globals() else Image.new("RGB", (400, 200), (60, 60, 60))
+ImageDraw.Draw(fi).rectangle([300, 60, 330, 90], fill=(230, 90, 30))      # coals
+ImageDraw.Draw(fi).rectangle([95, 70, 100, 76], fill=(255, 250, 240))     # a lamp's flame
+fi.save(td / "f.png")
+got, _ = room({"s1": "stone fireplace with burning fire", "s2": "oil lamp, brass"}, td / "f.png", soft=True)
+src = [l for l in got if not l.get("soft")]
+assert [l["of"] for l in src] == ["w", "l"] and src[0]["kelvin"] == PB.FIRE_K and all(l.get("flame") for l in src), src
+assert src[0]["lumens"] > 3 * src[1]["lumens"] and src[0]["position"][2] < 1.5
+sof = [l for l in got if l.get("soft")]
+assert sof and abs(sum(l["lumens"] for l in sof) - sum(l["lumens"] for l in src)) <= 4 and not sof[0].get("flame")
+assert abs(sum(l["lumens"] for l in got) - PB.DRAWN_LM_M2 * 24) <= 6
+Image.new("RGB", (400, 200), (60, 60, 60)).save(td / "c.png")
+got, _ = room({"s1": "fireplace, marble", "s2": "oil lamp, brass"}, td / "c.png")
+assert [l["of"] for l in got] == ["l"], got
+print("ok a fire lights its room, flames keep their colour")

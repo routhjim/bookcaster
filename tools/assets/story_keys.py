@@ -326,7 +326,7 @@ def warmth(png) -> float:
     return (r + 1.0) / (b + 1.0)
 
 
-LIGHT_OFF_EV = 0.5               # a set's still this many stops lighter or darker than its drawing is exposed again
+LIGHT_OFF_EV = 0.3               # a set's still this many stops lighter or darker than its drawing is exposed again
 LIGHT_SHIFT_MOST = 3.0           # ... its exposure moved from the rules' by this much at most
 LLM_NEED_GB = 96                 # what the directing model needs free to start (tts_reader/animate.py STRATA_NEED_GB)
 
@@ -2072,7 +2072,8 @@ class Story:
         if abs(mul - 1.0) < 0.03:
             return False
         for l in spec.get("lights") or []:
-            if isinstance(l.get("kelvin"), (int, float)):
+            # (not its flames: a lamp's and a fire's light keep a flame's colour, and the rest balances the room)
+            if isinstance(l.get("kelvin"), (int, float)) and not l.get("flame"):
                 base = float(l.get("_kelvin_built", l["kelvin"]))
                 l.update(_kelvin_built=base, kelvin=int(max(1500, min(12000, base * mul))))
         sp_p.write_text(json.dumps(spec, indent=1))
