@@ -818,7 +818,7 @@ FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: th
 FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
 DEPTH_REV = 1              # 1: the back wall where the far points pile up, not past an open doorway
-SHEET_FIT_REV = 2           # raised when the fitting changes, so each sheet's things are fitted again by it
+SHEET_FIT_REV = 3           # raised when the fitting changes, so each sheet's things are fitted again by it (3: a thing on a wall pressed as deep as its face stands off it)
 SHEET_CUT_REV = 23         # 22: a cut holding another thing is used (drawn alone from it); 21: a work piece called a door or hatch measures as a door; 20: of two kinds in one box the bigger keeps it; 19: a thing given an earlier one of its kind's box is unseen (drawn as it); 18: unseen = no box found; 17: the pieces the sheet does not show kept (unseen); 16: a thing above the horizon measured hung (depth); 15: label digits not read as numbers, small boxes kept, whole-picture boxes dropped; 14: 13 reverted (asked by kind again); 12: short group answers asked again; 11: seats' facing asked; 10: 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
 #                            4: every box kept, for the sheet to be measured (12-04)
 
@@ -1789,6 +1789,9 @@ class Story:
                 dp["facings"] = bj.get("facing") or {}        # (which way each seat faces, as the drawing has it)
                 dp["unseen"] = bj.get("unseen") or []         # (the pieces the drawing does not show)
                 dp["drawn"] = bj.get("things") or []          # (everything the drawing shows, thing by thing)
+                import concept as _CO_                        # (their sizes as the sheet's lines are read now)
+                dp["drawn"] = _CO_.said_anew(dp["drawn"], json.loads(
+                    (d / "world_sheet.json").read_text()).get("shows"))
             except (OSError, ValueError):
                 pass
             out.write_text(json.dumps(dp, indent=1))

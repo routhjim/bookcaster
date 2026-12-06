@@ -721,18 +721,31 @@ def sheet_inventory(shows: list) -> list:
         name = re.sub(r"\s+", " ", part[0].lower().replace("/", " or ")).strip().rstrip(".")
         if not thing_name(name) or len(name) >= 40 or ROOM_OWN.search(name) and not thing_heads(name) - {"wall", "floor", "ceiling", "roof"}:
             continue
-        m = SAID_M.search(part[3]) if len(part) > 3 else None
+        # (the size is the part that says one: a sheet read as "name; 1; middle distance; left; about 5 m; grey
+        # metal hull" had its side taken for its size, and a hangar's fifteen things said no size at all, 12-05)
+        at = next((i for i in range(2, len(part)) if SAID_M.search(part[i]) and "about" in part[i].lower()),
+                  next((i for i in range(3, len(part)) if SAID_M.search(part[i])), None))
+        m = SAID_M.search(part[at]) if at is not None else None
+        where = ", ".join(x for x in part[2:at if at is not None else 3] if x)
+        words = part[at + 1] if at is not None and len(part) > at + 1 else (part[4] if at is None and len(part) > 4 else "")
         n = int(part[1]) if len(part) > 1 and part[1].isdigit() else 1
         if name in out:
             out[name]["n"] += n
-            out[name]["wheres"].append(part[2] if len(part) > 2 else "")
+            out[name]["wheres"].append(where)
             continue
-        out[name] = {"name": name, "n": n, "where": part[2] if len(part) > 2 else "",
-                     "wheres": [part[2] if len(part) > 2 else ""],
+        out[name] = {"name": name, "n": n, "where": where, "wheres": [where],
                      "said_m": float(m.group(1)) if m else None,
                      "said_dim": ("h" if m and (m.group(2) or "").lower() in ("tall", "high") else "longest") if m else None,
-                     "words": part[4].rstrip(". ") if len(part) > 4 else ""}
+                     "words": words.rstrip(". ")}
     return list(out.values())
+
+
+def said_anew(things: list, shows: list) -> list:
+    """Kept drawn things with their sizes as the sheet's lines say them now (the things' boxes are asked once and
+    kept; how a line's size is read may change after, and the boxes need not be asked again for it)."""
+    inv = {t["name"]: t for t in sheet_inventory(shows)}
+    return [dict(t, said_m=inv[t["name"]]["said_m"], said_dim=inv[t["name"]]["said_dim"])
+            if t.get("name") in inv else t for t in things or []]
 
 
 def piece_words(p: dict, kinds: dict) -> set:
