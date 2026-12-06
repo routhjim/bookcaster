@@ -676,6 +676,14 @@ def llm(jid: str, logf: Path, cmds: list) -> int:
         if all(rc in (0, 1) for rc in rcs):
             return 1 if any(rcs) else 0
         log(f"{jid}: failed at the director's server (rc {rcs}); asked of the box's model")
+    return box_model_job(jid, logf, cmds)
+
+
+def box_model_job(jid: str, logf: Path, cmds: list, must: bool = True, env: dict | None = None) -> int:
+    """cmds as one line job with the box's own model up for them: started when it is not up, and stopped after by
+    the job that started it. must=False: the commands run all the same when it cannot be started (the vision
+    steps, which the 8B then answers). env: settings the commands take once it is up."""
+    import shlex
     script = logf.with_suffix(".sh")
     # the line's resident editor idles for a long while after an engine step and holds the few GB the model is
     # short of: asked to unload first (a busy one finishes its job; it loads again for the next engine step).
@@ -686,14 +694,58 @@ def llm(jid: str, logf: Path, cmds: list) -> int:
     # one started by another caller did not carry the name the box's lease is held under; the directing model was
     # then refused to the very job that held the box, 11-28)
     lines = ["#!/bin/bash", f"cd {HERE.parents[1]}",
-             f"export BOOKCASTER_JOB={shlex.quote(os.environ.get('BOOKCASTER_JOB', ''))}", "S=0",
+             f"export BOOKCASTER_JOB={shlex.quote(os.environ.get('BOOKCASTER_JOB', ''))}", "S=0", "UP=1",
              f"if ! systemctl --user is-active -q strata-eval; then {free_up}; "
-             f"{VENV_PY} -c \"{LLM_UP}\" || exit 1; S=1; fi",
+             f"if {VENV_PY} -c \"{LLM_UP}\"; then S=1; else UP=0; fi; fi",
              "trap '[ $S = 1 ] && systemctl --user stop strata-eval' EXIT", "RC=0"]
+    if must:
+        lines.append("[ $UP = 1 ] || exit 1")
+    if env:
+        lines.append("if [ $UP = 1 ]; then " + "; ".join(f"export {k}={shlex.quote(str(v))}" for k, v in env.items())
+                     + "; fi")
     lines += [" ".join(shlex.quote(str(a)) for a in c) + " || RC=1" for c in cmds]     # (a place's name may hold a quote)
     lines += ["[ $S = 1 ] && systemctl --user stop strata-eval", "exit $RC"]
     script.write_text("\n".join(lines) + "\n")
     return line("igpu", "llm", jid, logf, ["bash", str(script)])
+
+
+BOX_VISION_URL = "http://127.0.0.1:18100"     # the box's own model (Flash-Next on the iGPU, started with pictures on)
+_VISION_SAID: set = set()
+
+
+def vision_up() -> bool:
+    """Does the vision model's own server (VL_URL: the larger model on another machine) answer? Asked before every
+    job that looks at pictures: it may come and go during a run."""
+    url = os.environ.get("VL_URL", "").strip().rstrip("/")
+    if not url:
+        return False
+    from urllib.error import HTTPError
+    from urllib.request import urlopen
+    try:
+        with urlopen(url + "/v1/models", timeout=DIRECTOR_ANSWER_S) as r:
+            r.read(1)
+        ok = True
+    except HTTPError as e:                    # (busy with another caller: it is there)
+        ok = e.code in (429, 503)
+    except Exception:                         # noqa: BLE001  (any failure to answer: the box's own model sees)
+        ok = False
+    if ok:
+        _VISION_SAID.discard("down")
+    elif "down" not in _VISION_SAID:
+        _VISION_SAID.add("down")
+        log(f"!!! the vision model's server {url} did not answer: the box's own model looks at the pictures "
+            f"(the 8B where it cannot be started)")
+    return ok
+
+
+def seeing(kind: str, jid: str, logf: Path, cmd: list) -> int:
+    """One job of the line that asks the vision model about pictures (tools/vl_judge.py). Where a larger model is
+    set for it (VL_URL) and does not answer, the box's own model is started for the job and asked in its place;
+    the 8B answered instead, which boxes fewer of a drawing's things (12-05). Where none is set: as before."""
+    if not os.environ.get("VL_URL", "").strip() or vision_up():
+        return line("igpu", kind, jid, logf, cmd)
+    return box_model_job(jid, logf, [cmd], must=False,
+                         env={"VL_FALLBACK_URL": os.environ.get("VL_FALLBACK_URL", "").strip() or BOX_VISION_URL})
 
 
 def llm_down() -> None:
@@ -1309,7 +1361,7 @@ class Story:
                     log(f"{place}: no world sheet could be drawn (world_sheet.log); its world is written from its words")
                     return None
                 shutil.copy2(pic, png)
-                line("igpu", "choose", f"sheet_{self.places[place]['slug']}", d / "world_sheet.log",
+                seeing("choose", f"sheet_{self.places[place]['slug']}", d / "world_sheet.log",
                      [VENV_PY, HERE / "scenes" / "concept.py", "--sheet", png, js] + (["--inside"] if inside else []))
                 if not js.exists():
                     log(f"{place}: its world sheet could not be read (world_sheet.log); its world is written from its words")
@@ -1337,7 +1389,7 @@ class Story:
         d = self.d(place)
         old = json.loads(js.read_text())
         if old.get("land_read") != SHEET_LAND_READ:
-            line("igpu", "choose", f"sheet_{self.places[place]['slug']}", d / "world_sheet.log",
+            seeing("choose", f"sheet_{self.places[place]['slug']}", d / "world_sheet.log",
                  [VENV_PY, HERE / "scenes" / "concept.py", "--sheet", png, js] + (["--inside"] if inside else []))
             if not js.exists():
                 js.write_text(json.dumps(old, indent=1))
@@ -1356,7 +1408,7 @@ class Story:
         import concept as _CO_                    # (scenes/: its reading's version)
         if inside and (json.loads(js.read_text()).get("bare") or {}).get("checked") != _CO_.BARE_REV:
             # (where the room's walls, their lower band and its floor are seen bare: its surfaces are cut from there)
-            line("igpu", "choose", f"bare_{self.places[place]['slug']}", d / "world_sheet.log",
+            seeing("choose", f"bare_{self.places[place]['slug']}", d / "world_sheet.log",
                  [VENV_PY, HERE / "scenes" / "concept.py", "--bare", png, js])
         log(f"{place}: its world sheet shows {len(json.loads(js.read_text()).get('shows') or [])} thing(s)")
         return js
@@ -1385,7 +1437,7 @@ class Story:
         dressed = self.dressed(place, hero)       # (a place of wealth or rule: its picture drawn anew, dressed)
         if dressed:
             shutil.copy2(dressed, d / "concept.png")
-        read = lambda n: line("igpu", "choose", f"concept_{slug}{n}", d / "concept.log",          # noqa: E731
+        read = lambda n: seeing("choose", f"concept_{slug}{n}", d / "concept.log",          # noqa: E731
                               [VENV_PY, HERE / "scenes" / "concept.py", d / "concept.png", d / "place_spec.json",
                                d / "concept.json"])
         read("")
@@ -1637,7 +1689,7 @@ class Story:
         tag = hashlib.sha1((sheet.read_bytes()[:65536] + "\n".join(ids + [f"rev {SHEET_CUT_REV}"]).encode())).hexdigest()[:10]
         kept = d / f"world_sheet_props.{tag}.json"
         if not kept.exists():
-            line("igpu", "choose", f"props_{self.places[place]['slug']}", d / "world_sheet_props.log",
+            seeing("choose", f"props_{self.places[place]['slug']}", d / "world_sheet_props.log",
                  [VENV_PY, HERE / "scenes" / "concept.py", "--props", sheet, d / "place_spec_c.json", kept])
         if kept.exists():
             shutil.copy2(kept, out)
@@ -1836,7 +1888,7 @@ class Story:
         if not sheet.exists() or not rp.exists():
             return
         out.unlink(missing_ok=True)
-        line("igpu", "choose", f"like_{self.places[place]['slug']}", d / "set_like.log",
+        seeing("choose", f"like_{self.places[place]['slug']}", d / "set_like.log",
              [VENV_PY, HERE / "scenes" / "concept.py", "--set-like", sheet, self.set_dir(place), C.LIBRARY,
               d / "set_like", out])
         try:
@@ -1890,7 +1942,7 @@ class Story:
         if not sheet.exists():
             return
         out.unlink(missing_ok=True)
-        line("igpu", "choose", f"seen_{self.places[place]['slug']}", d / "set_seen.log",
+        seeing("choose", f"seen_{self.places[place]['slug']}", d / "set_seen.log",
              [VENV_PY, HERE / "scenes" / "concept.py", "--set-seen", self.set_dir(place) / "ue", sheet, out])
         try:
             res = json.loads(out.read_text())

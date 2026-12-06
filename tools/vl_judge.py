@@ -125,13 +125,15 @@ class Judge:
 
 
 class RemoteJudge:
-    """The same questions asked of a vision model behind an OpenAI-style server (llama-server with --mmproj),
-    chosen by VL_URL (e.g. http://localhost:8080): for comparing a larger model with the 8B on the same pictures
-    (12-04: the 8B boxed one of the study's two bookcases, one box for the quarters' two beds). VL_THINK=1 lets the
-    model think first (VL_THINK_TOKENS of room); otherwise thinking is off and answers are as short as the 8B's."""
+    """The same questions asked of a vision model behind an OpenAI-style server (llama-server with --mmproj, or the
+    box's own Flash-Next with pictures on), chosen by VL_URL: the 8B boxed one of the study's two bookcases and gave
+    one box for the quarters' two beds (12-04). VL_THINK=1 lets the model think first (VL_THINK_TOKENS of room);
+    otherwise thinking is off and answers are as short as the 8B's. A server that stops answering during a job is
+    left for the next one of *rest*, and after the last the 8B answers (12-05)."""
 
-    def __init__(self, device: str = ""):
-        self.url = os.environ["VL_URL"].rstrip("/")
+    def __init__(self, device: str = "", url: str | None = None, rest: tuple = ()):
+        self.url = (url or os.environ["VL_URL"]).rstrip("/")
+        self.rest, self.device, self.local = list(rest), device or "cuda", None
         self.think = os.environ.get("VL_THINK") == "1"
         self.room = int(os.environ.get("VL_THINK_TOKENS", "4096"))
 
@@ -140,10 +142,12 @@ class RemoteJudge:
         sc = max_side / max(im.size)
         return im.resize((max(28, round(im.width * sc)), max(28, round(im.height * sc)))) if sc < 1 else im
 
-    def _call(self, ims: list, question: str, max_new_tokens: int) -> str:
+    def _post(self, ims: list, question: str, max_new_tokens: int) -> str:
         import base64
         import io
         import re
+        import time
+        import urllib.error
         import urllib.request
         parts = []
         for im in ims:
@@ -156,8 +160,6 @@ class RemoteJudge:
                 "chat_template_kwargs": {"enable_thinking": self.think}}
         rq = urllib.request.Request(self.url + "/v1/chat/completions", json.dumps(body).encode(),
                                     {"Content-Type": "application/json"})
-        import time
-        import urllib.error
         for busy in range(30):              # (a one-slot server busy with another caller says 503: wait for it)
             try:
                 with urllib.request.urlopen(rq, timeout=900) as r:
@@ -170,23 +172,104 @@ class RemoteJudge:
         txt = re.sub(r"(?s)<think>.*?</think>", "", msg.get("content") or "").strip()
         return re.sub(r"^```(json)?\s*|\s*```$", "", txt).strip()
 
+    def _next(self, why: str) -> None:
+        """This server is left: the next of the list that sees, else the 8B."""
+        was = self.url
+        while self.rest:
+            self.url = self.rest.pop(0).rstrip("/")
+            if sees(self.url):
+                print(f"vl_judge: {was} stopped answering ({why}); {self.url} answers", file=sys.stderr)
+                return
+        print(f"vl_judge: {was} stopped answering ({why}); the 8B answers", file=sys.stderr)
+        self.local = _Local(self.device)
+
+    def _call(self, ims: list, question: str, max_new_tokens: int):
+        """The answer, or None once the 8B has taken over (the caller asks it its own way)."""
+        while self.local is None:
+            try:
+                return self._post(ims, question, max_new_tokens)
+            except (OSError, KeyError, ValueError) as exc:      # (no answer, or not a chat answer)
+                self._next(f"{exc.__class__.__name__}: {str(exc)[:80]}")
+        return None
+
     def ask(self, im, question: str, max_new_tokens: int = 8, max_side: int = 640, prefix: str = "",
             stop: list | None = None) -> str:
         # (no prefilled answer start: the whole answer is asked for; a caller reading numbers finds them the same)
-        return self._call([self._shrunk(im, max_side)], question, max_new_tokens + len(prefix))
+        a = self._call([self._shrunk(im, max_side)], question, max_new_tokens + len(prefix))
+        return self.local.ask(im, question, max_new_tokens, max_side, prefix, stop) if a is None else a
 
     def ask_many(self, im, qs: dict, max_new_tokens: int = 8, max_side: int = 640) -> dict:
-        im = self._shrunk(im, max_side)
-        return {k: self._call([im], v, max_new_tokens) for k, v in qs.items()}
+        small, out = self._shrunk(im, max_side), {}
+        for k, v in qs.items():
+            a = self._call([small], v, max_new_tokens)
+            if a is None:
+                return dict(out, **self.local.ask_many(im, {q: qs[q] for q in qs if q not in out}, max_new_tokens,
+                                                       max_side))
+            out[k] = a
+        return out
 
     def ask_images(self, ims: list, question: str, max_new_tokens: int = 8, max_side: int = 1024) -> str:
-        return self._call([self._shrunk(im, max_side) for im in ims], question, max_new_tokens)
+        a = self._call([self._shrunk(im, max_side) for im in ims], question, max_new_tokens)
+        return self.local.ask_images(ims, question, max_new_tokens, max_side) if a is None else a
 
     box = Judge.box
 
 
-if os.environ.get("VL_URL"):
-    Judge = RemoteJudge                    # (every caller: the comparison asks everything of the one model)
+SEES_S = float(os.environ.get("VL_SEES_S", "60"))     # how long a server has to answer one small picture
+
+
+def sees(url: str, wait: float | None = None) -> bool:
+    """Does the server at *url* answer a question about a picture? Asked with one small grey picture: a server that
+    lists its models and takes no pictures (or refuses every request) is no vision model."""
+    import base64
+    import io
+    import urllib.error
+    import urllib.request
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new("RGB", (56, 56), (120, 120, 120)).save(b, "PNG")
+    body = {"messages": [{"role": "user", "content": [
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64," + base64.b64encode(b.getvalue()).decode()}},
+        {"type": "text", "text": "Is this picture one flat colour? yes or no"}]}],
+        "temperature": 0, "max_tokens": 8, "chat_template_kwargs": {"enable_thinking": False}}
+    rq = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", json.dumps(body).encode(),
+                                {"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(rq, timeout=SEES_S if wait is None else wait) as r:
+            json.loads(r.read())["choices"][0]["message"]
+        return True
+    except urllib.error.HTTPError as exc:           # (busy with another caller: it is there, and is waited for)
+        return exc.code in (429, 503)
+    except (OSError, KeyError, ValueError):
+        return False
+
+
+def servers() -> list:
+    """The vision servers to ask, best first: VL_URL (the larger model on another machine), then VL_FALLBACK_URL
+    (the box's own Flash-Next with pictures on, where it is up). After them the 8B."""
+    out = []
+    for k in ("VL_URL", "VL_FALLBACK_URL"):
+        u = os.environ.get(k, "").strip().rstrip("/")
+        if u and u not in out:
+            out.append(u)
+    return out
+
+
+_Local = Judge
+
+
+def Judge(device: str = "cuda"):        # noqa: F811  (every caller's judge: the best model that answers)
+    """The judge every caller gets: the first of servers() that sees, else the 8B on this box. A set server that
+    does not answer is said once (a run told to ask the larger model that asks the 8B boxes fewer things)."""
+    urls = servers()
+    for i, u in enumerate(urls):
+        if sees(u):
+            if i:
+                print(f"vl_judge: {urls[0]} does not answer; {u} answers", file=sys.stderr)
+            return RemoteJudge(device, u, tuple(urls[i + 1:]))
+    if urls:
+        print(f"vl_judge: {', '.join(urls)} did not answer; the 8B answers", file=sys.stderr)
+    return _Local(device)
 
 
 def crop(path: str, box=None, max_side: int = 768):

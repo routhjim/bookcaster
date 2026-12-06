@@ -858,7 +858,13 @@ _VL_LOCK = __import__("threading").Lock()
 
 def igpu_room() -> None:
     """The iGPU's memory for the vision judge: the language model, if it is up, is stopped first (they cannot share
-    it; whoever needs the language model next starts it again)."""
+    it; whoever needs the language model next starts it again). Not where a vision server answers (VL_URL, or
+    the language model itself as VL_FALLBACK_URL): the judge then asks it and loads nothing here, and the model
+    started for a picture job was stopped under it (12-05)."""
+    sys.path.insert(0, str(HERE)) if str(HERE) not in sys.path else None
+    import vl_judge
+    if any(vl_judge.sees(u) for u in vl_judge.servers()):
+        return
     sys.path.insert(0, str(HERE.parent)) if str(HERE.parent) not in sys.path else None
     from tts_reader import animate
     animate.strata_down(log, "the vision judge needs the iGPU's memory")
