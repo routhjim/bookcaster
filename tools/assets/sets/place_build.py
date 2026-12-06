@@ -3280,8 +3280,18 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
     sp["pieces"] = not_in_the_way(sp["pieces"] + drawn_pieces(sp, depth, sources), fit)
     sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
+    was = {p.get("id") for p in sp["pieces"]}
     plan, sp["pieces"] = drawn_openings(plan, sp["pieces"], depth, fit)
     sp["pieces"] = fitted_or_out(sp["pieces"], fit)
+    # (a piece that went, a doorframe now a doorway in its wall: a place the plan sends people to by it is the floor,
+    # and no relation names it. Left naming it, the stable's "by the wooden doorframe" was a place the set lacked,
+    # and its set was not built, 12-06)
+    went = was - {p.get("id") for p in sp["pieces"]}
+    if went:
+        if sp.get("named_places"):
+            sp["named_places"] = {k: ("floor" if v in went else v) for k, v in sp["named_places"].items()}
+        if sp.get("relations"):
+            sp["relations"] = [r for r in sp["relations"] if not {r.get("a"), r.get("b"), r.get("c")} & went]
     # (a thing made from its own picture of the drawing is made as its shape comes, by its longest side, until its
     # fit has sized it: stretched first to its box's guess, the quarters' bunk was as deep as long and no turn of it
     # lay on its outline, 12-05)
