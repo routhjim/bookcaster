@@ -856,6 +856,8 @@ SET_PAINT_CONTROL = 0.7    # ... and how firmly the still's outlines hold   # a 
 # a flat thing's own picture, seen from straight above (story_keys flat_pieces)
 FLAT_WORDS = ("A {kind}, {look}{period}, seen from straight above, laid flat: the whole of it filling the picture "
               "edge to edge, its pattern square to the frame, nothing else, no floor round it, no shadow.")
+FLAT_DRAWN_WORDS = ("The very {kind} that lies on the floor in the reference picture: the same pattern, the same "
+                    "colours, as worn and as dark.")
 FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
 DEPTH_REV = 1              # 1: the back wall where the far points pile up, not past an open doorway
@@ -1736,12 +1738,18 @@ class Story:
             look = str(p.get("look") or "").split(";")[0].strip()
             words = FLAT_WORDS.format(kind=str(p["kind"]).replace("_", " "), look=look,
                                       period=f", {per}" if per else "")
-            pid = f"flat_{self.prefix}_{self.places[place]['slug']}_{p['id']}_{hashlib.sha1(words.encode()).hexdigest()[:8]}"
+            # (the very one its room's drawing shows, drawn from its own picture there: by its words the king's
+            # hall's red and gold patterned rug lay as a plain brown mat, 12-06)
+            src = p.get("source") if p.get("source") and Path(str(p["source"])).exists() else None
+            if src:
+                words = FLAT_DRAWN_WORDS.format(kind=str(p["kind"]).replace("_", " ")) + " " + words
+            pid = f"flat_{self.prefix}_{self.places[place]['slug']}_{p['id']}_" + hashlib.sha1(
+                (words + (Path(src).read_bytes()[:65536].hex() if src else "")).encode()).hexdigest()[:8]
             pic = C.LIBRARY / "_refs" / pid / "picture.png"
             if not pic.exists():
                 line(C.IMAGE_STATION, "refs", f"draw_{pid}", d / "flat_pieces.log",
                      [PY, HERE / "refs" / "ref_draw.py", "picture", pid, "--desc", words, "--size", 1024, 1024,
-                      "--seed", 11])
+                      "--seed", 11] + (["--sources", src] if src else []))
             if not pic.exists():
                 log(f"{place}: no picture of its {p['kind']} could be drawn (flat_pieces.log); shaped from its own")
                 continue
