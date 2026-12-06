@@ -2862,9 +2862,13 @@ def bare_walls(plan: dict, sp: dict, depth: dict | None) -> dict:
                          Path(png).with_name("world_sheet_swatches") / "wall_free.png",
                          near=WLD.said_colour(said, "wall") if said else None)
     mats = dict(mats)
+    # (its wall and floor drawn alone as surfaces from the drawing, story_keys sheet_surfaces: worn before a cut patch)
+    drawn = {k: Path(png).with_name("world_sheet_swatches") / f"{k}_tile.png" for k in ("wall", "floor")}
+    if drawn["wall"].exists():
+        got = (drawn["wall"], None)
     if got:
-        m = got[1] / WLD.ROOM_WALL_SHARE * H
-        wall = dict(mats["room_wall"], preset="picture", texture=str(got[0]), tile_m=round(max(0.6, m), 2))
+        m = SURFACE_TILE_M if got[1] is None else max(0.6, got[1] / WLD.ROOM_WALL_SHARE * H)
+        wall = dict(mats["room_wall"], preset="picture", texture=str(got[0]), tile_m=round(m, 2))
         wall.pop("color", None)
         mats["room_wall"] = wall
     # ... and its floor the drawing's own bare floor, where nothing stands (the quarters' grey waxed boards were laid
@@ -2875,13 +2879,17 @@ def bare_walls(plan: dict, sp: dict, depth: dict | None) -> dict:
         mats["room_roof"] = dict(mats["room_wall"])
     fl = WLD.free_patch(png, FLOOR_BAND, list(bx.values()), Path(png).with_name("world_sheet_swatches") / "floor_free.png",
                         near=near)
-    if fl and "room_floor" in mats and not mats["room_floor"].get("texture"):
-        floor = dict(mats["room_floor"], preset="picture", texture=str(fl[0]), tile_m=FLOOR_TILE_M)
+    if drawn["floor"].exists():
+        fl = (drawn["floor"], None)
+    if fl and "room_floor" in mats and (fl[1] is None or not mats["room_floor"].get("texture")):
+        floor = dict(mats["room_floor"], preset="picture", texture=str(fl[0]),
+                     tile_m=SURFACE_TILE_M if fl[1] is None else FLOOR_TILE_M)
         floor.pop("color", None)
         mats["room_floor"] = floor
     return dict(plan, materials=mats)
 
 
+SURFACE_TILE_M = 4.0                 # a drawn surface's tile (two metres drawn, mirrored two by two) to a repeat
 FLOOR_BAND = (0.1, 0.9, 0.72, 1.0)   # where a room's sheet shows its floor (x from, x to, y from, y to)
 FLOOR_TILE_M = 1.2                   # its patch laid this many metres to a repeat
 

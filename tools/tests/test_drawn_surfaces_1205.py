@@ -1,0 +1,39 @@
+"""12-05: a drawn room's walls and floor wear surfaces drawn from its drawing. Cut straight from the drawing, a
+surface was a patch a few dozen pixels across smeared over the walls (a hall of dark hewn timber stood in pale
+plaster). The image model draws each surface alone with the drawing as its reference (story_keys sheet_surfaces);
+the set wears that tile where there is one, and the cut patch as before where there is none.
+Run: python tools/tests/test_drawn_surfaces_1205.py"""
+import sys
+import tempfile
+from pathlib import Path
+A = Path(__file__).resolve().parents[1] / "assets"
+for sub in ("scenes", "sets", "places", ""):
+    sys.path.insert(0, str(A / sub))
+sys.path.insert(0, str(A.parent))
+import place_build as PB  # noqa: E402
+import story_keys as SK  # noqa: E402
+from PIL import Image  # noqa: E402
+
+pr = SK.surface_prompt("wall", "the walls are of rough-hewn\n timber planks, dark brown.")
+assert "surface of the walls of the room in the reference picture" in pr
+assert "(the walls are of rough-hewn timber planks, dark brown)" in pr and "no furniture" in pr, pr
+assert "surface of the floor" in SK.surface_prompt("floor", "") and "()" not in SK.surface_prompt("floor", "")
+print("ok the words a surface is drawn by")
+
+d = Path(tempfile.mkdtemp())
+png = d / "world_sheet.png"
+Image.new("RGB", (640, 360), (70, 60, 50)).save(png)
+plan = {"parts": [{"kind": "room", "size_m": [4.0, 6.0, 2.5]}],
+        "materials": {"room_wall": {"preset": "plaster", "color": "#ddd"}, "room_floor": {"preset": "wood", "color": "#864"}}}
+sp, depth = {"_sheet_png": str(png)}, {"boxes": {"p1": [0.4, 0.5, 0.6, 0.8]}}
+cutm = PB.bare_walls(plan, sp, depth)["materials"]
+assert "wall_free" in cutm["room_wall"]["texture"] and cutm["room_wall"]["tile_m"] < 3, cutm["room_wall"]   # (as before)
+sw = d / "world_sheet_swatches"
+Image.new("RGB", (64, 64), (40, 30, 20)).save(sw / "wall_tile.png")
+m = PB.bare_walls(plan, sp, depth)["materials"]
+assert m["room_wall"] == {"preset": "picture", "texture": str(sw / "wall_tile.png"), "tile_m": PB.SURFACE_TILE_M}, m["room_wall"]
+assert "floor_free" in m["room_floor"]["texture"]                     # (its floor not drawn: the cut patch)
+Image.new("RGB", (64, 64), (40, 30, 20)).save(sw / "floor_tile.png")
+m = PB.bare_walls(plan, sp, depth)["materials"]
+assert m["room_floor"]["texture"] == str(sw / "floor_tile.png") and m["room_floor"]["tile_m"] == PB.SURFACE_TILE_M
+print("ok the set wears the drawn surfaces")
