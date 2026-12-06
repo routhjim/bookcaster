@@ -2992,7 +2992,9 @@ def drawn_pieces(sp: dict, depth: dict | None, sources: dict | None) -> list:
     return out
 
 
-DRAWN_STANDS_FOR = ("block",) + PROP_KINDS     # the plan's plain solids that the drawing's own things stand for
+# the plan's plain solids that the drawing's own things stand for (stalls: a row of partitions, posts and troughs
+# guessed along a wall; a stable whose drawing has none had a post standing in the middle of its floor, 12-05)
+DRAWN_STANDS_FOR = ("block", "stalls") + PROP_KINDS
 WHERE_WORDS = {"left", "right", "north", "south", "east", "west", "upper", "lower", "mid", "middle", "far", "near",
                "back", "front", "centre", "center", "top", "bottom"}
 DRAWN_LEAST = 3                                # ... once the drawing has given this many things of its own

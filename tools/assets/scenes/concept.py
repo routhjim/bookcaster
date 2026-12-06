@@ -756,6 +756,56 @@ def piece_words(p: dict, kinds: dict) -> set:
     return _words(" ".join([str(p.get("kind") or "").replace("_", " "), first] + list(k.get("synonyms") or [])))
 
 
+WHICH_ASK = ("The numbered boxes drawn on this picture mark things in it: {list}. Which numbered box marks the "
+             "{name}? Answer with that number only, or 0 if none of the marked things is it.")
+
+
+def marked(picture: Path, things: list) -> Path:
+    """The drawing with each of its things' boxes drawn on it and numbered (beside the drawing): what the judge is
+    shown to say which thing a piece is."""
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.open(picture).convert("RGB")
+    w, h = im.size
+    dr = ImageDraw.Draw(im)
+    try:
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", max(14, h // 34))
+    except OSError:
+        font = ImageFont.load_default()
+    for i, t in enumerate(things, 1):
+        x0, y0, x1, y1 = t["box"][0] * w, t["box"][1] * h, t["box"][2] * w, t["box"][3] * h
+        dr.rectangle([x0, y0, x1, y1], outline=(255, 255, 0), width=max(2, h // 300))
+        tw = dr.textlength(str(i), font=font)
+        dr.rectangle([x0, y0, x0 + tw + 8, y0 + font.size + 6], fill=(255, 255, 0))
+        dr.text((x0 + 4, y0 + 2), str(i), fill=(0, 0, 0), font=font)
+    out = Path(picture).with_name(Path(picture).stem + "_things.png")
+    im.save(out)
+    return out
+
+
+def which_things(picture: Path, ask, pieces: list, things: list) -> dict:
+    """{piece id: the number of the drawn thing it is, 0 for none}, asked of the drawing with its things numbered
+    in it; a piece with no plain answer is not in it. (Found by its own name alone, a stable's "cradle" was given
+    a box round its gate and its manger together and built a third thing there, its plan's "straw pile" the
+    manger's box and its "left manger" the gate's, 12-05.)"""
+    if not things or not pieces:
+        return {}
+    lst = "; ".join(f"{i} {t['name']}" for i, t in enumerate(things, 1))
+    pic = marked(Path(picture), things)
+
+    def name(p):
+        look = re.sub(r";.*$", "", str(p.get("look") or "")).strip()[:120]
+        return look if p.get("kind") in ("work_piece", "landmark") and look else \
+            f"{str(p.get('kind') or '').replace('_', ' ')} ({look})" if look else str(p.get("kind") or "").replace("_", " ")
+    a = ask([{"id": f"_which_{p['id']}", "image": str(pic), "max_new_tokens": 6, "max_side": BOX_SIDE,
+              "ask": {"which": WHICH_ASK.format(list=lst, name=name(p))}} for p in pieces])
+    out = {}
+    for p in pieces:
+        m = re.fullmatch(r"\D{0,12}(\d{1,3})\D{0,3}", str((a.get(f"_which_{p['id']}") or {}).get("which") or "").strip())
+        if m and int(m.group(1)) <= len(things):
+            out[p["id"]] = int(m.group(1))
+    return out
+
+
 def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     """Everything the place's drawing shows, each with its box in it (the drawing as the list of what the place
     holds; the story's pieces were the list before, and of the quarters' twelve drawn things two were built, its
@@ -779,10 +829,26 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
             things.append({"id": f"s{len(things) + 1}", "name": t["name"], "box": b,
                            "where": t["wheres"][min(k, len(t["wheres"]) - 1)], "words": t["words"],
                            "said_m": t["said_m"], "said_dim": t["said_dim"]})
-    # the story's piece each is: the one whose own box is its box; then, for a piece no box was found for, the
-    # drawn thing whose noun is among the piece's words
+    # the story's piece each is: asked of the drawing itself, its things numbered in it
+    asked = which_things(picture, ask, pieces, things)
+    for p in pieces:
+        n = asked.get(p["id"])
+        if n is None:
+            continue
+        if n and not things[n - 1].get("of"):
+            things[n - 1]["of"] = p["id"]
+            boxes[p["id"]] = things[n - 1]["box"]
+        else:
+            # (none of the drawing's things, or one that an earlier piece is: the drawing does not show it for
+            # itself. Its own box, found by its name alone, was another thing's or several things' together)
+            boxes.pop(p["id"], None)
+    # (a piece the drawing was not asked about: the one whose own box is a thing's box; then, for a piece no box
+    # was found for, the drawn thing whose noun is among the piece's words)
     for t in things:
-        best = max(((box_iou(t["box"], b), pid) for pid, b in boxes.items() if b), default=(0.0, None))
+        if t.get("of"):
+            continue
+        best = max(((box_iou(t["box"], b), pid) for pid, b in boxes.items() if b and asked.get(pid) is None),
+                   default=(0.0, None))
         if best[0] >= SAME_THING_IOU and not any(q.get("of") == best[1] for q in things):
             t["of"] = best[1]
     try:
@@ -790,7 +856,7 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     except (OSError, ValueError, KeyError):
         kinds = {}
     for p in pieces:
-        if any(t.get("of") == p["id"] for t in things):
+        if asked.get(p["id"]) is not None or any(t.get("of") == p["id"] for t in things):
             continue
         # (a piece whose own box is no drawn thing's is where the drawn thing of its name is too: the list of the
         # drawing's things, read from the drawing, is found in it surer than the story's words for them)

@@ -116,7 +116,8 @@ print("ok fitted")
 # the plan's plain solids for things go once the drawing gives its own; the room's own parts stay
 plan = {"parts": [{"kind": "room", "name": "crew quarters"}, {"kind": "block", "name": "ventilation grate"},
                   {"kind": "block", "name": "wall access panel"}, {"kind": "block", "name": "dais step"},
-                  {"kind": "barrel", "name": "barrel"}, {"kind": "pole", "name": "west wall post"}]}
+                  {"kind": "barrel", "name": "barrel"}, {"kind": "pole", "name": "west wall post"},
+                  {"kind": "stalls", "name": "west wall stalls"}]}
 kept = [p["name"] for p in PB.plan_less_drawn(plan, depth, {})["parts"]]
 assert kept == ["crew quarters", "dais step", "west wall post"], kept
 assert PB.plan_less_drawn(plan, {"drawn": depth["drawn"][:1]}, {}) == plan       # (too few drawn things: as it was)
@@ -140,3 +141,53 @@ old = [{"id": "s5", "name": "spacecraft", "said_m": None, "said_dim": None, "box
 new = CO.said_anew(old, SIX)
 assert new[0]["said_m"] == 5.0 and new[0]["said_dim"] == "longest" and new[0]["box"] == [0, 0, 1, 1] and new[1] == old[1]
 print("ok kept things' sizes")
+
+# which drawn thing a piece is: asked of the drawing with its things numbered in it. (A stable's "cradle", found by
+# its name alone, was boxed round its gate and its manger together and a third thing was built there; its plan's
+# "straw pile" had the manger's box and its "left manger" the gate's.)
+d3 = Path(tempfile.mkdtemp())
+pic3 = d3 / "world_sheet.png"
+Image.new("RGB", (1000, 600), (120, 100, 80)).save(pic3)
+pic3.with_suffix(".json").write_text(json.dumps({"shows": [
+    "Wooden manger trough; 2; middle distance; about 1.5 m; wood.", "Metal barred gate; 1; far, left; about 1.5 m; iron.",
+    "Scattered hay; 1; near; about 1 m; straw."]}))
+TH3 = {"wooden manger trough": "[[180, 490, 430, 680], [600, 580, 810, 780]]", "metal barred gate": "[[200, 210, 430, 520]]",
+       "scattered hay": "[[0, 690, 200, 950]]"}
+OWN3 = {"p1": "[180, 220, 440, 670]", "w2": "[200, 210, 430, 520]", "w8": "[180, 480, 440, 680]"}   # (as it was found)
+WHICH = {"p1": "1", "w2": "Box 1.", "w3": "2", "w8": "4", "w5": "0", "p9": "the gate"}
+seen_asks = {}
+
+
+def ask3(asks):
+    out = {}
+    for a in asks:
+        q = a["ask"]
+        if "which" in q:
+            seen_asks[a["id"]] = (a["image"], q["which"])
+            out[a["id"]] = {"which": WHICH.get(a["id"][7:], "")}
+        elif "boxes" in q:
+            nm = next((n for n in TH3 if f"each {n} in" in q["boxes"]), None)
+            out[a["id"]] = {"boxes": TH3.get(nm, "")}
+        else:
+            out[a["id"]] = {"seen": "yes" if a["id"] in OWN3 else "no", "box": OWN3.get(a["id"], ""), "facing": "front"}
+    return out
+
+
+spec3 = {"pieces": [{"id": "p1", "kind": "cradle", "look": "manger, a rectangular wooden feeding trough"},
+                    {"id": "w2", "kind": "work_piece", "look": "left manger trough, wood, brown.; Judea"},
+                    {"id": "w3", "kind": "work_piece", "look": "right manger trough, wood, brown."},
+                    {"id": "w5", "kind": "work_piece", "look": "donkey, a living animal"},
+                    {"id": "w8", "kind": "work_piece", "look": "a heap of straw pile, of dry grass"},
+                    {"id": "p9", "kind": "gate", "look": "iron gate"}]}
+got3 = CO.sheet_props(pic3, spec3, ask3, d3 / "cuts")
+b3 = json.loads((d3 / "cuts" / "boxes.json").read_text())
+of3 = {t["id"]: t.get("of") for t in b3["things"]}
+assert of3 == {"s1": "p1", "s2": "w3", "s3": "p9", "s4": "w8"}, of3     # (the gate by its name: its answer was no number)
+assert b3["spec"]["p1"]["box"] == [0.18, 0.49, 0.43, 0.68], b3["spec"]["p1"]      # (the manger's own box, not both)
+assert "w2" in b3["unseen"] and "w5" in b3["unseen"] and "p1" not in b3["unseen"], b3["unseen"]   # (w2 is p1's thing)
+assert b3["spec"]["w8"]["box"] == [0.0, 0.69, 0.2, 0.95] and "w2" not in b3["spec"]
+img, q = seen_asks["_which_p1"]
+assert img.endswith("world_sheet_things.png") and Path(img).exists()
+assert "1 wooden manger trough; 2 wooden manger trough; 3 metal barred gate; 4 scattered hay" in q, q
+assert "the cradle (manger, a rectangular wooden feeding trough)?" in q and "left manger trough, wood, brown.?" in seen_asks["_which_w2"][1]
+print("ok which thing a piece is")
