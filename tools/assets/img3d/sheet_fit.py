@@ -199,7 +199,10 @@ def apart(vis, tree, pts) -> float:
 ON_WALL_K = 0.04    # a thing lying on a wall is at least this deep against its span along it
 
 
-def yaws_for(ext, pts, walls: dict) -> tuple:
+AGAINST = {"north": "back", "west": "left", "east": "right"}   # the measure's walls, by the fit's names
+
+
+def yaws_for(ext, pts, walls: dict, against: str | None = None) -> tuple:
     """(the turns tried, the wall a flat thing lies along or None, how deep a thing on a wall may be against its
     span along it or None): all round; a flat thing at a wall, its two faces along that wall. A thing whose seen
     face lies flat along a wall is on that wall whatever its model came out as, and is as deep as its face stands
@@ -218,6 +221,11 @@ def yaws_for(ext, pts, walls: dict) -> tuple:
     if g < FLAT_NEAR_M and span > 0 and hi[n] - lo[n] < FLAT_K * span:
         deep = max(max(g, 0.0) + 0.5 * float(hi[n] - lo[n]), ON_WALL_K * span) / span
         return [math.pi / 2 * i for i in range(4)], w, deep
+    if against:
+        # a thing the room's measure has against a wall stands square to that wall, its back, front or a side to
+        # it: turned to fill an outline half hidden by another thing, a forge's bench stood at 55 degrees to its
+        # back wall and so a metre out from it, beside the hearth it is drawn behind (the user, 12-06)
+        return [math.pi / 2 * i for i in range(4)], None, None
     return [2 * math.pi * i / YAWS for i in range(YAWS)], None, None
 
 
@@ -232,7 +240,7 @@ def pressed(ext, yaw: float, wall: str, deep: float) -> np.ndarray:
     return k
 
 
-def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None) -> dict | None:
+def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None, against: str | None = None) -> dict | None:
     """One thing's model stood on its outline mk in the drawing (the module's words), in the room's frame:
     {"pos" (its bottom centre), "yaw", "size" [w, d, h], "stretch", "iou", "like", "off_m", "flat_at", "pts"
     (its points, placed)}. zdraw, others (hidden()): the drawing's own depth and the other things' outlines, small;
@@ -252,7 +260,8 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None) -> d
         pts = pts[np.random.default_rng(5).choice(len(pts), POINTS_MOST, replace=False)]
     tree = cKDTree(pts)
     zc_own = float(np.median(V.to_cam(pts)[:, 2]))
-    yaws, flat_at, deep = yaws_for(ext, pts, walls)
+    yaws, flat_at, deep = yaws_for(ext, pts, walls, against)
+    square = bool(against) and len(yaws) == 4 and not flat_at and not deep
     vm = v                                        # (the model as it came: each turn presses its own)
     cut = {"l": b[0] < EDGE, "t": b[1] < EDGE, "r": b[2] > 1 - EDGE, "b": b[3] > 1 - EDGE}
     bw, bh = b[2] - b[0], b[3] - b[1]
@@ -317,7 +326,7 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None) -> d
         one(yaw)
     if best is None:
         return None
-    if not flat_at:                               # (the best turn, then a little either side of it)
+    if not flat_at and not square:                # (the best turn, then a little either side of it)
         y0 = best["yaw"]
         for dd in YAW_FINE:
             one((y0 + math.radians(dd)) % (2 * math.pi))
@@ -330,6 +339,8 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None) -> d
     gaps = {"back": walls["back"] - (pos[1] + hy), "left": (pos[0] - hx) - walls["left"],
             "right": walls["right"] - (pos[0] + hx)}
     w, g = min(gaps.items(), key=lambda t: t[1])
+    if square:                                    # (against the wall the room's measure has it at)
+        w, g = against, 0.0
     at = None
     if g < WALL_M:                                # at a wall: its back set against it
         at = w
@@ -436,7 +447,8 @@ def main():
     for i, k in enumerate(order):
         t = things[k]
         try:
-            r = fit(V, mks[k], t["glb"], walls, zdraw, np.where(label == i, -1, label))
+            ag = AGAINST.get(((depth.get("things") or {}).get(f"spec:{k}") or {}).get("against"))
+            r = fit(V, mks[k], t["glb"], walls, zdraw, np.where(label == i, -1, label), ag)
         except Exception as e:                      # (one thing that cannot be fitted stops no other)
             print(f"{k}: not fitted: {type(e).__name__}: {e}", file=sys.stderr)
             r = None
