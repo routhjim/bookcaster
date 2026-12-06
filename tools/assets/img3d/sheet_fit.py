@@ -101,6 +101,22 @@ def load_model(glb) -> tuple:
     return v / long_m, col, (hi - lo) / long_m, long_m
 
 
+def straight(v) -> float:
+    """The turn (radians, 0 up to a quarter turn) at which a model's footprint lies square: where the box round it
+    on the floor is smallest. A model made from a three-quarter picture often comes turned in its own file: stood
+    at the file's own quarter turns, a hearth turned 30 degrees in its file stood 30 degrees off its wall."""
+    q = v[:, :2]
+    if len(q) > 4000:
+        q = q[np.random.default_rng(7).choice(len(q), 4000, replace=False)]
+    best, at = None, 0.0
+    for d in range(0, 90, 2):
+        t = turned(np.c_[q, np.zeros(len(q))], math.radians(d))
+        area = float(np.ptp(t[:, 0]) * np.ptp(t[:, 1]))
+        if best is None or area < best * 0.97:      # (a box as small at a later turn does not win: 0 where square)
+            best, at = (area if best is None else min(best, area)), math.radians(d)
+    return at
+
+
 def turned(v, yaw):
     c, s = math.cos(yaw), math.sin(yaw)
     return np.stack([v[:, 0] * c - v[:, 1] * s, v[:, 0] * s + v[:, 1] * c, v[:, 2]], 1)
@@ -262,6 +278,9 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None, agai
     zc_own = float(np.median(V.to_cam(pts)[:, 2]))
     yaws, flat_at, deep = yaws_for(ext, pts, walls, against)
     square = bool(against) and len(yaws) == 4 and not flat_at and not deep
+    if square:                                    # (square as its own footprint lies, not as its file's axes do)
+        a0 = straight(v)
+        yaws = [(a0 + math.pi / 2 * i) % (2 * math.pi) for i in range(4)]
     vm = v                                        # (the model as it came: each turn presses its own)
     cut = {"l": b[0] < EDGE, "t": b[1] < EDGE, "r": b[2] > 1 - EDGE, "b": b[3] > 1 - EDGE}
     bw, bh = b[2] - b[0], b[3] - b[1]
@@ -334,6 +353,9 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None, agai
     size = ext * best["press"] * best["s"] * np.array([1.0, 1.0, best["stretch"]])
     hx = (abs(math.cos(yaw)) * size[0] + abs(math.sin(yaw)) * size[1]) / 2     # (its footprint's reach, turned)
     hy = (abs(math.sin(yaw)) * size[0] + abs(math.cos(yaw)) * size[1]) / 2
+    if square:                                    # (its own points' reach: a model turned in its file is smaller
+        tv = turned(vm, yaw) * best["s"]          # than its file's box turned)
+        hx, hy = float(np.ptp(tv[:, 0])) / 2, float(np.ptp(tv[:, 1])) / 2
     if abs(pos[2]) < FLOOR_M:
         pos[2] = 0.0
     gaps = {"back": walls["back"] - (pos[1] + hy), "left": (pos[0] - hx) - walls["left"],
