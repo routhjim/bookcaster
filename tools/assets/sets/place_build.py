@@ -2914,8 +2914,14 @@ def drawn_dressing(plan: dict, sp: dict) -> dict:
     if not said.strip():
         return plan
     have = _said_words(said)
-    keep = [p for p in plan.get("parts") or [] if p.get("kind") not in DRESS_KINDS
-            or _said_words((re.findall(r"[a-z]+", str(p.get("name") or "").lower()) or [""])[-1]) & have]
+    def pole_said(p) -> bool:
+        # (a post or a beam stays when the drawing's words name it, by its own noun (its last word but for where it is): the
+        # stable's "rope tie ring post" stood floor to roof before the camera, in a drawing with no post, 12-06)
+        w = [x for x in re.findall(r"[a-z]+", str(p.get("name") or "").lower()) if x not in WHERE_WORDS]
+        return bool(w and _said_words(w[-1]) & have)
+    keep = [p for p in plan.get("parts") or []
+            if (pole_said(p) if p.get("kind") == "pole" else p.get("kind") not in DRESS_KINDS
+                or _said_words((re.findall(r"[a-z]+", str(p.get("name") or "").lower()) or [""])[-1]) & have)]
     return dict(plan, parts=keep)
 
 
@@ -3035,6 +3041,75 @@ def drawn_first(fit: dict | None) -> bool:
     """Is the room stood by its drawing's own things (img3d/sheet_fit.py fitted DRAWN_LEAST of them or more)? The
     rules that stand or remake a kind of thing by words (a curtain at each window) are not for such a room."""
     return len((fit or {}).get("things") or {}) >= DRAWN_LEAST
+
+
+OPENING_NAME = re.compile(r"\b(doorways?|doorframes?|archways?|passage(?:way)?s?|entrance(?:way)?s?)\b")
+WINDOW_NAME = re.compile(r"\bwindows?\b")
+FIT_SIDE = {"left": "west", "back": "north", "right": "east"}
+DOORWAY_M = ((0.6, 3.0), (1.6, 3.2))     # a drawn doorway's width and height kept within these
+DOORWAY_DARK = "window_dark"             # what stands in it: the dark beyond, set a little into the wall
+
+
+def _thing_head(p: dict) -> str:
+    return re.split(r"[,;:(]", str(p.get("look") or ""), 1)[0].lower()
+
+
+def drawn_openings(plan: dict, pieces: list, depth: dict | None, fit: dict | None) -> tuple:
+    """A room stood by its drawing's things has its doorways and windows where the drawing has them. A doorway the
+    drawing shows, fitted at a wall, is a doorway in that wall there, as wide and high, dark beyond: no thing made
+    from its picture (a solid of a frame, stood behind the wall), and nothing seen through it is a thing of the room.
+    The plan's own doorways (guessed from words, a closed leaf in the wall's finish) go when the drawing gives one.
+    Windows the drawing's fit stands on a wall are those things, with their own picture: the windows guessed for
+    the shell go (the study's was a white slit in its back wall; its drawn windows are in its right wall, 12-06).
+    -> (the plan, the pieces)"""
+    th = (fit or {}).get("things") or {}
+    room = next((p for p in plan.get("parts") or [] if p.get("kind") == "room"), None)
+    if not drawn_first(fit) or room is None:
+        return plan, pieces
+    W, D, H = (float(v) for v in room["size_m"][:3])
+    boxes = dict((depth or {}).get("boxes") or {})
+    boxes.update({t["id"]: t["box"] for t in (depth or {}).get("drawn") or [] if t.get("id") and t.get("box")})
+    doors, gone, wins = [], set(), False
+    for p in pieces:
+        t = th.get(p.get("id"))
+        side = FIT_SIDE.get((t or {}).get("at_wall"))
+        if not side:
+            continue
+        head = _thing_head(p)
+        if WINDOW_NAME.search(head):
+            wins = True
+        if not OPENING_NAME.search(head):
+            continue
+        L_ = W if side == "north" else D
+        w = max(DOORWAY_M[0][0], min(DOORWAY_M[0][1], float(t["size_m"][0]), L_ - 0.4))
+        h = max(DOORWAY_M[1][0], min(DOORWAY_M[1][1], float(t.get("z") or 0.0) + float(t["size_m"][2]), H))
+        a = float(t["xy"][0] if side == "north" else t["xy"][1])
+        a = max(-L_ / 2 + w / 2 + 0.1, min(L_ / 2 - w / 2 - 0.1, a))
+        if any(d["side"] == side and abs(d["at_m"] - a) < (d["width_m"] + w) / 2 for d in doors):
+            gone.add(p["id"])           # (the same doorway shown twice, or one seen through another)
+            continue
+        doors.append({"side": side, "at_m": round(a, 3), "width_m": round(w, 3), "height_m": round(h, 3),
+                      "material": DOORWAY_DARK, "_drawn": p["id"]})
+        gone.add(p["id"])
+    # (what the drawing shows through a doorway is beyond the room)
+    for d in doors:
+        b = boxes.get(d["_drawn"])
+        for p in pieces:
+            c = boxes.get(p.get("id"))
+            if b and c and p["id"] not in gone and p.get("_drawn") and \
+                    b[0] <= (c[0] + c[2]) / 2 <= b[2] and b[1] <= c[1] and c[3] <= b[3] and \
+                    (c[2] - c[0]) * (c[3] - c[1]) < 0.6 * (b[2] - b[0]) * (b[3] - b[1]):
+                gone.add(p["id"])
+    if not doors and not wins:
+        return plan, pieces
+    q = dict(room)
+    if doors:
+        q["doors"] = doors
+    if wins:
+        q["windows"] = []
+    for i in sorted(gone):
+        print(f"{i}: a doorway of the drawing's, or seen through one: in the wall, no thing of the room", file=sys.stderr)
+    return dict(plan, parts=[q if p is room else p for p in plan["parts"]]), [p for p in pieces if p.get("id") not in gone]
 
 
 def not_in_the_way(pieces: list, fit: dict | None) -> list:
@@ -3158,6 +3233,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
     sp["pieces"] = not_in_the_way(sp["pieces"] + drawn_pieces(sp, depth, sources), fit)
     sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
+    plan, sp["pieces"] = drawn_openings(plan, sp["pieces"], depth, fit)
     # (a thing made from its own picture of the drawing is made as its shape comes, by its longest side, until its
     # fit has sized it: stretched first to its box's guess, the quarters' bunk was as deep as long and no turn of it
     # lay on its outline, 12-05)
