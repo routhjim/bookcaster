@@ -214,9 +214,14 @@ def dress(ss: dict, layout: dict, spec: dict, kit: dict) -> dict:
         # where the place's drawing was seen from, as wide as it sees: the set beside its drawing, like for like
         # (12-04: compared only from the corners, the study's layout went unseen as unlike its drawing)
         hf = float(spec.get("_sheet_hfov") or 60.0)
-        cams.append({"name": "wide_eye", "position": [round(float(eye[0]), 2), round(float(eye[1]), 2),
-                                                      round(float(eye[2]), 2)],
-                     "target": [round(float(eye[0]), 2), round(float(eye[1]) + 5.0, 2), round(float(eye[2]), 2)],
+        # (looking as the drawing's own camera looks, tilted as it is: taken level, the quarters' ceiling filled a
+        # fifth of the picture where its drawing has a tenth, 12-05)
+        ax = ((spec.get("_sheet_cam") or {}).get("camera") or {}).get("axes")
+        fwd = [float(ax[0][2]), float(ax[1][2]), float(ax[2][2])] if ax and len(ax) == 3 else [0.0, 1.0, 0.0]
+        cams.append({"name": "wide_eye", "position": [round(float(eye[0]), 3), round(float(eye[1]), 3),
+                                                      round(float(eye[2]), 3)],
+                     "target": [round(float(eye[0]) + 5.0 * fwd[0], 3), round(float(eye[1]) + 5.0 * fwd[1], 3),
+                                round(float(eye[2]) + 5.0 * fwd[2], 3)],
                      "focal_mm": round(18.0 / math.tan(math.radians(max(20.0, min(100.0, hf)) / 2)), 1),
                      # (shot without the figure for scale: the drawing has none, and this view is set beside it and
                      # painted like a key; the figure stood in the right foreground of both, 12-04)
@@ -3119,6 +3124,11 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
     sp["pieces"] = sp["pieces"] + drawn_pieces(sp, depth, sources)
     sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
+    # (a thing made from its own picture of the drawing is made as its shape comes, by its longest side, until its
+    # fit has sized it: stretched first to its box's guess, the quarters' bunk was as deep as long and no turn of it
+    # lay on its outline, 12-05)
+    sp["pieces"] = [dict(p, _drawn_fit="fitted" if p.get("_fitted") else "natural")
+                    if p.get("source") and p.get("kind") != "terrain" else p for p in sp["pieces"]]
     # a piece its drawing does not show, that the story's words do not name, is left out: built from its drawing, the
     # room holds what the drawing holds (12-04: the forge's plan listed a cabinet, a barrel, a quenching trough and
     # scrap the drawing has none of; the cabinet stood before the hearth). A piece the words name stays

@@ -2064,6 +2064,8 @@ def to_set_spec(spec: dict, layout: dict, data: dict | None = None) -> dict:
             item["called"] = p["called"]
         if p.get("on"):
             item["on"], item["on_z_m"] = p["on"], p["on_z_m"]
+        if p.get("fitted"):                      # (place_build.as_fitted: its facing is its mesh's own -Y's)
+            item["as_made"] = True
         if p.get("hang"):                        # (place_build.hang: fixed up on a wall, its lowest point at z_m)
             item["hang"], item["position"] = True, list(p["position"][:2]) + [p["z_m"]]
         (props if p.get("flat") or p.get("on") else fixtures).append(item)
