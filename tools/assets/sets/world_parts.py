@@ -99,8 +99,9 @@ MATERIALS = {
     "glow_fire": {"preset": "emissive", "color": "#ff8a3a", "nits": 3000.0},
     "glow_star": {"preset": "emissive", "color": "#e6ecff", "nits": 1500.0},
     "window_dark": {"preset": "painted_wood", "color": "#14161a", "roughness": [0.1, 0.2]},
-    # (matt: a doorway's dark is no pane; in the window's gloss the stable's doorway mirrored the room, 12-06)
-    "doorway_dark": {"preset": "painted_wood", "color": "#0e0d0c", "roughness": [0.95, 1.0]},
+    # (a doorway's dark is no pane: in the window's gloss the stable's doorway mirrored the room, 12-06)
+    # (its own even dark, lit by nothing: as painted wood it took the room's light in pale blotches, 12-06)
+    "doorway_dark": {"preset": "emissive", "color": "#0e0d0c", "nits": 0.6},
     "window_day": {"preset": "emissive", "color": "#dfe8f2", "nits": 900.0},
 }
 
