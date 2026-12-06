@@ -117,9 +117,10 @@ print("ok fitted")
 plan = {"parts": [{"kind": "room", "name": "crew quarters"}, {"kind": "block", "name": "ventilation grate"},
                   {"kind": "block", "name": "wall access panel"}, {"kind": "block", "name": "dais step"},
                   {"kind": "barrel", "name": "barrel"}, {"kind": "pole", "name": "west wall post"},
-                  {"kind": "stalls", "name": "west wall stalls"}]}
+                  {"kind": "stalls", "name": "west wall stalls"}, {"kind": "barrel", "name": "barrel near west wall"},
+                  {"kind": "bench", "name": "bench along south wall"}, {"kind": "block", "name": "step at the north wall"}]}
 kept = [p["name"] for p in PB.plan_less_drawn(plan, depth, {})["parts"]]
-assert kept == ["crew quarters", "dais step", "west wall post"], kept
+assert kept == ["crew quarters", "dais step", "west wall post", "step at the north wall"], kept
 assert PB.plan_less_drawn(plan, {"drawn": depth["drawn"][:1]}, {}) == plan       # (too few drawn things: as it was)
 print("ok plan less drawn")
 
@@ -150,8 +151,9 @@ pic3 = d3 / "world_sheet.png"
 Image.new("RGB", (1000, 600), (120, 100, 80)).save(pic3)
 pic3.with_suffix(".json").write_text(json.dumps({"shows": [
     "Wooden manger trough; 2; middle distance; about 1.5 m; wood.", "Metal barred gate; 1; far, left; about 1.5 m; iron.",
-    "Scattered hay; 1; near; about 1 m; straw."]}))
+    "Scattered hay; 1; near; about 1 m; straw.", "Iron gate or grille; 1; far, left; about 1.5 m; iron."]}))
 TH3 = {"wooden manger trough": "[[180, 490, 430, 680], [600, 580, 810, 780]]", "metal barred gate": "[[200, 210, 430, 520]]",
+       "iron gate or grille": "[[202, 212, 428, 518]]",
        "scattered hay": "[[0, 690, 200, 950]]"}
 OWN3 = {"p1": "[180, 220, 440, 670]", "w2": "[200, 210, 430, 520]", "w8": "[180, 480, 440, 680]"}   # (as it was found)
 WHICH = {"p1": "1", "w2": "Box 1.", "w3": "2", "w8": "4", "w5": "0", "p9": "the gate"}
@@ -191,3 +193,7 @@ assert img.endswith("world_sheet_things.png") and Path(img).exists()
 assert "1 wooden manger trough; 2 wooden manger trough; 3 metal barred gate; 4 scattered hay" in q, q
 assert "the cradle (manger, a rectangular wooden feeding trough)?" in q and "left manger trough, wood, brown.?" in seen_asks["_which_w2"][1]
 print("ok which thing a piece is")
+
+# a room stood by its drawing's own things: no rule remakes a kind of thing from words after
+assert PB.drawn_first({"things": {"a": {}, "b": {}, "c": {}}}) and not PB.drawn_first({"things": {"a": {}}}) and not PB.drawn_first(None)
+print("ok drawn first")
