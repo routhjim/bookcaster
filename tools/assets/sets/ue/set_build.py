@@ -79,7 +79,7 @@ def light_common(comp, kelvin, shadows=True):
     comp.set_editor_property("cast_shadows", bool(shadows))
 
 
-def spawn_light(l):
+def spawn_light(l, bounce=1.0):
     """One point / spot / rect light of an expanded scene (layout.light_items) -> its actor."""
     typ = l["type"]
     loc = V(l["c"])
@@ -101,7 +101,11 @@ def spawn_light(l):
         c = a.get_component_by_class(unreal.PointLightComponent)
         c.set_editor_property("intensity_units", unreal.LightUnits.LUMENS)
         c.set_editor_property("source_radius", float(l.get("source_radius_m", 0.05)) * 100)
+        setp(c, ["soft_source_radius"], float(l.get("source_radius_m", 0.05)) * 100)
     light_common(c, l.get("kelvin", 5000), l.get("shadows", True))
+    b = float(l.get("bounce", bounce))   # (how much of its light what it lights gives on: the room's own, "bounce")
+    if b != 1.0:
+        setp(c, ["indirect_lighting_intensity"], b)
     c.set_editor_property("intensity", float(l["lumens"]))
     c.set_editor_property("attenuation_radius", float(l.get("radius_m", 30)) * 100)
     if "color" in l:
@@ -153,8 +157,9 @@ def build(set_id, level, scene):
         x.set_folder_path(a["f"])
     t["assets"] = round(time.time() - t1, 2)
     t1 = time.time()
+    bounce = float((scene["env"].get("post") or {}).get("bounce", 1.0))
     for l in scene["lights"]:
-        spawn_light(l)
+        spawn_light(l, bounce)
     t["lights"] = round(time.time() - t1, 2)
     env = scene["env"]
     sun = env.get("sun")
@@ -238,6 +243,8 @@ def build(set_id, level, scene):
     ov("lumen_max_trace_distance", float(post.get("lumen_trace_m", 200)) * 100)
     ov("lumen_scene_view_distance", float(post.get("lumen_view_m", 200)) * 100)
     ov("lumen_ray_lighting_mode", unreal.LumenRayLightingModeOverride.HIT_LIGHTING_FOR_REFLECTIONS)
+    for k, v in (post.get("pp") or {}).items():       # (the view's other settings, by their engine names)
+        ov(k, float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else v)
     if "saturation" in post:
         s = float(post["saturation"])
         ov("color_saturation", unreal.Vector4(s, s, s, 1.0))

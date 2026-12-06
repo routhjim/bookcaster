@@ -127,7 +127,7 @@ fi.save(td / "f.png")
 got, _ = room({"s1": "stone fireplace with burning fire", "s2": "oil lamp, brass"}, td / "f.png", soft=True)
 src = [l for l in got if not l.get("soft")]
 assert [l["of"] for l in src] == ["w", "l"] and src[0]["kelvin"] == PB.FIRE_K and all(l.get("flame") for l in src), src
-assert src[0]["lumens"] > 3 * src[1]["lumens"] and src[0]["position"][2] < 1.5
+assert src[0]["lumens"] > 3 * src[1]["lumens"] and src[0]["position"][2] < 0.8 + 0.6 * 1.4 + 0.3   # (over its coals)
 sof = [l for l in got if l.get("soft")]
 assert sof and abs(sum(l["lumens"] for l in sof) - sum(l["lumens"] for l in src)) <= 4 and not sof[0].get("flame")
 assert abs(sum(l["lumens"] for l in got) - PB.DRAWN_LM_M2 * 24) <= 6
@@ -144,3 +144,32 @@ pm.save(td / "m.png")
 got, _ = room({"s1": "fireplace, marble, cream", "s2": "oil lamp, brass"}, td / "m.png")
 assert [l["of"] for l in got] == ["l"], got
 print("ok a pale cold fireplace is no fire")
+
+# a burning fire is built where its drawing has it burn: a bed of coals and flames over it, its light over them
+r = PB.ember_rect(td / "f.png", boxes["s1"])
+assert r and 0.05 < r[0] < r[2] < 0.75 and 0.4 < r[1] < r[3] < 0.75, r
+assert PB.ember_rect(td / "c.png", boxes["s1"]) is None
+got, out = room({"s1": "stone fireplace with burning fire", "s2": "oil lamp, brass"}, td / "f.png")
+st = out["structure"]
+bed = [e for e in st if e["kind"] == "ball"]
+assert len(bed) == 1 and bed[0]["material"] == "glow_ember" and len([e for e in st if e["kind"] == "cone"]) == PB.TONGUES
+assert out["materials"]["glow_ember"]["preset"] == "emissive" and out["materials"]["glow_tongue"]["nits"] > 0
+# (the thing faces +x from x 1.9: seen edge on, 0.1 across; up it where the coals are, 0.8 + (1 - 0.54) x 1.4)
+assert abs(bed[0]["center"][0] - 1.9) < 0.1 and abs(bed[0]["center"][1] - 1.0) < 0.01 and 1.3 < bed[0]["center"][2] < 1.6, bed
+assert got[0]["position"][2] == round(bed[0]["center"][2] + 0.25, 3) and all(e["base"][2] > bed[0]["center"][2] for e in st if e["kind"] == "cone")
+got, out = room({"s1": "fireplace, marble", "s2": "oil lamp, brass"}, td / "c.png")
+assert not out.get("structure"), out.get("structure")
+print("ok a burning fire has its coals and flames, a cold one none")
+
+# a room's light spreads: its lights' bounce and the view's settings, a kit's own kept, SET_POST over all
+import os  # noqa: E402
+o = {"structure": [{"kind": "ceiling"}], "post": {"bloom": 0.25, "pp": {"lumen_scene_detail": 1.0}}}
+p = PB.room_post(o)
+assert p["bounce"] == PB.ROOM_POST["bounce"] and p["bloom"] == 0.25 and p["pp"]["lumen_scene_detail"] == 1.0
+assert p["pp"]["local_exposure_shadow_contrast_scale"] == PB.ROOM_POST["pp"]["local_exposure_shadow_contrast_scale"]
+assert "bounce" not in PB.room_post({"structure": [{"kind": "floor"}]})
+os.environ["SET_POST"] = '{"bounce": 4, "pp": {"film_toe": 0.4}}'
+p = PB.room_post({"structure": [{"kind": "box", "name": "room_roof"}]})
+assert p["bounce"] == 4 and p["pp"]["film_toe"] == 0.4 and "lumen_scene_detail" in p["pp"]
+del os.environ["SET_POST"]
+print("ok a room's light spreads")

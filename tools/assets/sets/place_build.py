@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
@@ -3802,6 +3803,39 @@ FLAME_WORDS = re.compile(r"\b(flames?|oil|candles?|candlesticks?|torch(?:es)?|la
 LIT_LUM = 0.8                    # a pixel of the drawing this light or lighter shines
 LIT_LEAST = 0.03                 # a light with less than this share of the drawing's shine gives the room none
 WINDOW_IN_M = 0.35               # a window's light stands this far into the room from it
+DRAWN_SOURCE_M = 0.3             # a drawn light's own size: its shadows' edges are soft (at 0.15 they were hard)
+# How a room's light spreads in the engine (ue/set_build.py: "bounce" each light's share of light given on by what
+# it lights, "pp" the view's own settings by their engine names). A room lit by two ceiling lights had every face
+# turned from them black: the quarters' bunks, the study's left side (the user, 12-06: the light does not diffuse).
+# SET_POST (a JSON object in the environment) is laid over it, to try settings on one build.
+ROOM_POST = {"bounce": 2.5,
+             "pp": {"lumen_scene_detail": 4.0, "lumen_scene_lighting_update_speed": 4.0,
+                    "lumen_final_gather_lighting_update_speed": 4.0, "lumen_diffuse_color_boost": 2.0,
+                    "local_exposure_shadow_contrast_scale": 0.6, "local_exposure_highlight_contrast_scale": 0.8}}
+
+
+def room_post(out: dict) -> dict:
+    """A place under a roof takes the room's own spread of light (ROOM_POST), what its kit set kept. -> its post."""
+    post = dict(out.get("post") or {})
+    if any(str(e.get("kind")) == "ceiling" or re.search(r"_(roof|ceiling)$", str(e.get("name") or ""))
+           for e in out.get("structure") or []):
+        post = {**ROOM_POST, **post, "pp": {**ROOM_POST["pp"], **(post.get("pp") or {})}}
+    try:
+        over = json.loads(os.environ.get("SET_POST") or "{}")
+    except ValueError:
+        over = {}
+    if over:
+        post = {**post, **over, "pp": {**(post.get("pp") or {}), **(over.get("pp") or {})}}
+    out["post"] = post
+    return post
+
+
+def _hot(im, b):
+    """The pixels of a box of the drawing that shine as coals do (EMBER), as a mask over the box."""
+    H_, W_ = im.shape[:2]
+    c = im[int(b[1] * H_):max(int(b[3] * H_), int(b[1] * H_) + 1), int(b[0] * W_):max(int(b[2] * W_), int(b[0] * W_) + 1)]
+    lum = c @ [0.2126, 0.7152, 0.0722]
+    return (lum >= EMBER[0]) & (c[..., 0] >= EMBER[1] * (c[..., 2] + 1e-3)) & (c[..., 0] >= EMBER[2] * (c[..., 1] + 1e-3))
 
 
 def bright_areas(png, boxes: list, ember: bool = False) -> list:
@@ -3822,13 +3856,65 @@ def bright_areas(png, boxes: list, ember: bool = False) -> list:
             continue
         c = lum[int(b[1] * H_):max(int(b[3] * H_), int(b[1] * H_) + 1), int(b[0] * W_):max(int(b[2] * W_), int(b[0] * W_) + 1)]
         if ember:
-            r, g, bl = (im[int(b[1] * H_):max(int(b[3] * H_), int(b[1] * H_) + 1),
-                           int(b[0] * W_):max(int(b[2] * W_), int(b[0] * W_) + 1), k] for k in range(3))
-            hot = (c >= EMBER[0]) & (r >= EMBER[1] * (bl + 1e-3)) & (r >= EMBER[2] * (g + 1e-3))
-            out.append(float(hot.sum()) / lum.size)
+            out.append(float(_hot(im, b).sum()) / lum.size)
         else:
             out.append(float((c >= LIT_LUM).sum()) / lum.size)
     return out
+
+
+def ember_rect(png, box) -> list | None:
+    """Where a fire's coals shine within its box on the drawing: [u0, v0, u1, v1], each 0..1 of the box (left to
+    right, top to bottom), round the middle nine tenths of its shining pixels. None where none shine."""
+    try:
+        import numpy as np
+        from PIL import Image
+        hot = _hot(np.asarray(Image.open(png).convert("RGB"), dtype=float) / 255.0, box)
+    except Exception:
+        return None
+    ys, xs = hot.nonzero()
+    if len(xs) < 4:
+        return None
+    (x0, x1), (y0, y1) = np.percentile(xs, [5, 95]), np.percentile(ys, [5, 95])
+    h, w = hot.shape
+    return [round(float(x0) / w, 3), round(float(y0) / h, 3), round(float(x1 + 1) / w, 3), round(float(y1 + 1) / h, 3)]
+
+
+EMBER_GLOW = {"preset": "emissive", "color": "#ff4a12", "nits": 260.0}     # a bed of coals, as the set's exposure
+TONGUE_GLOW = {"preset": "emissive", "color": "#ff9a2e", "nits": 700.0}    # shows them; the flames over it
+TONGUES = 5                      # the flames over a bed of coals
+EMBER_BED_M = (0.25, 0.9)        # a bed of coals is this wide, at least and at most
+
+
+def burning(out: dict, q: dict, rect: list | None) -> list:
+    """A fire the drawing shows burning, built where it burns: a low bed of glowing coals and small flames over it,
+    where the coals shine within the thing's box on its drawing (across it, and up it), a little before its
+    middle. The forge's hearth, made from a crop with coals and flames in it, kept a few specks of them on its
+    model: the hearth was lit and nothing in it burned (the user, 12-06). -> where its light stands."""
+    w, d, h = (float(v) for v in q["size_m"])
+    fx, fy = (float(v) for v in (q.get("facing") or [0.0, -1.0])[:2])
+    z0 = float(q.get("z_m") or 0.0)
+    u0, v0, u1, v1 = rect or [0.3, 0.5, 0.7, 0.65]
+    across = w * abs(fy) + d * abs(fx)                 # (its width as the drawing's eye sees it, from the -y side)
+    bw = max(EMBER_BED_M[0], min(EMBER_BED_M[1], (u1 - u0) * across, 0.8 * across))
+    x = float(q["position"][0]) + ((u0 + u1) / 2 - 0.5) * across + 0.1 * d * fx
+    y = float(q["position"][1]) + 0.1 * d * fy
+    z = z0 + max(0.1, min(0.6 * h, (1.0 - (v0 + v1) / 2) * h))
+    name = f"{q.get('name') or 'fire'}_burning"
+    out.setdefault("materials", {}).setdefault("glow_ember", dict(EMBER_GLOW))
+    out["materials"].setdefault("glow_tongue", dict(TONGUE_GLOW))
+    st = out.setdefault("structure", [])
+    st.append({"kind": "ball", "name": name, "center": [round(x, 3), round(y, 3), round(z, 3)], "diameter_m": round(bw, 3),
+               "size_m": [round(bw, 3), round(min(bw, 0.5 * (d * abs(fy) + w * abs(fx))), 3), 0.1],
+               "material": "glow_ember"})
+    for i in range(TONGUES):                           # (each its own height and lean, the same every build)
+        t = (i * 0.618 + 0.3) % 1.0
+        a = 2 * math.pi * i / TONGUES
+        off = bw * (0.12 + 0.2 * t) if i else 0.0
+        st.append({"kind": "cone", "name": name, "base": [round(x + math.cos(a) * off, 3),
+                                                           round(y + math.sin(a) * off * 0.5, 3), round(z + 0.02, 3)],
+                   "diameter_m": round(bw * (0.12 + 0.08 * t), 3), "height_m": round(bw * (0.55 if not i else 0.25 + 0.3 * t), 3),
+                   "material": "glow_tongue", "up": [round(-math.cos(a) * 0.2, 3), 0.0, 1.0]})
+    return [round(x, 3), round(y, 3), round(z + 0.25, 3)]
 
 
 DRAWN_LM_M2 = 270.0              # the light a drawing's own lights share, a square metre of floor
@@ -3917,9 +4003,8 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
             pos = [round(x0 - (WINDOW_IN_M * (1 if x0 > 0 else -1) if ax == 0 else 0.0), 3),
                    round(y0 - (WINDOW_IN_M * (1 if y0 > 0 else -1) if ax == 1 else 0.0), 3), round(z0 + hh / 2, 3)]
         fire = id(q) in fires
-        if fire:                                   # (low in it, before its mouth: where its coals lie)
-            pos = [round(float(q["position"][0]) + 0.35 * fx, 3), round(float(q["position"][1]) + 0.35 * fy, 3),
-                   round(z0 + min(0.9, 0.4 * hh), 3)]
+        if fire:                                   # (over its coals, built where the drawing has them burn)
+            pos = burning(out, q, ember_rect(spec.get("_sheet_png"), bx.get(q.get("id"))))
         flame = fire or (not win and bool(FLAME_WORDS.search(look)))
         l = {"type": "point", "position": pos, "lumens": round(total * share[id(q)]),
              # (a flame is a flame's colour whatever the drawing's middle colour is: the forge's oil lamps, in a
@@ -3927,7 +4012,7 @@ def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
              "kelvin": FIRE_K if fire else min(kel or FLAME_K, FLAME_K) if flame else
              kel if kel else 3000 if re.search(r"\b(warm|amber|orange|yellow|candle|flame|oil)\b", look) else
              6000 if re.search(r"\b(cold|cool|blue|white)\b", look) else 4000,
-             "radius_m": round(max(6.0, 2.5 * min(H, 4.0)), 1), "source_radius_m": 0.4 if win else 0.15,
+             "radius_m": round(max(6.0, 2.5 * min(H, 4.0)), 1), "source_radius_m": 0.4 if win else DRAWN_SOURCE_M,
              "shadows": True, "of": q.get("name"), **({"flame": True} if flame else {})}
         out.setdefault("lights", []).append(l)
         added.append(l)
@@ -4213,6 +4298,7 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
         world_stage(out, spec0, library) if world else open_floor_stage(out, spec0, library) if open_top else None
     drawn_lights(out, lay, spec)
     lit = room_light(out, spec)
+    room_post(out)
     # a window or door is a set thing named by its wall (setfacts: "<window|door>_<wall>"), not the layout's name
     alias = {o["name"]: f"{'window' if 'window' in o['kind'] else 'door'}_{o['wall']}" for o in lay["openings"]
              if o.get("name") and o.get("wall") and o["kind"] in ("window", "door")}
