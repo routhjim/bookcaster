@@ -45,3 +45,12 @@ assert SF.sit(out) == {"lamp": "desk"} and out["lamp"]["z"] == 0.69 and out["clo
 out["lamp"].update(xy=[0.0, 1.55], z=0.79)                    # (turned a quarter, the desk reaches 0.45 that way: off it)
 assert SF.sit(out) == {} and out["lamp"]["z"] == 0.79
 print("ok a thing over another's top stands on it")
+
+# end for end: the turn that looks more like the drawing, where both fill the outline
+t30 = {"yaw": math.radians(30), "iou": 0.83, "like": -0.05, "score": 0.8}
+t210 = {"yaw": math.radians(210), "iou": 0.79, "like": 0.2, "score": 0.78}
+assert SF.front_back(t30, [t30, t210]) is t210
+assert SF.front_back(t30, [t30, dict(t210, iou=0.6)]) is t30            # (it does not fill the outline)
+assert SF.front_back(t30, [t30, dict(t210, like=0.0)]) is t30           # (no more like it)
+assert SF.front_back(t30, [t30, dict(t210, yaw=math.radians(120))]) is t30
+print("ok turned end for end where it looks more like the drawing")

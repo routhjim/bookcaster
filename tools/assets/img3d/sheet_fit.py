@@ -256,6 +256,23 @@ def pressed(ext, yaw: float, wall: str, deep: float) -> np.ndarray:
     return k
 
 
+FLIP_IOU = 0.08     # a thing turned end for end fills its outline nearly as well (within this) ...
+FLIP_LIKE = 0.1     # ... and is taken that way round when it looks this much more like the drawing
+
+
+def front_back(best: dict, tried: list) -> dict:
+    """The best turn, or the same turned end for end where that fills the outline nearly as well and looks more
+    like the drawing: an outline is much the same from either end, and a hangar's ship stood tail first, its
+    looks against the drawing's (-0.05) outweighed by a little more outline (the user, 12-06)."""
+    def gap(a, b):
+        return abs((a - b + math.pi) % (2 * math.pi) - math.pi)
+    opp = [r for r in tried if gap(r["yaw"], best["yaw"] + math.pi) < math.radians(8)]
+    if not opp:
+        return best
+    o = max(opp, key=lambda r: r["like"])
+    return o if o["iou"] >= best["iou"] - FLIP_IOU and o["like"] >= best["like"] + FLIP_LIKE else best
+
+
 def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None, against: str | None = None) -> dict | None:
     """One thing's model stood on its outline mk in the drawing (the module's words), in the room's frame:
     {"pos" (its bottom centre), "yaw", "size" [w, d, h], "stretch", "iou", "like", "off_m", "flat_at", "pts"
@@ -285,6 +302,7 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None, agai
     cut = {"l": b[0] < EDGE, "t": b[1] < EDGE, "r": b[2] > 1 - EDGE, "b": b[3] > 1 - EDGE}
     bw, bh = b[2] - b[0], b[3] - b[1]
     best = None
+    tried = []
 
     def one(yaw):
         nonlocal best
@@ -336,10 +354,12 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None, agai
             zm = zmap(V, vz * s + pos, others.shape)
             hide = float(hidden(zm, zdraw, others).sum() / max(1, np.isfinite(zm).sum()))
         score = iou + W_LIKE * like - W_REST * rest - W_STRETCH * abs(math.log(zs)) - W_OFF * off - W_HIDE * hide
+        rec = {"score": float(score), "iou": round(float(iou), 3), "like": round(like, 3),
+               "off_m": round(off, 3), "stretch": round(zs, 3), "yaw": yaw, "s": float(s), "pos": pos.copy(),
+               "press": press, "zs": zs}
+        tried.append(rec)
         if best is None or score > best["score"]:
-            best = {"score": float(score), "iou": round(float(iou), 3), "like": round(like, 3),
-                    "off_m": round(off, 3), "stretch": round(zs, 3), "yaw": yaw, "s": float(s), "pos": pos.copy(),
-                    "press": press, "zs": zs}
+            best = rec
 
     for yaw in yaws:
         one(yaw)
@@ -349,6 +369,7 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None, agai
         y0 = best["yaw"]
         for dd in YAW_FINE:
             one((y0 + math.radians(dd)) % (2 * math.pi))
+    best = dict(front_back(best, tried))
     pos, yaw = best["pos"], best["yaw"]
     size = ext * best["press"] * best["s"] * np.array([1.0, 1.0, best["stretch"]])
     hx = (abs(math.cos(yaw)) * size[0] + abs(math.sin(yaw)) * size[1]) / 2     # (its footprint's reach, turned)
