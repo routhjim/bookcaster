@@ -3776,7 +3776,9 @@ def is_fire(light: dict) -> bool:
         float((light.get("position") or [0, 0, 9])[2]) < 1.5
 
 
-FLAME_K = 2300                   # a flame's light
+# (3400, not a flame's own 2300: these lights carry the whole room's light, and at 2300 the forge stood orange from
+# wall to wall, its colour 15 off its drawing's where it had been 5, 12-06)
+FLAME_K = 3400                   # a flame lamp's light, at most
 FLAME_WORDS = re.compile(r"\b(flames?|oil|candles?|candlesticks?|torch(?:es)?|lanterns?|wick|fire|tallow|rushlight)\b")
 LIT_LUM = 0.8                    # a pixel of the drawing this light or lighter shines
 LIT_LEAST = 0.03                 # a light with less than this share of the drawing's shine gives the room none
