@@ -829,6 +829,14 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
             things.append({"id": f"s{len(things) + 1}", "name": t["name"], "box": b,
                            "where": t["wheres"][min(k, len(t["wheres"]) - 1)], "words": t["words"],
                            "said_m": t["said_m"], "said_dim": t["said_dim"]})
+    # (a thing the sheet's lines name twice is one thing: a forge's "wooden door (open)" and "wooden door or
+    # cabinet" had one box, and a cabinet was built in its doorway; its "lit oil lamp" and "lit hanging lantern"
+    # one more, 12-05. The first name keeps it)
+    kept = []
+    for t in things:
+        if not any(box_iou(t["box"], q["box"]) >= SHARED_IOU for q in kept):
+            kept.append(dict(t, id=f"s{len(kept) + 1}"))
+    things = kept
     # the story's piece each is: asked of the drawing itself, its things numbered in it
     asked = which_things(picture, ask, pieces, things)
     for p in pieces:

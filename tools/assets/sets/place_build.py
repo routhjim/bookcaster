@@ -3013,10 +3013,20 @@ def plan_less_drawn(plan: dict, depth: dict | None, sources: dict | None) -> dic
         return plan
     def own(name) -> bool:
         # (by its own noun, its last word but for where it is: a "wall access panel" is a panel, a "dais step" a step)
-        w = [x for x in re.findall(r"[a-z]+", str(name or "").lower()) if x not in WHERE_WORDS]
+        # (and before where it is said to stand: a "barrel near west wall" is a barrel, not a wall; so named, a
+        # forge's barrel and its "bench along south wall" stayed as grey solids beside the drawing's things, 12-05)
+        said = re.split(r"\b(?:near|along|on|at|by|against|in|under|over|beside|behind|before|above|below|of|to)\b",
+                        str(name or "").lower(), 1)[0]
+        w = [x for x in re.findall(r"[a-z]+", said) if x not in WHERE_WORDS]
         return bool(w and ROOM_OWN_WORDS.fullmatch(w[-1]))
     parts = [p for p in plan.get("parts") or [] if p.get("kind") not in DRAWN_STANDS_FOR or own(p.get("name"))]
     return dict(plan, parts=parts)
+
+
+def drawn_first(fit: dict | None) -> bool:
+    """Is the room stood by its drawing's own things (img3d/sheet_fit.py fitted DRAWN_LEAST of them or more)? The
+    rules that stand or remake a kind of thing by words (a curtain at each window) are not for such a room."""
+    return len((fit or {}).get("things") or {}) >= DRAWN_LEAST
 
 
 def not_in_the_way(pieces: list, fit: dict | None) -> list:
@@ -3160,7 +3170,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
                     if p.get("_twin_of") in by_id else p for p in sp["pieces"]]
     # (no rule stands an unmeasured twin as its twin's mirror: a guess at what the drawing shows, it put the study's
     # second bookcase behind the camera, 12-04; an unmeasured thing moves with its measured neighbour, above)
-    sp["pieces"] = desk_chairs(curtains_at_windows(sp["pieces"], plan))
+    # (not in a room stood by its drawing's own things: each curtain there is the one its drawing shows, made from
+    # its picture and stood by its fit. The rule made the study's dark red curtains again from words, as twins at
+    # each window, and they stood pink, 12-05)
+    sp["pieces"] = desk_chairs(sp["pieces"] if drawn_first(fit) else curtains_at_windows(sp["pieces"], plan))
     # a piece with no picture of its own in the sheet is made as the sheet was read to show it: the study's
     # armchair, its box shared, was the library's plain grey one where its drawing has a dark frame and a patterned
     # seat (12-04)
