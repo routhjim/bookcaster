@@ -253,7 +253,7 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None) -> d
     tree = cKDTree(pts)
     zc_own = float(np.median(V.to_cam(pts)[:, 2]))
     yaws, flat_at, deep = yaws_for(ext, pts, walls)
-    v0 = v
+    vm = v                                        # (the model as it came: each turn presses its own)
     cut = {"l": b[0] < EDGE, "t": b[1] < EDGE, "r": b[2] > 1 - EDGE, "b": b[3] > 1 - EDGE}
     bw, bh = b[2] - b[0], b[3] - b[1]
     best = None
@@ -262,7 +262,7 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None) -> d
         nonlocal best
         s, zs, rest = 1.0, 1.0, 0.0
         press = pressed(ext, yaw, flat_at, deep) if deep else np.ones(3)
-        v = v0 * press
+        v = vm * press
         pos = V.eye + V.ray((b[0] + b[2]) / 2, (b[1] + b[3]) / 2) * (zc_own + 0.3) - np.array([0, 0, 0.5 * ext[2]])
         for _ in range(8):
             got = splat(V, turned(v * np.array([1.0, 1.0, zs]), yaw) * s + pos, col)
@@ -340,7 +340,7 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None) -> d
         else:
             pos[0] = walls["right"] - hx
     # (its points where it stands, after any wall or floor it was set against: who hides whom is told from them)
-    placed = turned(v0 * best.pop("press") * np.array([1.0, 1.0, best.pop("zs")]), yaw) * best["s"] + pos
+    placed = turned(vm * best.pop("press") * np.array([1.0, 1.0, best.pop("zs")]), yaw) * best["s"] + pos
     return dict(best, pos=pos, size=size, flat_at=flat_at, at_wall=at, pts=placed)
 
 
