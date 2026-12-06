@@ -274,6 +274,21 @@ def line(station: str, kind: str, jid: str, logf: Path, cmd: list, env=None) -> 
         time.sleep(30)
 
 
+SURFACE_REV = 1                  # raised when a room's surfaces are drawn another way (each sheet's are drawn again)
+SURFACE_NAMES = {"wall": "walls", "floor": "floor"}
+
+
+def surface_prompt(part: str, said: str) -> str:
+    """The words a room's wall or floor is drawn alone by, the room's drawing beside them as the reference."""
+    what = SURFACE_NAMES[part]
+    said = re.sub(r"\s+", " ", str(said or "")).strip().rstrip(".")
+    return (f"The surface of the {what} of the room in the reference picture, alone: a flat view of about two metres "
+            f"of that same surface{' (' + said + ')' if said else ''}, seen straight on, filling the whole frame "
+            f"edge to edge. The same material, the same colours and as dark as the {what} are in the reference "
+            f"picture, evenly lit. Only that surface: no furniture, no objects, no window, no door, no corner, no "
+            f"skirting, no shadows, no perspective, no text.")
+
+
 LIGHT_OFF_EV = 0.5               # a set's still this many stops lighter or darker than its drawing is exposed again
 LIGHT_SHIFT_MOST = 3.0           # ... its exposure moved from the rules' by this much at most
 LLM_NEED_GB = 96                 # what the directing model needs free to start (tts_reader/animate.py STRATA_NEED_GB)
@@ -1412,8 +1427,54 @@ class Story:
             # (where the room's walls, their lower band and its floor are seen bare: its surfaces are cut from there)
             seeing("choose", f"bare_{self.places[place]['slug']}", d / "world_sheet.log",
                  [VENV_PY, HERE / "scenes" / "concept.py", "--bare", png, js])
+        if inside:
+            self.sheet_surfaces(place)
         log(f"{place}: its world sheet shows {len(json.loads(js.read_text()).get('shows') or [])} thing(s)")
         return js
+
+    def sheet_surfaces(self, place) -> None:
+        """A drawn room's wall and floor, each drawn alone as a flat surface from the room's drawing (the image
+        model, the drawing its reference) and laid as a seamless tile: world_sheet_swatches/<part>_tile.png, which
+        the set's walls and floor wear (sets/place_build.py bare_walls). Cut straight from the drawing, a surface
+        was a patch a few dozen pixels across, smeared over the walls: a hall of dark hewn timber stood in pale
+        plaster, a steel cabin in flat grey (12-05). Drawn once a sheet; a part not drawn keeps its cut patch."""
+        d = self.d(place)
+        sheet, sw = d / "world_sheet.png", d / "world_sheet_swatches"
+        if not sheet.exists():
+            return
+        said_f = d / "world_sheet.said.txt"
+        said = said_f.read_text() if said_f.exists() else ""
+        sys.path.insert(0, str(HERE / "scenes"))
+        import world_land as WLD
+        mark = hashlib.sha1(sheet.read_bytes()[:65536] + f"surfaces {SURFACE_REV}".encode()).hexdigest()[:10]
+        want = {k: sw / f"{k}_drawn_{mark}.png" for k in ("wall", "floor")}
+        todo = {k: f for k, f in want.items() if not f.exists()}
+        if todo:
+            sw.mkdir(parents=True, exist_ok=True)
+            jf = d / "sheet_surfaces.jsonl"
+            jf.write_text("".join(json.dumps(
+                {"id": f"surface_{self.places[place]['slug']}_{k}", "seed": 7, "path": str(f), "size": [1024, 1024],
+                 "refs": [str(sheet)], "prompt": surface_prompt(k, WLD.said_statement(said, k))}) + "\n"
+                for k, f in todo.items()))
+            draw_jobs([jf], f"surfaces_{self.places[place]['slug']}", d)
+        from PIL import Image, ImageOps
+        for k, f in want.items():
+            tile = sw / f"{k}_tile.png"
+            if not f.exists():
+                tile.unlink(missing_ok=True)       # (not drawn: the cut patch, as before)
+                continue
+            # laid mirrored two by two: each edge meets its own mirror, no seam in the repeat
+            im = Image.open(f).convert("RGB")
+            w, h = im.size
+            out = Image.new("RGB", (2 * w, 2 * h))
+            out.paste(im, (0, 0))
+            out.paste(ImageOps.mirror(im), (w, 0))
+            out.paste(ImageOps.flip(im), (0, h))
+            out.paste(ImageOps.flip(ImageOps.mirror(im)), (w, h))
+            out.save(tile)
+        got = [k for k in want if (sw / f"{k}_tile.png").exists()]
+        if got:
+            log(f"{place}: its {' and '.join(got)} drawn as surface(s) from its drawing")
 
     def step_concept(self, place):
         d = self.d(place)
