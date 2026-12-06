@@ -475,8 +475,12 @@ def cut_mark(path) -> str:
         key = (str(q), q.stat().st_mtime_ns, q.stat().st_size)
     except OSError:
         return ""
+    # (and of what it is drawn without, scenes/concept.py cut: the same cut drawn without its chair is another thing)
+    wo = q.with_suffix(".without.txt")
+    wo = wo.read_bytes() if wo.exists() else b""
+    key += (wo,)
     if key not in _CUT_MARKS:
-        _CUT_MARKS[key] = hashlib.sha1(q.read_bytes()).hexdigest()[:6]
+        _CUT_MARKS[key] = hashlib.sha1(q.read_bytes() + wo).hexdigest()[:6]
     return _CUT_MARKS[key]
 
 
