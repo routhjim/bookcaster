@@ -3610,6 +3610,48 @@ def is_fire(light: dict) -> bool:
         float((light.get("position") or [0, 0, 9])[2]) < 1.5
 
 
+LIGHT_NOUNS = re.compile(r"\b(lights?|lamps?|lanterns?|sconces?|candles?|chandeliers?|torch(?:es)?|bulbs?|"
+                         r"light (?:fixture|panel|strip)s?)\b")
+
+
+def drawn_lights(out: dict, lay: dict, spec: dict) -> list:
+    """The room lit from where its drawing has its lights: each fitted thing the drawing calls a light (a ceiling
+    light, a lamp, a lantern) shines from where it stands, the room's light shared among them (room_light then
+    adds none). A grid of lights under the ceiling stood for them before, in no place the drawing has a light, and
+    the quarters' two warm ceiling lights were two dark plates (12-05). -> the lights added."""
+    if not any(w.get("kind") == "ceiling" for w in out.get("structure") or []):
+        return []
+    W, D, H = out["size_m"]
+    by = {p.get("id"): p for p in spec.get("pieces") or []}
+    src = []
+    for q in lay.get("pieces") or []:
+        p = by.get(q.get("id")) or {}
+        name = str(p.get("look") or "").split(",")[0].split(";")[0].lower()
+        if q.get("fitted") and (p.get("_drawn") or p.get("kind") in LAMP_KINDS) and LIGHT_NOUNS.search(name):
+            src.append((q, p))
+    if not src:
+        return []
+    each = max(ROOM_LIGHT_LM, ROOM_LM_M2 * W * D / len(src))
+    added = []
+    for q, p in src:
+        z0, hh = float(q.get("z_m") or 0.0), float((q.get("size_m") or [0, 0, 0.2])[2])
+        fx, fy = (float(v) for v in (q.get("facing") or [0.0, 0.0])[:2])
+        # (just clear of it: under one up at the ceiling, before one on a wall, over one standing)
+        up = z0 >= 1.8 and hh <= 0.25             # (a flat thing high up: on the ceiling)
+        pos = [round(float(q["position"][0]) + (0.0 if up else 0.15 * fx), 3),
+               round(float(q["position"][1]) + (0.0 if up else 0.15 * fy), 3),
+               round(z0 - 0.12 if up else z0 + hh + (0.05 if z0 < 0.05 else -hh / 2), 3)]
+        look = str(p.get("look") or "").lower()
+        l = {"type": "point", "position": pos, "lumens": round(each),
+             "kelvin": 3000 if re.search(r"\b(warm|amber|orange|yellow|candle|flame|oil)\b", look) else
+             6000 if re.search(r"\b(cold|cool|blue|white)\b", look) else 4000,
+             "radius_m": round(max(6.0, 2.5 * min(H, 4.0)), 1), "source_radius_m": 0.15, "shadows": True,
+             "of": q.get("name")}
+        out.setdefault("lights", []).append(l)
+        added.append(l)
+    return added
+
+
 def room_light(out: dict, spec: dict) -> bool:
     """Every room is lit inside: a closed room without daylight whose kit and pieces gave it too little light of its
     own (a sky light does not reach in) gets a grid of soft lights under its ceiling, in the colour of its concept
@@ -3870,6 +3912,7 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
             next(d for d in based if d["id"] == b["id"])["stands_on_it"] = on_
     staged = solid_world_stage(out, spec0) if spec0.get("_solid_world") else \
         world_stage(out, spec0, library) if world else open_floor_stage(out, spec0, library) if open_top else None
+    drawn_lights(out, lay, spec)
     lit = room_light(out, spec)
     # a window or door is a set thing named by its wall (setfacts: "<window|door>_<wall>"), not the layout's name
     alias = {o["name"]: f"{'window' if 'window' in o['kind'] else 'door'}_{o['wall']}" for o in lay["openings"]
