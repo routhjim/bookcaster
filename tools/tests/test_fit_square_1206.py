@@ -25,3 +25,13 @@ y, flat, deep = SF.yaws_for(thin, on, walls, "back")
 assert len(y) == 2 and flat == "back"
 assert SF.AGAINST == {"north": "back", "west": "left", "east": "right"}
 print("ok a thing against a wall stands square to it")
+
+# square as the model's own footprint lies: a long box turned 30 degrees in its file
+b = rng.uniform([-0.9, -0.25, 0.0], [0.9, 0.25, 0.8], (3000, 3))
+assert SF.straight(b) == 0.0
+t = SF.turned(b, math.radians(30))
+a0 = math.degrees(SF.straight(t))
+assert abs(a0 - 60) <= 2, a0                       # (turned 60 more it lies square again)
+r = SF.turned(t, math.radians(a0))
+assert min(np.ptp(r[:, 0]), np.ptp(r[:, 1])) < 0.56
+print("ok square as its own footprint lies")
