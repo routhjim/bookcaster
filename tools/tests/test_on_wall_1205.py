@@ -44,3 +44,49 @@ for pts in (face(-1, 1, 2.0, 0, 2), np.concatenate([face(-3, -2.1, 3.0, 0, 2), f
 yaws, at, deep = SF.yaws_for(np.array([1.0, 0.1, 0.8]), face(-1, 1, 5.9, 1, 2), walls)
 assert at == "back" and deep is None and len(yaws) == 2
 print("ok on a wall")
+
+
+# who hides whom, told from the drawing's own depth: a model nearer the eye than the drawing's surface inside
+# another thing's outline hides that thing; one behind it, or in front of bare wall, hides nothing
+class Cam:                                       # (a camera at 0 looking along +y; the picture 0..1 both ways)
+    def project(self, q):
+        q = np.asarray(q, float)
+        return np.stack([0.5 + 0.5 * q[:, 0] / q[:, 1], 0.5 - 0.5 * q[:, 2] / q[:, 1], q[:, 1]], 1)
+
+
+V, shape = Cam(), (40, 40)
+zdraw = np.full(shape, 10.0)                     # (a wall 10 m off ...)
+label = np.full(shape, -1)
+label[10:30, 4:18] = 0                           # (... a ship before it, left ...)
+zdraw[10:30, 4:18] = 6.0
+label[22:30, 26:36] = 1                          # (... and a trolley, right and nearer)
+zdraw[22:30, 26:36] = 4.0
+order = ["ship", "trolley", "window"]
+
+
+def slab(x0, x1, z0, z1, y, n=20000):
+    return np.stack([rng.uniform(x0, x1, n) * y, np.full(n, y), rng.uniform(z0, z1, n) * y], 1)
+
+
+far = SF.zmap(V, slab(-0.9, 0.9, -0.5, 0.6, 9.9), shape)        # the window on its wall, behind both
+near = SF.zmap(V, slab(-0.9, 0.9, -0.5, 0.6, 3.0), shape)       # ... and 3 m from the eye, before both
+assert np.isfinite(far).mean() > 0.4 and abs(np.nanmin(far) - 9.9) < 1e-6
+assert not SF.hidden(far, zdraw, label).any()
+assert SF.hidden(near, zdraw, label).sum() > 200
+ship = SF.zmap(V, slab(-0.8, -0.15, -0.45, 0.45, 6.0), shape)   # (the ship's own model on its own outline)
+way = SF.in_the_way({"ship": ship, "window": near}, zdraw, label, order)
+assert set(way) == {"window"} and way["window"]["ship"] > 0.9 and way["window"]["trolley"] > 0.9, way
+assert SF.in_the_way({"ship": ship, "window": far}, zdraw, label, order) == {}
+print("ok in the way")
+
+# ... and the set leaves such a thing of the drawing's out (the story's own pieces stay)
+sys.path.insert(0, str(A / "sets"))
+sys.path.insert(0, str(A / "places"))
+sys.path.insert(0, str(A))
+sys.path.insert(0, str(A.parent))
+import place_build as PB  # noqa: E402
+ps = [{"id": "p1", "kind": "ship"}, {"id": "s15", "kind": "work_piece", "_drawn": True, "look": "window"},
+      {"id": "s2", "kind": "work_piece", "_drawn": True}]
+assert [p["id"] for p in PB.not_in_the_way(ps, {"in_the_way": {"s15": {"p1": 0.9}, "p1": {"s2": 0.6}}})] == ["p1", "s2"]
+assert PB.not_in_the_way(ps, None) == ps and PB.fit_scaled({"things": {}, "in_the_way": {"a": {}}}, 0.5)["in_the_way"]
+print("ok left out of the set")
