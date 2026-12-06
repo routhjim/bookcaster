@@ -211,3 +211,25 @@ assert a.getpixel((15, 30)) == CO.HIDE_GREY and a.getpixel((50, 10)) == (200, 30
 CO.cut(d4 / "p.png", win, d4 / "b.png")
 assert Image.open(d4 / "b.png").getpixel((15, 30)) == (200, 30, 30)
 print("ok a cut shows its thing alone")
+
+# 12-06: a thing is drawn without the other things in its cut, said by name (the study's desk, cut with the chair
+# behind it, was made desk and chair)
+import tempfile as _tf  # noqa: E402
+from PIL import Image as _Im  # noqa: E402
+_d = Path(_tf.mkdtemp())
+_Im.new("RGB", (200, 100), (90, 90, 90)).save(_d / "sheet.png")
+desk, chair, lamp, far = [0.14, 0.58, 0.47, 0.98], [0.27, 0.48, 0.41, 0.88], [0.22, 0.35, 0.28, 0.62], [0.8, 0.1, 0.9, 0.3]
+named = [("desk", desk), ("chair", chair), ("lamp", lamp), ("clock", far)]
+assert CO.beside(desk, named) == ["chair"] and CO.beside(far, named) == [] and CO.beside(lamp, named) == []
+assert chair in CO.others_in(desk, [desk, chair, lamp, far])            # (a third of the desk: covered now)
+CO.cut(_d / "sheet.png", desk, _d / "p1.png", without=["chair"])
+assert (_d / "p1.without.txt").read_text() == "chair"
+sys.path.insert(0, str(A / "places")); sys.path.insert(0, str(A / "refs"))
+import pieces as _P  # noqa: E402
+m1 = _P.cut_mark(_d / "p1.png")
+CO.cut(_d / "sheet.png", desk, _d / "p1.png")
+assert not (_d / "p1.without.txt").exists() and _P.cut_mark(_d / "p1.png") != m1
+import ref_draw as _RD  # noqa: E402
+pr = _RD.cut_prompt("One single object, alone: desk, oak", "", ["chair", "books"])
+assert "chair, books" in pr and "no part of it" in pr and "also shows" not in _RD.cut_prompt("desk", "")
+print("ok a thing is drawn without what else its cut shows")

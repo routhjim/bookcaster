@@ -320,7 +320,8 @@ HIDE_GREY = (128, 128, 128)   # the flat grey a cut's other things are covered w
 # (a fifth, not a half: the stable's stool, a third inside its bench's box, was drawn onto the bench and made with it,
 # and its rope, a quarter inside its hung cloth's, hung there twice, 12-06)
 HIDE_INSIDE = 0.2             # another thing this much inside a cut's own box is covered in the cut
-HIDE_OWN_MOST = 0.3           # ... unless that covers more than this much of the thing itself
+HIDE_OWN_MOST = 0.5           # ... unless that covers more than this much of the thing itself (at 0.3 the study's
+#                               desk kept the chair behind it, a third of its box, and was made desk and chair, 12-06)
 
 
 def others_in(box: list, boxes: list) -> list:
@@ -337,7 +338,21 @@ def others_in(box: list, boxes: list) -> list:
     return out
 
 
-def cut(concept: Path, box: list, dest: Path, margin: float = 0.03, hide: list | None = None) -> str:
+def beside(box: list, named: list) -> list:
+    """The names of the other things that lie in a thing's own box ([(name, box)]; HIDE_INSIDE of each or more,
+    covered in its cut or not): what the thing is drawn without."""
+    out = []
+    for n, b in named:
+        a = (b[2] - b[0]) * (b[3] - b[1])
+        w, h = min(box[2], b[2]) - max(box[0], b[0]), min(box[3], b[3]) - max(box[1], b[1])
+        if n and a > 0 and w > 0 and h > 0 and w * h >= HIDE_INSIDE * a and box_iou(box, b) < SHARED_IOU \
+                and n not in out:
+            out.append(n)
+    return out
+
+
+def cut(concept: Path, box: list, dest: Path, margin: float = 0.03, hide: list | None = None,
+        without: list | None = None) -> str:
     """A thing's own picture, cut from its place's drawing by its box. hide: the boxes of other things in it,
     covered with flat grey: the thing is drawn alone from this picture, and with a hangar's fighter standing
     before its window, the window was drawn and shaped with a fighter on it (12-05)."""
@@ -351,6 +366,12 @@ def cut(concept: Path, box: list, dest: Path, margin: float = 0.03, hide: list |
     x0, y0, x1, y1 = box
     im.crop((int(max(0, x0 - margin) * w), int(max(0, y0 - margin) * h), int(min(1, x1 + margin) * w),
              int(min(1, y1 + margin) * h))).save(dest)
+    # (the other things in it, by name, beside the cut: refs/ref_draw.py "cut" draws the thing without them)
+    wo = Path(dest).with_suffix(".without.txt")
+    if without:
+        wo.write_text("\n".join(without))
+    elif wo.exists():
+        wo.unlink()
     return str(dest)
 
 
@@ -1104,10 +1125,16 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
          "_spec_kinds": {**{p["id"]: ("door" if p.get("kind") == "work_piece" and _door_words(p.get("look")) else p.get("kind"))
                             for p in pieces}, **{t["id"]: "work_piece" for t in own}}}, indent=1))
     every = [t["box"] for t in things] + [b for b in boxes.values() if b]     # (every thing's box, for the cuts)
+    lk = {p["id"]: str(p.get("look") or p.get("kind") or "").split(",")[0].split(";")[0].strip() for p in pieces}
+    named = [(t.get("name"), t["box"]) for t in things] + [(lk.get(k), b) for k, b in boxes.items() if b]
+
+    def others(box, me):                     # (the names of what else lies in a thing's box, its own left out)
+        return [n for n in beside(box, named) if n.lower() != str(me or "").lower()]
     for t in own:                            # (each cut out for itself: what it is made from)
         if not any(box_iou(t["box"], q) >= SHARED_IOU for q in taken):
             taken.append(t["box"])
-            out[t["id"]] = cut(Path(picture), t["box"], out_dir / f"{t['id']}.png", hide=others_in(t["box"], every))
+            out[t["id"]] = cut(Path(picture), t["box"], out_dir / f"{t['id']}.png", hide=others_in(t["box"], every),
+                               without=others(t["box"], t.get("name")))
     for p in pieces:
         box = boxes.get(p["id"])
         if not box:
@@ -1122,7 +1149,8 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
         if not PROP_AREA[0] <= area <= CUT_MOST or any(box_iou(box, t) >= SHARED_IOU for t in taken):
             continue                         # (two pieces are never made from one part of the picture)
         taken.append(box)
-        out[p["id"]] = cut(Path(picture), box, out_dir / f"{p['id']}.png", hide=others_in(box, every))
+        out[p["id"]] = cut(Path(picture), box, out_dir / f"{p['id']}.png", hide=others_in(box, every),
+                           without=others(box, lk.get(p["id"])))
     return out
 
 

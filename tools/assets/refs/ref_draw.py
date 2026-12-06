@@ -280,6 +280,14 @@ def sheet_prompt(desc: str, style: str, sourced: bool = False) -> str:
             f"light grey background, soft even lighting, no shadows, no text, no labels, no grid lines, no people.")
 
 
+def _without(names) -> str:
+    """The other things a cut shows, said by name as no part of the thing (the study's desk, cut with the chair
+    behind it and the books and candlestick on it, was drawn and made with all of them, 12-06)."""
+    ns = [str(n).strip() for n in names or [] if str(n).strip()][:6]
+    return (f" The reference picture also shows, at it, on it or behind it: {', '.join(ns)}. These are other "
+            f"things and no part of it: none of them is drawn.") if ns else ""
+
+
 def cut_name(desc: str) -> str:
     """What a thing is called, of the words it is described by: its name alone ("One single object, alone:
     fireplace, stone, grey; Victorian England, in 1883. The whole object in view ..." -> "fireplace")."""
@@ -287,7 +295,7 @@ def cut_name(desc: str) -> str:
     return re.split(r"[,;.:]", d, 1)[0].strip() or "object"
 
 
-def cut_prompt(desc: str, style: str) -> str:
+def cut_prompt(desc: str, style: str, without: list | None = None) -> str:
     """One picture of the very object a cut of a place's drawing shows: for a thing made from its own drawing.
     The thing is named, not described: with its words for its material and colour beside the picture, the words
     won (a study's fireplace, drawn dark wood round pale stone and described "stone, grey", was drawn again all
@@ -300,7 +308,7 @@ def cut_prompt(desc: str, style: str) -> str:
             f"and filling most of the frame. Flat grey rectangles in the reference picture cover other things "
             f"that are no part of it: no grey rectangle is drawn, and what one covers of the object is filled in "
             f"as the rest of it is. Nothing else of the reference picture: no wall, no floor, no other "
-            f"objects, no people. Plain seamless light grey background, soft even lighting, no shadows, no text.")
+            f"objects, no people.{_without(without)} Plain seamless light grey background, soft even lighting, no shadows, no text.")
 
 
 def material_prompt(material: str) -> str:
@@ -358,7 +366,12 @@ def draw_asset(d: Drawer, aid: str, desc: str, style: str = "", material: str = 
         # the object as its place's drawing shows it, alone: every view is that one picture (the shape is made from
         # the three-quarter view). Drawn as a turnaround sheet from its words with the cut beside them, a thing came
         # out some other such thing: the quarters' plain steel bunk an ornate brass bed, 12-05
-        p = job("cut", cut_prompt(desc, style), refs=src)
+        wo = []
+        for sp in sources or ():             # (the names beside each cut: scenes/concept.py cut)
+            q = Path(sp).with_suffix(".without.txt")
+            wo += [n for n in q.read_text().splitlines() if n.strip()] if q.exists() else []
+        me = cut_name(desc).lower()
+        p = job("cut", cut_prompt(desc, style, [n for n in wo if n.lower() not in me and me not in n.lower()]), refs=src)
         for v in VIEWS:
             views[v] = out / f"{v}.png"
             place(p, views[v])
