@@ -1874,10 +1874,35 @@ class Story:
             return {}
         if WC.fault_line(place, res):
             log(WC.fault_line(place, res))
+        self.set_match(place)
         self.set_seen(place)
         self.set_like(place)
         self.set_paint(place)
         return res
+
+    def set_match(self, place) -> None:
+        """The set's drawing-eye still beside the place's drawing, by numbers (sets/set_match.py: the whole
+        picture's and each drawn thing's light, colour and shape, and one score): kept as set_match.json, one line
+        to set_match_history.jsonl a build, so a room is seen to get better or worse. It stops nothing."""
+        d = self.d(place)
+        eye = next(iter(sorted((self.set_dir(place) / "ue").glob("*_wide_eye.png"))), None)
+        sheet, dep, out = d / "world_sheet.png", d / "world_sheet_depth.json", d / "set_match.json"
+        if not eye or not sheet.exists() or not dep.exists():
+            return
+        out.unlink(missing_ok=True)
+        sh([VENV_PY, HERE / "sets" / "set_match.py", sheet, eye, dep, out], d / "set_match.log")
+        try:
+            res = json.loads(out.read_text())
+        except (OSError, ValueError):
+            log(f"{place}: its set was not measured against its drawing (set_match.log)")
+            return
+        w = res["whole"]
+        with open(d / "set_match_history.jsonl", "a") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "score": res["score"], **w,
+                                "things": len(res["things"])}) + "\n")
+        worst = ", ".join(f"{res['things'][k].get('name')} ({res['things'][k]['shape']:+.2f})" for k in res["worst"][:3])
+        log(f"{place}: its set against its drawing: score {res['score']:.0f} of 100 (light {w['light']:+.0f}, colour "
+            f"{w['colour']:.0f}, shape {w['shape']:+.2f}); least alike: {worst}")
 
     def set_like(self, place) -> None:
         """Each piece the drawing boxes set beside the model made for it (scenes/concept.py set_like): one that is not
