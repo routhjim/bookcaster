@@ -3017,6 +3017,20 @@ def plan_less_drawn(plan: dict, depth: dict | None, sources: dict | None) -> dic
     return dict(plan, parts=parts)
 
 
+def not_in_the_way(pieces: list, fit: dict | None) -> list:
+    """The pieces without the drawing's own things whose made model found no place but in front of other things
+    the drawing shows whole (img3d/sheet_fit.py in_the_way: a wrong model of it; a hangar's window, made a 12 m
+    solid, 12-05). Left out, it is a thing missing; stood by its measure, it hid the room. The story's own pieces
+    stay, stood by their measure as before their fit."""
+    way = (fit or {}).get("in_the_way") or {}
+    out = [p for p in pieces if not (p.get("_drawn") and p.get("id") in way)]
+    for p in pieces:
+        if p not in out:
+            print(f"{p['id']} ({str(p.get('look'))[:40]}): its model stands in the way of {sorted(way[p['id']])}: "
+                  f"left out", file=sys.stderr)
+    return out
+
+
 def fitted_pieces(pieces: list, fit: dict | None) -> list:
     """Each piece its fit has (img3d/sheet_fit.py: its made model stood on its outline in the drawing) where that
     stands it, turned so and that big; up off the floor, it hangs at that height."""
@@ -3122,7 +3136,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     # (the place's own pieces too: each shaped from its picture in the sheet, where the sheet shows it)
     sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
-    sp["pieces"] = sp["pieces"] + drawn_pieces(sp, depth, sources)
+    sp["pieces"] = not_in_the_way(sp["pieces"] + drawn_pieces(sp, depth, sources), fit)
     sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
     # (a thing made from its own picture of the drawing is made as its shape comes, by its longest side, until its
     # fit has sized it: stretched first to its box's guess, the quarters' bunk was as deep as long and no turn of it

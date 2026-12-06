@@ -162,6 +162,32 @@ def outline_iou(V: View, q, small) -> float:
     return float((m & small).sum() / max(1, (m | small).sum()))
 
 
+HIDE_Q = 8          # who hides whom is told at 1/HIDE_Q of the picture's size
+HIDE_NEAR = 0.1     # nearer than the drawing's own surface by this share of its distance (and 0.1 m): in front of it
+HIDES_MOST = 0.5    # a placed model hiding this share of another thing's outline is in the way and is left out
+W_HIDE = 1.0        # what a turn's hiding of other things weighs in its score (the share of its outline that does)
+
+
+def zmap(V: View, q, shape) -> np.ndarray:
+    """A placed model's nearest depth from the eye in each cell of a small picture (inf where it is not)."""
+    p = V.project(q)
+    ok = p[:, 2] > 0.05
+    h, w = shape
+    xi, yi, z = (p[ok, 0] * w).astype(int), (p[ok, 1] * h).astype(int), p[ok, 2]
+    k = (xi >= 0) & (xi < w - 1) & (yi >= 0) & (yi < h - 1)
+    out = np.full(h * w, np.inf)
+    for dy in (0, 1):
+        for dx in (0, 1):
+            np.minimum.at(out, (yi[k] + dy) * w + xi[k] + dx, z[k])
+    return out.reshape(h, w)
+
+
+def hidden(zm: np.ndarray, zdraw: np.ndarray, others: np.ndarray) -> np.ndarray:
+    """The cells where a placed model (its zmap) stands in front of another thing the drawing shows there: nearer
+    the eye than the drawing's own surface, inside another thing's outline (others: each cell's thing, -1 none)."""
+    return (others >= 0) & (zm < zdraw * (1 - HIDE_NEAR) - 0.1)
+
+
 def apart(vis, tree, pts) -> float:
     """How far a model's seen surface lies from the thing's own points, and they from it (m, each capped)."""
     from scipy.spatial import cKDTree
@@ -206,9 +232,11 @@ def pressed(ext, yaw: float, wall: str, deep: float) -> np.ndarray:
     return k
 
 
-def fit(V: View, mk: np.ndarray, glb, walls: dict) -> dict | None:
+def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None) -> dict | None:
     """One thing's model stood on its outline mk in the drawing (the module's words), in the room's frame:
-    {"pos" (its bottom centre), "yaw", "size" [w, d, h], "stretch", "iou", "like", "off_m", "flat_at"}."""
+    {"pos" (its bottom centre), "yaw", "size" [w, d, h], "stretch", "iou", "like", "off_m", "flat_at", "pts"
+    (its points, placed)}. zdraw, others (hidden()): the drawing's own depth and the other things' outlines, small;
+    a turn that stands the model in front of other things the drawing shows whole loses by the share that does."""
     from scipy.spatial import cKDTree
     v, col, ext, _ = load_model(glb)
     ys, xs = np.nonzero(mk)
@@ -275,11 +303,15 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict) -> dict | None:
         pos, s, off = V.eye + k * (pos - V.eye), s * k, min(costs)
         like = alike(V, m, rgb, box)
         iou = outline_iou(V, vz * s + pos, small)
-        score = iou + W_LIKE * like - W_REST * rest - W_STRETCH * abs(math.log(zs)) - W_OFF * off
+        hide = 0.0
+        if others is not None:
+            zm = zmap(V, vz * s + pos, others.shape)
+            hide = float(hidden(zm, zdraw, others).sum() / max(1, np.isfinite(zm).sum()))
+        score = iou + W_LIKE * like - W_REST * rest - W_STRETCH * abs(math.log(zs)) - W_OFF * off - W_HIDE * hide
         if best is None or score > best["score"]:
             best = {"score": float(score), "iou": round(float(iou), 3), "like": round(like, 3),
                     "off_m": round(off, 3), "stretch": round(zs, 3), "yaw": yaw, "s": float(s), "pos": pos.copy(),
-                    "press": press}
+                    "press": press, "zs": zs}
 
     for yaw in yaws:
         one(yaw)
@@ -307,8 +339,9 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict) -> dict | None:
             pos[0] = walls["left"] + hx
         else:
             pos[0] = walls["right"] - hx
-    best.pop("press")
-    return dict(best, pos=pos, size=size, flat_at=flat_at, at_wall=at)
+    # (its points where it stands, after any wall or floor it was set against: who hides whom is told from them)
+    placed = turned(v0 * best.pop("press") * np.array([1.0, 1.0, best.pop("zs")]), yaw) * best["s"] + pos
+    return dict(best, pos=pos, size=size, flat_at=flat_at, at_wall=at, pts=placed)
 
 
 def outlines(image: np.ndarray, boxes: dict, device: str) -> dict:
@@ -332,6 +365,23 @@ def outlines(image: np.ndarray, boxes: dict, device: str) -> dict:
     if device.startswith("cuda"):
         torch.cuda.empty_cache()
     return {i: masks[k, 0].numpy().astype(bool) for k, i in enumerate(ids)}
+
+
+def in_the_way(placed: dict, zdraw: np.ndarray, label: np.ndarray, order: list) -> dict:
+    """{thing: {the thing it hides: the share of that thing's outline it hides}} for each placed model (its zmap)
+    that hides HIDES_MOST of another's outline; label: each cell's thing as its place in order, -1 none."""
+    out = {}
+    for k, zm in placed.items():
+        me = order.index(k)
+        hid = hidden(zm, zdraw, np.where(label == me, -1, label))
+        got = {}
+        for i in np.unique(label[hid]):
+            share = float((hid & (label == i)).sum() / max(1, (label == i).sum()))
+            if share >= HIDES_MOST:
+                got[order[int(i)]] = round(share, 2)
+        if got:
+            out[k] = got
+    return out
 
 
 def walls_of(depth: dict) -> dict:
@@ -373,18 +423,37 @@ def main():
     mks = outlines(image, {k: t["box"] for k, t in things.items()}, dev)
     walls = walls_of(depth)
     out = {}
-    for k, t in things.items():
+    # the drawing's own depth and each cell's thing, small: a model is not stood in front of what the drawing shows
+    hq = (max(8, V.h // HIDE_Q), max(8, V.w // HIDE_Q))
+    yy, xx = (np.arange(hq[0]) * V.h // hq[0])[:, None], (np.arange(hq[1]) * V.w // hq[1])[None, :]
+    zdraw = np.where(V.mask[yy, xx], V.to_cam(V.room[yy, xx])[..., 2], np.inf)
+    zdraw = np.where(np.isfinite(zdraw), zdraw, np.inf)
+    order = sorted(things, key=lambda k: -int(mks[k].sum()))           # (a small thing's cells over a big one's)
+    label = np.full(hq, -1, np.int64)
+    for i, k in enumerate(order):
+        label[mks[k][yy, xx]] = i
+    placed = {}
+    for i, k in enumerate(order):
+        t = things[k]
         try:
-            r = fit(V, mks[k], t["glb"], walls)
+            r = fit(V, mks[k], t["glb"], walls, zdraw, np.where(label == i, -1, label))
         except Exception as e:                      # (one thing that cannot be fitted stops no other)
             print(f"{k}: not fitted: {type(e).__name__}: {e}", file=sys.stderr)
             r = None
         if r:
+            placed[k] = zmap(V, r.pop("pts"), hq)
             out[k] = dict(to_set(r, depth["camera"]), glb=str(t["glb"]), **({"asset": t["asset"]} if t.get("asset") else {}))
             print(f"{k}: yaw {out[k]['yaw_deg']:.0f}, size {out[k]['size_m']}, at {out[k]['xy']} z {out[k]['z']}, "
                   f"outline {r['iou']}, off {r['off_m']} m", file=sys.stderr)
-    out_p.write_text(json.dumps({"things": out, "frame": "set"}, indent=1))
-    print(json.dumps({"fitted": len(out), "of": len(things)}))
+    # a placed model that hides most of another thing the drawing shows is in the way (a wrong model, or a fit
+    # that found no place for it): left out, and said (a hangar's window, made a 12 m solid, stood in front of its
+    # ship and its crates and nothing told of it, 12-05)
+    way = in_the_way(placed, zdraw, label, order)
+    for k, hid in way.items():
+        print(f"{k}: in the way of {', '.join(f'{a} ({s_:.0%})' for a, s_ in hid.items())}: left out", file=sys.stderr)
+        out.pop(k, None)
+    out_p.write_text(json.dumps({"things": out, "frame": "set", "in_the_way": way}, indent=1))
+    print(json.dumps({"fitted": len(out), "of": len(things), "in_the_way": sorted(way)}))
 
 
 if __name__ == "__main__":
