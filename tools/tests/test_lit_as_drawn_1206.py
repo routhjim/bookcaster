@@ -135,3 +135,12 @@ Image.new("RGB", (400, 200), (60, 60, 60)).save(td / "c.png")
 got, _ = room({"s1": "fireplace, marble", "s2": "oil lamp, brass"}, td / "c.png")
 assert [l["of"] for l in got] == ["l"], got
 print("ok a fire lights its room, flames keep their colour")
+
+# a cold fireplace of pale stone, bright in the drawing, is no fire
+pm = Image.new("RGB", (400, 200), (60, 60, 60))
+ImageDraw.Draw(pm).rectangle([300, 20, 340, 120], fill=(240, 235, 225))
+ImageDraw.Draw(pm).rectangle([95, 70, 100, 76], fill=(255, 250, 240))
+pm.save(td / "m.png")
+got, _ = room({"s1": "fireplace, marble, cream", "s2": "oil lamp, brass"}, td / "m.png")
+assert [l["of"] for l in got] == ["l"], got
+print("ok a pale cold fireplace is no fire")
