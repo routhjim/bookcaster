@@ -23,6 +23,7 @@ tidy() lists them (and removes them when told to); archive() copies a book witho
 """
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -72,7 +73,12 @@ def waste(book: Path) -> list:
     out += cloud_waste(vd)
     for h in sorted(vd.glob("engine/*/history")):
         snaps = sorted((s for s in h.iterdir() if s.is_dir()), key=lambda s: s.stat().st_mtime)
-        out += [(s, "superseded", "a place's snapshot before a rebuild, not the newest") for s in snaps[:-1]]
+        try:                 # (the snapshot marked as the place's approved state stays: tools/assets/place_keep.py)
+            keep = json.loads((h.parent / "approved.json").read_text()).get("snapshot")
+        except (OSError, ValueError, AttributeError):
+            keep = None
+        out += [(s, "superseded", "a place's snapshot before a rebuild, not the newest") for s in snaps[:-1]
+                if s.name != keep]
     return out
 
 
