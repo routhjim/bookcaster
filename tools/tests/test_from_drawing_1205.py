@@ -164,7 +164,9 @@ def ask3(asks):
     out = {}
     for a in asks:
         q = a["ask"]
-        if "which" in q:
+        if "which" in q and "1 wooden manger trough; 2 wooden manger trough" not in q["which"]:
+            out[a["id"]] = {"which": "0"}          # (asked again among the things no piece is yet: none of them)
+        elif "which" in q:
             seen_asks[a["id"]] = (a["image"], q["which"])
             out[a["id"]] = {"which": WHICH.get(a["id"][7:], "")}
         elif "boxes" in q:
@@ -193,6 +195,45 @@ assert img.endswith("world_sheet_things.png") and Path(img).exists()
 assert "1 wooden manger trough; 2 wooden manger trough; 3 metal barred gate; 4 scattered hay" in q, q
 assert "the cradle (manger, a rectangular wooden feeding trough)?" in q and "left manger trough, wood, brown.?" in seen_asks["_which_w2"][1]
 print("ok which thing a piece is")
+
+# a piece left without a thing is asked for again among the things no piece is yet. (12-07: the quarters' "small
+# cot" got no plain answer beside its "bed"; the drawing's list called the cot a bench, so the bench was built from
+# the drawing and the cot, unseen, from its words, in front of the bed.)
+d4 = Path(tempfile.mkdtemp())
+pic4 = d4 / "world_sheet.png"
+Image.new("RGB", (1000, 600), (90, 90, 90)).save(pic4)
+pic4.with_suffix(".json").write_text(json.dumps({"shows": [
+    "Bed; 1; centre, middle distance; about 2 m long; grey.", "Bench; 1; left, middle distance; about 1.8 m long; grey.",
+    "Wall lamp; 1; right, near; about 0.4 m tall; metal."]}))
+TH4 = {"bed": "[[318, 521, 701, 722]]", "bench": "[[142, 553, 325, 810]]", "wall lamp": "[[888, 152, 925, 300]]"}
+asked4 = []
+
+
+def ask4(asks):
+    out = {}
+    for a in asks:
+        q = a["ask"]
+        if "which" in q:
+            full = "1 bed; 2 bench" in q["which"]
+            asked4.append((a["id"][7:], full))
+            out[a["id"]] = {"which": ({"p1": "1", "p2": "1 or 2"} if full else {"p2": "1", "p3": "0"}).get(a["id"][7:], "0")}
+        elif "boxes" in q:
+            nm = next((n for n in TH4 if f"each {n} in" in q["boxes"] or f"each {n} (" in q["boxes"]), None)
+            out[a["id"]] = {"boxes": TH4.get(nm, "")}
+        else:
+            out[a["id"]] = {"seen": "no", "box": "", "facing": "front"}
+    return out
+
+
+spec4 = {"pieces": [{"id": "p1", "kind": "bed", "look": "bunk, a narrow flat sleeping platform"},
+                    {"id": "p2", "kind": "single_bed", "look": "small cot with thin mattress"},
+                    {"id": "p3", "kind": "locker", "look": "storage locker"}]}
+CO.sheet_props(pic4, spec4, ask4, d4 / "cuts")
+b4 = json.loads((d4 / "cuts" / "boxes.json").read_text())
+assert {t["name"]: t.get("of") for t in b4["things"]} == {"bed": "p1", "bench": "p2", "wall lamp": None}, b4["things"]
+assert b4["spec"]["p2"]["box"] == [0.142, 0.553, 0.325, 0.81] and b4["unseen"] == ["p3"], (b4["spec"], b4["unseen"])
+assert ("p2", False) in asked4 and ("p1", False) not in asked4          # (only the pieces left without a thing)
+print("ok a piece left without a thing is asked for among the things no piece is yet")
 
 # a room stood by its drawing's own things: no rule remakes a kind of thing from words after
 assert PB.drawn_first({"things": {"a": {}, "b": {}, "c": {}}}) and not PB.drawn_first({"things": {"a": {}}}) and not PB.drawn_first(None)
