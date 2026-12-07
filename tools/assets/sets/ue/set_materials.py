@@ -284,7 +284,60 @@ def master_picture():
     return m
 
 
-def picture_instance(set_id, name, master, texture_file, tile_m):
+def master_pane():
+    """A pane that shines with one picture, laid on it once by its place in the world: across it along "UAxis"
+    (metres) from "U0" over "Width", down it from "Top" over "Height"; "Intensity" its white's nits. Unlit: a
+    window's own light. Set on an instance per pane."""
+    _CUR["master"] = "pane"
+    m, fresh = _new_material("M_SetPane")
+    if not fresh:
+        return m
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    wp = _expr(m, unreal.MaterialExpressionWorldPosition, -2000, 0)
+    to_m = _expr(m, unreal.MaterialExpressionConstant, -2000, 120, r=0.01)
+    pm = _bin(m, unreal.MaterialExpressionMultiply, wp, to_m, -1800, 0)
+    ax4 = _expr(m, unreal.MaterialExpressionVectorParameter, -1800, 200, parameter_name="UAxis",
+                default_value=unreal.LinearColor(1.0, 0.0, 0.0, 1.0))
+    ax = _expr(m, unreal.MaterialExpressionComponentMask, -1650, 200, r=True, g=True, b=True, a=False)
+    _link(ax4, ax, "")
+    along = _bin(m, unreal.MaterialExpressionDotProduct, pm, ax, -1500, 0)
+    u0 = _expr(m, unreal.MaterialExpressionScalarParameter, -1500, 150, parameter_name="U0", default_value=0.0)
+    wd = _expr(m, unreal.MaterialExpressionScalarParameter, -1500, 250, parameter_name="Width", default_value=1.0)
+    u = _bin(m, unreal.MaterialExpressionDivide, _bin(m, unreal.MaterialExpressionSubtract, along, u0, -1300, 0), wd,
+             -1150, 0)
+    pz = _expr(m, unreal.MaterialExpressionComponentMask, -1650, 400, r=False, g=False, b=True, a=False)
+    _link(pm, pz, "")
+    top = _expr(m, unreal.MaterialExpressionScalarParameter, -1500, 400, parameter_name="Top", default_value=2.0)
+    hg = _expr(m, unreal.MaterialExpressionScalarParameter, -1500, 500, parameter_name="Height", default_value=1.0)
+    v = _bin(m, unreal.MaterialExpressionDivide, _bin(m, unreal.MaterialExpressionSubtract, top, pz, -1300, 400), hg,
+             -1150, 400)
+    uv = _bin(m, unreal.MaterialExpressionAppendVector, u, v, -1000, 200)
+    tex = _expr(m, unreal.MaterialExpressionTextureSampleParameter2D, -850, 200, parameter_name="Tex")
+    _link_any(uv, tex, ("UVs", "Coordinates"))
+    it = _expr(m, unreal.MaterialExpressionScalarParameter, -850, 450, parameter_name="Intensity", default_value=300.0)
+    e = _expr(m, unreal.MaterialExpressionMultiply, -600, 200)
+    _link_any(tex, e, ("A",), "RGB")
+    _link(it, e, "B")
+    MEL.connect_material_property(e, "", unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    _finish(m)
+    return m
+
+
+def pane_instance(set_id, name, master, mat):
+    """The instance of the pane master for one pane: its picture brought in as the set's own texture, and where
+    the pane stands (presets.py "pane"; the set's metres and y turned to the engine's)."""
+    mi = picture_instance(set_id, name, master, mat["texture"], 1.0, tile=False)
+    ax = mat["u_axis"]
+    MEL.set_material_instance_vector_parameter_value(mi, "UAxis", unreal.LinearColor(float(ax[0]), -float(ax[1]), 0.0, 1.0))
+    for k, v in (("U0", mat["u0"]), ("Width", mat["width_m"]), ("Top", mat["top_m"]), ("Height", mat["height_m"]),
+                 ("Intensity", mat["nits"])):
+        MEL.set_material_instance_scalar_parameter_value(mi, k, float(v))
+    MEL.update_material_instance(mi)
+    EAL.save_loaded_asset(mi)
+    return mi
+
+
+def picture_instance(set_id, name, master, texture_file, tile_m, tile=True):
     """The instance of the picture master that wears one picture: the file brought in as the set's own texture."""
     base = f"/Game/Sets/{set_id}"
     safe = "".join(c if c.isalnum() else "_" for c in name)
@@ -304,13 +357,15 @@ def picture_instance(set_id, name, master, texture_file, tile_m):
         f"MI_{safe}", f"{base}/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
     mi.set_editor_property("parent", master)
     MEL.set_material_instance_texture_parameter_value(mi, "Tex", tex)
-    MEL.set_material_instance_scalar_parameter_value(mi, "TileM", float(tile_m))
+    if tile:
+        MEL.set_material_instance_scalar_parameter_value(mi, "TileM", float(tile_m))
     MEL.update_material_instance(mi)
     EAL.save_loaded_asset(mi)
     return mi
 
 
-MASTERS = {"surface": master_surface, "glass": master_glass, "emissive": master_emissive, "picture": master_picture}
+MASTERS = {"surface": master_surface, "glass": master_glass, "emissive": master_emissive, "picture": master_picture,
+           "pane": master_pane}
 
 
 def masters():

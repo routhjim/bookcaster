@@ -3070,11 +3070,168 @@ DOORWAY_M = ((0.6, 3.0), (1.6, 3.2))     # a drawn doorway's width and height ke
 DOORWAY_DARK = "doorway_dark"            # what stands in it: the dark beyond, set a little into the wall
 
 
+WINDOW_M = (0.3, 0.3)                    # a drawn window's width and height, at least
+WINDOW_LIT = (0.35, 0.75)                # a window whose picture is this light on the whole lets in none .. all its light
+WINDOW_PX = 96                           # its picture's dots to a metre, at least (and no more than 4 times that)
+
+
+class _Eye:
+    """A drawing's camera (img3d/concept_depth.py "camera"), in the room's own frame: x right, y from the eye, z up,
+    the eye over its origin; the set's frame is the room's moved to the room's middle and scaled."""
+
+    def __init__(self, depth: dict):
+        cam = depth["camera"]
+        self.fx, self.fy, self.cx, self.cy = (float(v) for v in cam["intr"])
+        self.r, self.f, self.u = ([float(v) for v in a] for a in cam["axes"])
+        self.d, self.k = float(cam["d"]), float(cam.get("scale") or 1.0)
+        self.mx, self.my = float(cam["cx"]), float(cam["cy"])
+        W, D, H = (float(v) for v in depth["room_m"][:3])
+        self.H = H / self.k
+        self.walls = {"west": ("x", self.mx - W / 2 / self.k), "east": ("x", self.mx + W / 2 / self.k),
+                      "north": ("y", self.my + D / 2 / self.k)}
+
+    def ray(self, u, v):
+        c = ((u - self.cx) / self.fx, (v - self.cy) / self.fy, 1.0)
+        return [sum(c[i] * a[i] for i in range(3)) for a in (self.r, self.f, self.u)]
+
+    def hit(self, u, v, side):
+        """Where a picture point's line of sight meets a wall's plane: (x, y, z, how far), or None."""
+        ax, at = self.walls[side]
+        dx, dy, dz = self.ray(u, v)
+        den = dx if ax == "x" else dy
+        t = at / den if abs(den) > 1e-9 else -1.0
+        return (t * dx, t * dy, self.d + t * dz, t) if t > 0 else None
+
+    def seen(self, q):
+        """A point of the room in the picture (0..1 each way)."""
+        p = [q[0] * self.r[i] + q[1] * self.f[i] + (q[2] - self.d) * self.u[i] for i in range(3)]
+        return self.fx * p[0] / p[2] + self.cx, self.fy * p[1] / p[2] + self.cy
+
+
+def wall_rect(box: list, depth: dict | None) -> dict | None:
+    """A flat thing of a wall (a window), by its box in the drawing alone: the wall its middle is seen on, and its
+    place on that wall in the set's frame: {"side", "at_m" (along the wall), "z_m" (its foot), "width_m",
+    "height_m", "_quad" (its four corners in the picture: upper left, lower left, lower right, upper right, as the
+    room sees the wall)}. None where its middle is seen on no wall. On a side wall a thing's near end is the taller
+    in the picture: its height is read there."""
+    if not box or not (depth or {}).get("camera") or not depth.get("room_m"):
+        return None
+    try:
+        E = _Eye(depth)
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
+        return None
+    u0, v0, u1, v1 = (float(v) for v in box)
+    uc, vc = (u0 + u1) / 2, (v0 + v1) / 2
+    hits = {s_: E.hit(uc, vc, s_) for s_ in E.walls}
+    hits = {s_: h for s_, h in hits.items() if h and -0.2 <= h[2] <= E.H + 0.2}
+    if not hits:
+        return None
+    side = min(hits, key=lambda s_: hits[s_][3])
+    a, b = E.hit(u0, vc, side), E.hit(u1, vc, side)
+    if not a or not b:
+        return None
+    i = 0 if side == "north" else 1
+    un = uc if side == "north" else (u0 if a[1] <= b[1] else u1)       # (a side wall: at its end nearer the eye)
+    top, foot = E.hit(un, v0, side), E.hit(un, v1, side)
+    if not top or not foot:
+        return None
+    lo, hi = sorted((a[i], b[i]))
+    z0, z1 = max(0.0, min(foot[2], top[2])), min(E.H, max(foot[2], top[2]))
+    if hi - lo <= 0.05 or z1 - z0 <= 0.05:
+        return None
+    mid = E.mx if side == "north" else E.my
+    # (left to right as the room sees the wall: east on its back wall, toward the eye on its right, away on its left)
+    l_, r_ = (lo, hi) if side in ("north", "west") else (hi, lo)
+    at = E.walls[side][1]
+    pt = (lambda al, z: (al, at, z)) if side == "north" else (lambda al, z: (at, al, z))
+    quad = [E.seen(pt(l_, z1)), E.seen(pt(l_, z0)), E.seen(pt(r_, z0)), E.seen(pt(r_, z1))]
+    return {"side": side, "at_m": round(((lo + hi) / 2 - mid) * E.k, 3), "z_m": round(z0 * E.k, 3),
+            "width_m": round((hi - lo) * E.k, 3), "height_m": round((z1 - z0) * E.k, 3),
+            "_quad": [[round(u, 5), round(v, 5)] for u, v in quad]}
+
+
+WINDOW_HID_MOST = 0.7                    # another thing's box over more than this much of a window hides none of it
+
+
+def window_picture(sheet, rect: dict, dest: Path, box: list | None = None, others: list | None = None) -> float | None:
+    """A drawn window's own picture, straightened: what the drawing shows within its place on its wall (wall_rect
+    "_quad"), as the room sees it square on. What stands before it in the drawing (the other things' boxes over
+    its own) is painted out in the window's own middle colour: a hangar's ship, standing before its window, was
+    on the pane. -> how light it is on the whole (0..1), or None when it cannot be cut."""
+    try:
+        from PIL import Image, ImageDraw, ImageStat
+        im = Image.open(sheet).convert("RGB")
+        if box and others:
+            W_, H_ = im.size
+            area = (box[2] - box[0]) * (box[3] - box[1])
+            over = []
+            for o in others:
+                w_, h_ = min(box[2], o[2]) - max(box[0], o[0]), min(box[3], o[3]) - max(box[1], o[1])
+                if w_ > 0 and h_ > 0 and w_ * h_ <= WINDOW_HID_MOST * area:
+                    over.append([max(box[0], o[0]), max(box[1], o[1]), min(box[2], o[2]), min(box[3], o[3])])
+            if over:
+                own = im.crop((int(box[0] * W_), int(box[1] * H_), max(int(box[2] * W_), int(box[0] * W_) + 1),
+                               max(int(box[3] * H_), int(box[1] * H_) + 1)))
+                keep = Image.new("L", own.size, 255)
+                dk = ImageDraw.Draw(keep)
+                for o in over:
+                    dk.rectangle([(o[0] - box[0]) * W_, (o[1] - box[1]) * H_, (o[2] - box[0]) * W_, (o[3] - box[1]) * H_], fill=0)
+                mid = tuple(int(v) for v in ImageStat.Stat(own, keep).median) if ImageStat.Stat(keep).sum[0] > 0 \
+                    else tuple(int(v) for v in ImageStat.Stat(own).median)
+                dr = ImageDraw.Draw(im)
+                for o in over:
+                    dr.rectangle([o[0] * W_, o[1] * H_, o[2] * W_, o[3] * H_], fill=mid)
+        w = max(16, min(int(rect["width_m"] * WINDOW_PX * 4), max(int(rect["width_m"] * WINDOW_PX), 16), 1024))
+        h = max(16, min(int(rect["height_m"] * WINDOW_PX * 4), max(int(rect["height_m"] * WINDOW_PX), 16), 1024))
+        quad = [c * (im.width if i % 2 == 0 else im.height) for q in rect["_quad"] for i, c in enumerate(q)]
+        out = im.transform((w, h), Image.QUAD, quad, Image.BICUBIC)
+        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        out.save(dest)
+        return sum(ImageStat.Stat(out.convert("L")).mean) / 255.0
+    except Exception:
+        return None
+
+
+def drawn_windows(room: dict, pieces: list, boxes: dict, depth: dict | None, sheet) -> tuple:
+    """The room's windows where its drawing has them: each thing the drawing calls a window, by its box alone, is
+    a window in the wall its box lies on, as wide and high, its pane the drawing's own picture of it and its light
+    as the drawing shows it bright. No thing made from its picture: shaped as a solid and stood by its outline, the
+    study's window was a slab, then a window, then stood aslant, and the king's hall's slits were small lit boards
+    (the user, 12-06). -> (the windows, the ids of the pieces they stand for)"""
+    W, D, H = (float(v) for v in room["size_m"][:3])
+    wins, gone = [], set()
+    named = [(p["id"], boxes.get(p["id"])) for p in pieces if WINDOW_NAME.search(_thing_head(p))] + \
+            [(k, b) for k, b in boxes.items() if str(k).startswith("_window")]
+    for i, (pid, box) in enumerate(named):
+        r = wall_rect(box, depth) if box else None
+        if not r:
+            continue
+        L_ = W if r["side"] == "north" else D
+        w = max(WINDOW_M[0], min(r["width_m"], L_ - 0.2))
+        z = max(0.0, min(r["z_m"], H - WINDOW_M[1] - 0.05))
+        h = max(WINDOW_M[1], min(r["height_m"], H - z - 0.05))
+        a = max(-L_ / 2 + w / 2 + 0.05, min(L_ / 2 - w / 2 - 0.05, r["at_m"]))
+        if any(q["side"] == r["side"] and abs(q["at_m"] - a) < 0.5 * (q["width_m"] + w) / 2 and
+               abs((q["z_m"] + q["height_m"] / 2) - (z + h / 2)) < 0.5 * (q["height_m"] + h) / 2 for q in wins):
+            gone.add(pid)                          # (the same window found twice)
+            continue
+        dest = Path(str(sheet)).parent / "windows" / f"window_{len(wins)}.png" if sheet else None
+        others = [b_ for k_, b_ in boxes.items() if b_ and k_ != pid and b_ != box and not any(b_ == nb for _, nb in named)]
+        lum = window_picture(sheet, r, dest, box, others) if dest else None
+        if lum is None:
+            continue
+        lit = max(0.0, min(1.0, (lum - WINDOW_LIT[0]) / (WINDOW_LIT[1] - WINDOW_LIT[0])))
+        wins.append({"side": r["side"], "at_m": round(a, 3), "width_m": round(w, 3), "z_m": round(z, 3),
+                     "height_m": round(h, 3), "picture": str(dest), "lit": round(lit, 3), "_drawn": pid})
+        gone.add(pid)
+    return wins, {g for g in gone if not str(g).startswith("_window")}
+
+
 def _thing_head(p: dict) -> str:
     return re.split(r"[,;:(]", str(p.get("look") or ""), 1)[0].lower()
 
 
-def drawn_openings(plan: dict, pieces: list, depth: dict | None, fit: dict | None) -> tuple:
+def drawn_openings(plan: dict, pieces: list, depth: dict | None, fit: dict | None, sheet=None) -> tuple:
     """A room stood by its drawing's things has its doorways and windows where the drawing has them. A doorway the
     drawing shows, fitted at a wall, is a doorway in that wall there, as wide and high, dark beyond: no thing made
     from its picture (a solid of a frame, stood behind the wall), and nothing seen through it is a thing of the room.
@@ -3120,14 +3277,20 @@ def drawn_openings(plan: dict, pieces: list, depth: dict | None, fit: dict | Non
                     b[0] <= (c[0] + c[2]) / 2 <= b[2] and b[1] <= c[1] and c[3] <= b[3] and \
                     (c[2] - c[0]) * (c[3] - c[1]) < 0.6 * (b[2] - b[0]) * (b[3] - b[1]):
                 gone.add(p["id"])
-    if not doors and not wins:
+    made, wgone = drawn_windows(room, [p for p in pieces if p.get("id") not in gone], boxes, depth, sheet)
+    if not doors and not wins and not made:
         return plan, pieces
     q = dict(room)
     if doors:
         q["doors"] = doors
-    if wins:
-        q["windows"] = []
-    for i in sorted(gone):
+    if wins or made:
+        q["windows"] = made
+    for w_ in made:
+        print(f"{w_['_drawn']}: a window of the drawing's, in the {w_['side']} wall at {w_['at_m']} m, "
+              f"{w_['width_m']} x {w_['height_m']} m from {w_['z_m']} m up, lit {w_['lit']}", file=sys.stderr)
+    win_ids = wgone
+    gone |= wgone
+    for i in sorted(gone - win_ids):
         print(f"{i}: a doorway of the drawing's, or seen through one: in the wall, no thing of the room", file=sys.stderr)
     # (marked, not taken out here: the set's build leaves them out, place_layout.take_structure. Taken out here, they
     # were no pieces when the models to fit were listed, their fits were dropped, and the next time through no
@@ -3286,7 +3449,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     sp["pieces"] = not_in_the_way(sp["pieces"] + drawn_pieces(sp, depth, sources), fit)
     sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
     was = {p.get("id") for p in sp["pieces"]}
-    plan, sp["pieces"] = drawn_openings(plan, sp["pieces"], depth, fit)
+    plan, sp["pieces"] = drawn_openings(plan, sp["pieces"], depth, fit, sp.get("_sheet_png"))
     sp["pieces"] = fitted_or_out(sp["pieces"], fit)
     # (a piece that went, a doorframe now a doorway in its wall: a place the plan sends people to by it is the floor,
     # and no relation names it. Left naming it, the stable's "by the wooden doorframe" was a place the set lacked,
