@@ -117,3 +117,23 @@ def parts():
 
 if __name__ == "__main__":
     parts()
+
+
+def stale():
+    """A reading kept beside a drawing is that very drawing's: by the picture's mark, or by being no older."""
+    import os
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        pic, kept = Path(td) / "world_sheet.png", Path(td) / "world_sheet.things1.json"
+        pic.write_bytes(b"first drawing")
+        kept.write_text("{}")
+        assert C.read_of({}, kept, pic)                                   # (kept after the drawing, no mark: its)
+        assert C.read_of({"picture": C.picture_mark(pic)}, kept, pic)
+        pic.write_bytes(b"drawn again")
+        os.utime(pic, (kept.stat().st_mtime + 60,) * 2)
+        assert not C.read_of({}, kept, pic)                               # (older than the drawing: another's)
+        assert not C.read_of({"picture": "0" * 16}, kept, pic)
+    print("ok a drawing drawn again is read again")
+
+
+stale()

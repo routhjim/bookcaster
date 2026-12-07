@@ -951,12 +951,33 @@ def things_file(picture) -> Path:
     return Path(picture).with_name(f"{Path(picture).stem}.things{THINGS_REV}.json")
 
 
+def picture_mark(picture) -> str:
+    try:
+        return hashlib.sha1(Path(picture).read_bytes()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+def read_of(rec: dict, kept: Path, picture) -> bool:
+    """Is a reading kept beside a drawing a reading of that very drawing: it carries the picture's mark, or (kept
+    before readings carried one) it is no older than the picture. A drawing drawn again (`--rebuild sheet`) was
+    built from the things and boxes read off the one before it: the quarters' new room of two cots stood the old
+    drawing's two-tier bunk and round hatch (12-07)."""
+    if rec.get("picture"):
+        return rec["picture"] == picture_mark(picture)
+    try:
+        return Path(kept).stat().st_mtime >= Path(picture).stat().st_mtime
+    except OSError:
+        return False
+
+
 def things_lines(picture, ask=None) -> list:
     """The lines of what the drawing shows, for its things (THINGS_ASK, asked once of the judge there is now and
     kept beside the sheet); the sheet's first list where that cannot be had."""
     tf = things_file(picture)
     try:
-        got = json.loads(tf.read_text()).get("shows") or []
+        rec = json.loads(tf.read_text())
+        got = (rec.get("shows") or []) if read_of(rec, tf, picture) else []
     except (OSError, ValueError):
         got = []
     if not got and ask is not None:
@@ -983,7 +1004,7 @@ def things_lines(picture, ask=None) -> list:
                     got.append(ln)
         got = got[:SHEET_MOST]
         if len(got) >= THINGS_LEAST:
-            tf.write_text(json.dumps({"shows": got}, indent=1))
+            tf.write_text(json.dumps({"shows": got, "picture": picture_mark(picture)}, indent=1))
     if len(got) >= THINGS_LEAST:
         return got
     try:
@@ -1091,7 +1112,7 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     key = hashlib.sha1(json.dumps([[named(t), t["n"]] for t in inv]).encode()).hexdigest()[:12]
     try:
         kept = json.loads(vf.read_text())
-        voted = kept["boxes"] if kept.get("key") == key else None
+        voted = kept["boxes"] if kept.get("key") == key and read_of(kept, vf, picture) else None
     except (OSError, ValueError, KeyError):
         voted = None
     if voted is None:
@@ -1102,7 +1123,7 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
                  for i in range(len(inv))]
         voted = voted_boxes(reads, [t["n"] for t in inv])
         if sum(1 for r in range(len(BOX_READS)) if any(reads[i][r] for i in range(len(inv)))) >= BOX_VOTES:
-            vf.write_text(json.dumps({"key": key, "boxes": voted, "reads": reads}, indent=1))
+            vf.write_text(json.dumps({"key": key, "picture": picture_mark(picture), "boxes": voted, "reads": reads}, indent=1))
     things = []
     for i, t in enumerate(inv):
         if not voted[i]:
