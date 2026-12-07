@@ -76,6 +76,12 @@ PRESETS = {
     # a surface that wears a picture of itself, laid over it by where it is in the world: "texture" (a file that
     # tiles), "tile_m" (how wide one repeat of it is). A place's own surfaces as its drawn sheet shows them.
     "picture": {"master": "picture", "texture": "", "tile_m": 2.0},
+    # a pane that shines with one picture, laid on it once by where the pane stands in the set: "texture" (the
+    # picture, its left edge the pane's left as the room sees it), "nits" (how bright its white is), "u_axis" and
+    # "u0" (the set's direction the picture runs along, metres, and where its left edge is on it), "width_m",
+    # "top_m", "height_m". A window as its drawing shows it (world_parts.py room).
+    "pane": {"master": "pane", "texture": "", "nits": 300.0, "u_axis": [1.0, 0.0, 0.0], "u0": 0.0, "width_m": 1.0,
+             "top_m": 2.0, "height_m": 1.0},
 }
 
 
@@ -101,7 +107,7 @@ CPD = {
 
 def resolve(m):
     r = _resolve(m)
-    if r["master"] == "picture":             # (its look is a picture and one number: an instance, no primitive data)
+    if r["master"] in ("picture", "pane"):   # (its look is a picture and a few numbers: an instance, no primitive data)
         r["cpd"] = []
         return r
     lay = CPD[r["master"]]
@@ -125,6 +131,12 @@ def _resolve(m):
         if not p.get("texture"):
             raise ValueError("a picture material needs its \"texture\" file")
         return {"master": "picture", "texture": str(p["texture"]), "tile_m": float(p.get("tile_m") or 2.0)}
+    if p["master"] == "pane":
+        if not p.get("texture"):
+            raise ValueError("a pane material needs its \"texture\" file")
+        return {"master": "pane", "texture": str(p["texture"]), "nits": float(p.get("nits") or 300.0),
+                "u_axis": [float(v) for v in p["u_axis"]], "u0": float(p["u0"]), "width_m": float(p["width_m"]),
+                "top_m": float(p["top_m"]), "height_m": float(p["height_m"])}
     if p["master"] == "glass":
         return {"master": "glass", "vectors": {"Tint": srgb_to_linear(p["tint"])},
                 "scalars": {"Opacity": p["opacity"], "Roughness": p["roughness"], "Specular": p.get("specular", 0.5)}}

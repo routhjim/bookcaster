@@ -123,7 +123,8 @@ def build(set_id, level, scene):
     mats = _mod("set_materials")
     ms = mats.masters()
     mi = {name: mats.picture_instance(set_id, name, ms["picture"], m["texture"], m["tile_m"])
-          if m["master"] == "picture" else ms[m["master"]] for name, m in scene["materials"].items()}
+          if m["master"] == "picture" else mats.pane_instance(set_id, name, ms["pane"], m)
+          if m["master"] == "pane" else ms[m["master"]] for name, m in scene["materials"].items()}
     cpd = {name: m.get("cpd") or [] for name, m in scene["materials"].items()}
     t["materials"] = round(time.time() - t0, 2)
     t1 = time.time()

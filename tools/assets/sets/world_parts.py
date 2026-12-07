@@ -167,6 +167,7 @@ class _Out:
         self.ground = None                    # the material of the ground everything stands on
         self.written = False                  # the plan was written by the model (not by hand)
         self.night = False                    # the plan's hour is night: a room's windows are dark
+        self.own = {}                         # materials made for this place alone (a window's own picture)
 
     def mat(self, m):
         self.used.add(m)
@@ -1057,6 +1058,27 @@ def room(o, p):
             else:
                 wy += a
             sz = [gw, 0.03, gh] if ny else [0.03, gw, gh]
+            if g.get("picture"):
+                # a window its drawing shows: its pane shines with the drawing's own picture of it, and lets in
+                # as much light as the drawing shows it bright (place_build.py drawn_openings). Its own sash and
+                # bars are in the picture: none are built over it
+                m = f"pane_{n}_{side}_{len(o.own)}"
+                # (the picture runs left to right as the room sees the wall: east along x on its back wall, toward
+                # the eye on its right wall, away from it on its left)
+                o.own[m] = {"preset": "pane", "texture": str(g["picture"]), "nits": float(g.get("nits") or 300.0),
+                            "u_axis": [1.0, 0.0, 0.0] if ny else [0.0, -float(nx), 0.0],
+                            "u0": round(wx - gw / 2 if ny else -(wy + gw / 2) if nx > 0 else wy - gw / 2, 4),
+                            "width_m": round(gw, 4), "top_m": round(c[2] + z0 + gh, 4), "height_m": round(gh, 4)}
+                o.box(f"{n}_window_{side}", [wx, wy, c[2] + z0], sz, m, shadow=False, solid=False)
+                lit = float(g.get("lit") if g.get("lit") is not None else 1.0)
+                if lit > 0.05:
+                    ix, iy = wx - nx * (t / 2 + 0.08), wy - ny * (t / 2 + 0.08)
+                    zc = c[2] + z0 + gh / 2
+                    o.lights.append({"type": "rect", "position": [round(ix, 3), round(iy, 3), round(zc, 3)],
+                                     "toward": [round(ix - nx, 3), round(iy - ny, 3), round(zc - 0.3, 3)],
+                                     "size_m": [round(gw, 3), round(gh, 3)], "lumens": round(WINDOW_DAY_LM * lit),
+                                     "kelvin": 6200, "shadows": True})
+                continue
             o.box(f"{n}_window_{side}", [wx, wy, c[2] + z0], sz, "window_dark" if o.night else "window_day",
                   shadow=False, solid=False)
             _panes(o, f"{n}_window_{side}", lambda x_, y_, z_=0.0: [x_, y_, z_], 0.0, wx, wy, c[2] + z0, sz,
@@ -1371,6 +1393,7 @@ def build(plan: dict) -> dict:
     for m, over in (plan.get("materials") or {}).items():   # (a plan's own colour for a material of the list)
         mats.setdefault(m, dict(MATERIALS.get(over.get("like", m), {})))
         mats[m].update({k: v for k, v in over.items() if k != "like"})
+    mats.update(o.own)
     return {"structure": o.structure, "lights": o.lights + list(plan.get("lights") or []), "materials": mats,
             "solids": o.solids}
 
