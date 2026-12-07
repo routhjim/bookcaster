@@ -3537,10 +3537,19 @@ def with_looks(pieces: list, looks: dict) -> list:
 DRAWN_AS_KEYS = ("at_xy", "at_z", "facing_xy", "hangs_m", "_seen_size_m", "_measured", "source")
 
 
+HEAD_STOPS = ("of", "with", "in", "on", "for", "from", "by", "at", "under", "over", "beside", "against")
+
+
 def _head(look: str) -> str:
-    """A look's head noun: the last word before its first comma or colon ("manger, a rectangular wooden ..." ->
-    "manger")."""
+    """A look's head noun: the last word before its first comma, colon or preposition ("manger, a rectangular wooden
+    ..." -> "manger"; "A long wooden bench of plain oak, ..." -> "bench", not "oak": by the last word of the whole
+    clause the hall's bench was its "oak", found that word in the long table's look, took the table's place in the
+    drawing and left the table out, 12-06)."""
     w = re.findall(r"[a-z]+", re.split(r"[,:;]", str(look or "").lower(), 1)[0])
+    for i, x in enumerate(w):
+        if x in HEAD_STOPS and i:
+            w = w[:i]
+            break
     return w[-1] if w else ""
 
 
@@ -3565,7 +3574,8 @@ def named_as_drawn(sp: dict, depth: dict | None) -> dict:
         for j, q in enumerate(pieces):
             if j in taken or j == i or not q.get("_measured") or q.get("id") in said:
                 continue
-            if heads & set(re.findall(r"[a-z]+", str(q.get("look") or "").lower())):
+            # (in the drawn one's own first clause: what it is, not what it is made of or stands by)
+            if heads & set(re.findall(r"[a-z]+", re.split(r"[,:;]", str(q.get("look") or "").lower(), 1)[0])):
                 pieces[i] = dict(p, **{k: q[k] for k in DRAWN_AS_KEYS if k in q}, _drawn_as=q["id"])
                 pieces[j] = dict(q, _unseen=True)
                 taken.add(j)
