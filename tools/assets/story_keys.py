@@ -862,6 +862,8 @@ SHEET_SAID_INSIDE = ("The finished film set of a place indoors{hour}, {period}dr
                      "floor clear in the middle, the back wall and both side walls with every thing named standing "
                      "whole and clear to see, none left out, the ceiling overhead. Empty: no people. {style}")
 SHEET_SIZE = (1344, 768)
+# a drawing made again for what the one before it lacked for the story (sheet_room)
+SHEET_NEEDS = " The story needs these in the room, each whole and clear to see: {needs}."
 SHEET_YAW_MOST = 15.0       # a room's sheet whose back wall turns more than this from square is drawn again
 SHEET_SEEDS = (11, 12, 13)
 SET_PAINT_STRENGTH = 0.6   # a set's still painted as a key: how much the image model draws anew over it
@@ -1382,6 +1384,9 @@ class Story:
         # asked of the LLM again on every rebuild, drew a new drawing each time, and the set was judged against a
         # target that had moved (the quarters' drawing changed in 2 of 6 rebuilds, 12-05)
         if sheet_kept(png, js, "sheet" in self._redo(place, getattr(self, "redo_asked", ()))):
+            lacks = self.sheet_room(place, png) if inside else []
+            if lacks:                    # (a kept drawing is said, not drawn again: `--rebuild sheet` draws it)
+                log(f"{place}: its world sheet lacks {'; '.join(lacks)} (kept as it is: --rebuild sheet draws it again)")
             return self.sheet_read(place, png, js, inside)
         said_f = d / "world_sheet.said.txt"
         said_f.unlink(missing_ok=True)
@@ -1405,14 +1410,17 @@ class Story:
                 and json.loads(js.read_text()).get("land_read") == SHEET_LAND_READ
                 # (a room's sheet read before it was asked whether it is seen straight on is read again)
                 and (not inside or "back_yaw_deg" in json.loads(js.read_text()))):
+            want = []                   # (what the drawing before this one lacked for the story: asked for by name)
             for k_, seed in enumerate(SHEET_SEEDS):
                 png.unlink(missing_ok=True)
                 js.unlink(missing_ok=True)
-                pid = f"sheet_{self.prefix}_{self.places[place]['slug']}_{tag}" + (f"_s{seed}" if k_ else "")
+                desc = words + (SHEET_NEEDS.format(needs="; ".join(want)) if want else "")
+                pid = (f"sheet_{self.prefix}_{self.places[place]['slug']}_{tag}" + (f"_s{seed}" if k_ else "")
+                       + (f"_n{hashlib.sha1(desc.encode()).hexdigest()[:6]}" if want else ""))
                 pic = C.LIBRARY / "_refs" / pid / "picture.png"
                 if not pic.exists():
                     line(C.IMAGE_STATION, "refs", f"draw_{pid}", d / "world_sheet.log",
-                         [PY, HERE / "refs" / "ref_draw.py", "picture", pid, "--desc", words,
+                         [PY, HERE / "refs" / "ref_draw.py", "picture", pid, "--desc", desc,
                           "--size", SHEET_SIZE[0], SHEET_SIZE[1], "--seed", seed])
                 if not pic.exists():
                     log(f"{place}: no world sheet could be drawn (world_sheet.log); its world is written from its words")
@@ -1432,13 +1440,57 @@ class Story:
                     if yaw is not None:
                         js.write_text(json.dumps(dict(json.loads(js.read_text()), frontal=abs(yaw) <= SHEET_YAW_MOST,
                                                       back_yaw_deg=yaw), indent=1))
-                if not inside or json.loads(js.read_text()).get("frontal", True) or k_ == len(SHEET_SEEDS) - 1:
+                square = not inside or json.loads(js.read_text()).get("frontal", True)
+                # a drawing without room for what the story does there is drawn again, what it lacks asked for by
+                # name (sheet_room): found only once its set was built, the quarters' one bunk for three cost 75
+                # minutes of stopped staging and four rebuilds (12-07)
+                lacks = self.sheet_room(place, png) if inside else []
+                if (square and not lacks) or k_ == len(SHEET_SEEDS) - 1:
+                    if lacks:
+                        log(f"{place}: its world sheet still lacks {'; '.join(lacks)}: built as it is drawn")
                     break
-                log(f"{place}: its world sheet is not seen straight on: drawn again")
+                if lacks:
+                    want = lacks
+                    log(f"{place}: its world sheet lacks {'; '.join(lacks)}: drawn again")
+                else:
+                    log(f"{place}: its world sheet is not seen straight on: drawn again")
             if said:                # (the set as it was described goes to the world's writer with what was read)
                 js.write_text(json.dumps(dict(json.loads(js.read_text()), said=said), indent=1))
             (d / "world_sheet.txt").write_text(words)
         return self.sheet_read(place, png, js, inside)
+
+    def sheet_room(self, place, png) -> list:
+        """What a place's drawing lacks for what its story does there (scenes/concept.py room_for: a place to lie or
+        sit for each person the plan lays or seats there, the things its people are put at, open floor for the most
+        of them at once), asked of the drawing itself before anything is built from it; kept in
+        world_sheet_room.json with the drawing it was asked of. -> the words that ask a drawing for each lack."""
+        import concept as _CO_
+        d = self.d(place)
+        try:
+            crowd = str(json.loads((d / "place_spec.json").read_text()).get("_crowd_size") or "")
+        except (OSError, ValueError):
+            crowd = ""
+        needs = _CO_.room_needs([self.plan[i][0].get("people") or [] for i in self.shots_of(place)], crowd)
+        if not _CO_.room_asks(needs):
+            return []
+        nf, out = d / "world_sheet_needs.json", d / "world_sheet_room.json"
+        mark = {"picture": _CO_.picture_mark(png), "needs": needs, "rev": _CO_.ROOM_REV}
+        try:
+            kept = json.loads(out.read_text())
+        except (OSError, ValueError):
+            kept = {}
+        if kept.get("of") != mark:
+            nf.write_text(json.dumps(needs, indent=1))
+            out.unlink(missing_ok=True)
+            seeing("choose", f"room_{self.places[place]['slug']}", d / "world_sheet.log",
+                   [VENV_PY, HERE / "scenes" / "concept.py", "--room-for", png, nf, out])
+            try:
+                kept = dict(json.loads(out.read_text()), of=mark)
+            except (OSError, ValueError):              # (a check that cannot run stops nothing)
+                log(f"{place}: its world sheet was not asked whether it has room for its story (world_sheet.log)")
+                return []
+            out.write_text(json.dumps(kept, indent=1))
+        return list(kept.get("lacks") or [])
 
     def sheet_read(self, place, png, js, inside: bool):
         """A drawn sheet read as far as this version reads one, the drawing itself unchanged: read again when it was
