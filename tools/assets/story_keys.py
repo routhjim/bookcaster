@@ -1745,7 +1745,7 @@ class Story:
         # each piece's own picture cut from the place's sheet (sheet_props): what its shape is made from
         srp = (["--sheet-props", d / "world_sheet_props.json"] if (d / "world_sheet_props.json").exists()
                and "--world-plan" in [str(x) for x in con] else []) + \
-            (["--sheet-looks", d / "world_sheet_looks.json"] if (d / "world_sheet_looks.json").exists()
+            (["--sheet-looks", d / "world_sheet_looks.json"] if self.looks_kept(place)
              and "--world-plan" in [str(x) for x in con] else []) + \
             (["--sheet-depth", d / "world_sheet_depth.json"] if (d / "world_sheet_depth.json").exists()
              and "--world-plan" in [str(x) for x in con] else []) + \
@@ -2209,14 +2209,48 @@ class Story:
         if not bad:
             return
         log(f"{place}: unlike its drawing: " + "; ".join(f"{r['name']} ({r.get('why', '')[:80]})" for r in bad.values()))
-        try:
-            have = json.loads(lk.read_text()) if lk.exists() else {}
-        except ValueError:
-            have = {}
+        have = self.looks_kept(place)
         new = {k: r["look"] for k, r in bad.items() if r.get("look") and k not in have}
         if new:
-            lk.write_text(json.dumps({**have, **new}, indent=1))
+            import concept as _CO_
+            kinds = {str(p.get("id")): str(p.get("kind")) for p in self.spec_pieces(place)}
+            lk.write_text(json.dumps({**have, **new, "_picture": _CO_.picture_mark(sheet),
+                                      "_kinds": {**(have.get("_kinds") or {}), **{k: kinds.get(k, "") for k in new}}},
+                                     indent=1))
             log(f"{place}: {len(new)} piece(s) to be made again from the drawing's words: {', '.join(new)}")
+
+    def spec_pieces(self, place) -> list:
+        try:
+            return json.loads((self.d(place) / "place_spec.json").read_text()).get("pieces") or []
+        except (OSError, ValueError):
+            return []
+
+    def looks_kept(self, place) -> dict:
+        """The words kept for the pieces a set check found unlike their drawing (world_sheet_looks.json), where they
+        are still that drawing's and those pieces': {} and the file set aside when it was written of another
+        drawing or before drawings were marked, and without the pieces whose kind has changed since. Kept by piece
+        id alone, the quarters' words outlived their drawing: its new drawing's bed, fitted at 0.90, was to be made
+        again and left out of the set, and its chair, given an old locker's words ("a wall-mounted metal cabinet
+        with a hinged door"), was matched to the drawing's door and stood there as a closet (the user, 12-07)."""
+        import concept as _CO_
+        d = self.d(place)
+        lk = d / "world_sheet_looks.json"
+        try:
+            have = json.loads(lk.read_text())
+        except (OSError, ValueError):
+            return {}
+        if have.get("_picture") != _CO_.picture_mark(d / "world_sheet.png"):
+            lk.replace(d / "world_sheet_looks.old.json")
+            log(f"{place}: the words kept for pieces unlike an earlier drawing are set aside (world_sheet_looks.old.json)")
+            return {}
+        kinds = {str(p.get("id")): str(p.get("kind")) for p in self.spec_pieces(place)}
+        was = have.get("_kinds") or {}
+        gone = [k for k in have if not k.startswith("_") and was.get(k) != kinds.get(k)]
+        if gone:
+            have = {k: v for k, v in have.items() if k not in gone}
+            have["_kinds"] = {k: v for k, v in was.items() if k not in gone}
+            lk.write_text(json.dumps(have, indent=1))
+        return have if any(not k.startswith("_") for k in have) else {}
 
     def set_paint(self, place) -> None:
         """The set's drawing-eye still painted as a key would be (tools/qwen_image.py: the still as the start, its
