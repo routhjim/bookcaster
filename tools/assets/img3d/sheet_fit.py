@@ -89,16 +89,36 @@ def load_model(glb) -> tuple:
     v = np.asarray(m.vertices, dtype=np.float64)
     v = np.stack([v[:, 0], -v[:, 2], v[:, 1]], 1)           # glTF Y-up -> Z-up: its front, glTF +Z, is -Y
     lo, hi = v.min(0), v.max(0)
-    v = v - np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
     long_m = float((hi - lo).max())
     try:
-        col = np.asarray(m.visual.to_color().vertex_colors)[:, :3].astype(np.float32) / 255
-    except Exception:                                        # (no texture to read: its shape alone speaks)
-        col = np.full((len(v), 3), 0.5, np.float32)
-    if len(v) > MODEL_POINTS:
-        idx = np.random.default_rng(3).choice(len(v), MODEL_POINTS, replace=False)
-        v, col = v[idx], col[idx]
+        v, col = surface(m)
+        v = np.stack([v[:, 0], -v[:, 2], v[:, 1]], 1)
+    except Exception:                                        # (no faces or picture to read: its corners speak)
+        try:
+            col = np.asarray(m.visual.to_color().vertex_colors)[:, :3].astype(np.float32) / 255
+        except Exception:                                    # (no texture at all: its shape alone speaks)
+            col = np.full((len(v), 3), 0.5, np.float32)
+        if len(v) > MODEL_POINTS:
+            idx = np.random.default_rng(3).choice(len(v), MODEL_POINTS, replace=False)
+            v, col = v[idx], col[idx]
+    v = v - np.array([(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, lo[2]])
     return v / long_m, col, (hi - lo) / long_m, long_m
+
+
+def surface(m) -> tuple:
+    """MODEL_POINTS points spread evenly over a model's faces (the file's own frame) with its picture's colour at
+    each. A model's corners are few on its flat faces: seen as corners alone, a mantel clock's dial was a handful of
+    points with its back showing through between them, and it looked more like its drawing from behind (0.66
+    against 0.53) and was stood face to the wall (12-07)."""
+    import trimesh
+    p, fi = trimesh.sample.sample_surface(m, MODEL_POINTS, seed=3)
+    tri = m.triangles[fi]
+    bc = trimesh.triangles.points_to_barycentric(tri, p)
+    uv = (np.asarray(m.visual.uv)[m.faces[fi]] * bc[:, :, None]).sum(1)
+    tex = np.asarray(m.visual.material.baseColorTexture.convert("RGB"), np.float32) / 255
+    th, tw = tex.shape[:2]
+    col = tex[np.clip(((1 - uv[:, 1]) * th).astype(int), 0, th - 1), np.clip((uv[:, 0] * tw).astype(int), 0, tw - 1)]
+    return np.asarray(p, np.float64), col
 
 
 def straight(v) -> float:
