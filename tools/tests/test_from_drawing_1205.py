@@ -272,8 +272,9 @@ CO.cut(_d / "sheet.png", desk, _d / "p1.png")
 assert not (_d / "p1.without.txt").exists() and _P.cut_mark(_d / "p1.png") == m1    # (the picture alone marks it)
 import ref_draw as _RD  # noqa: E402
 pr = _RD.cut_prompt("One single object, alone: desk, oak", "", ["chair", "books"])
-assert "chair, books" in pr and "no part of it" in pr and "also shows" not in _RD.cut_prompt("desk", "")
-print("ok a thing is drawn without what else its cut shows")
+# (named as things not to draw, they were drawn: the study's desk with a chair under it, 12-07)
+assert "chair" not in pr and "books" not in pr and "desk" in pr
+print("ok a thing is drawn again with no other thing named")
 
 # 12-06: a thing is drawn again by the drawing's own name for it; that name marks the cut only where the story's
 # words name another thing, and what a drawing came with (found while it is made) marks nothing

@@ -142,3 +142,13 @@ print("ok bigger keeps")
 assert CO._door_words("hatch door, steel, grey.; Far-future") and CO._door_words("door, of steel")
 assert not CO._door_words("dark passage beyond, a door at its end") and not CO._door_words("door handle; brass")
 print("ok hatch door")
+
+
+def test_a_cut_is_drawn_again_with_no_other_thing_named():
+    """Named as things not to draw, a desk's chair and rug were drawn with it three times of three (12-07)."""
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets" / "refs"))
+    import ref_draw
+    p = ref_draw.cut_prompt("desk", "", ["rug", "Wooden chair with a padded seat and back"])
+    assert "chair" not in p and "rug" not in p and "desk" in p

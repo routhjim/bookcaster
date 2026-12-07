@@ -301,11 +301,12 @@ def _hide(sp: Path, dst: Path) -> list:
 
 
 def _without(names) -> str:
-    """The other things a cut shows, said by name as no part of the thing (the study's desk, cut with the chair
-    behind it and the books and candlestick on it, was drawn and made with all of them, 12-06)."""
-    ns = [str(n).strip() for n in names or [] if str(n).strip()][:6]
-    return (f" The reference picture also shows, at it, on it or behind it: {', '.join(ns)}. These are other "
-            f"things and no part of it: none of them is drawn.") if ns else ""
+    """Nothing: the other things a cut shows are no longer said by name. Named as things not to draw, they were
+    drawn: the study's desk, its prompt naming the rug and the chair six times over, came with a chair under it and
+    a rug below it in three drawings of three, and in none of seven without the names; its chair, bookcase, curtain
+    and window were drawn alone either way (12-07). What is not the thing is covered with grey in its cut
+    (scenes/concept.py recut), and that is what keeps it out."""
+    return ""
 
 
 def cut_name(desc: str) -> str:

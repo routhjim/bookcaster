@@ -115,8 +115,45 @@ def glb_cut(path, j, binary, prim, keep):
             f.write(d)
 
 
+SEE_THROUGH = 128     # a face whose colour picture is this clear or clearer there (alpha of 255) is glass
+
+
+def face_uv_alpha(uv, faces, pic):
+    """Each face's alpha in its colour picture, read at the middle of the face (uv as the file holds it: v runs down
+    from the picture's top row)."""
+    al = np.asarray(pic.getchannel("A"))
+    h, w = al.shape
+    c = uv[faces].mean(1)
+    return al[np.clip((c[:, 1] * h).astype(int), 0, h - 1), np.clip((c[:, 0] * w).astype(int), 0, w - 1)]
+
+
+def glass_plain(j, binary, prim):
+    """The faces of a plain file that are see-through glass (bool a face), else None: its colour picture has an
+    alpha channel and they are clear in it. The generator gives a pane of glass a clear texture and builds what
+    stands behind it: a bookcase drawn with glass doors came out with its shelves of books inside, every one of
+    them cut away as a hidden inner wall behind a pane written opaque and dark (the study's bookcases, 12-07)."""
+    import io
+    from PIL import Image
+    try:
+        mat = j["materials"][prim["material"]]
+        img = j["images"][j["textures"][mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]]["source"]]
+        bv = j["bufferViews"][img["bufferView"]]
+        o = bv.get("byteOffset", 0)
+        pic = Image.open(io.BytesIO(binary[o:o + bv["byteLength"]]))
+        if "A" not in pic.getbands() or "TEXCOORD_0" not in prim["attributes"]:
+            return None
+        uv = glb_view(j, binary, prim["attributes"]["TEXCOORD_0"], "<f4", 2)
+        faces = glb_view(j, binary, prim["indices"], "<u4", 1).reshape(-1, 3)
+        g = face_uv_alpha(uv, faces, pic) < SEE_THROUGH
+        return g if g.any() else None
+    except (KeyError, IndexError, TypeError, OSError, ValueError):
+        return None
+
+
 def run(a):
-    """One mesh: a.inp -> a.out (the options of the command line) -> the report printed as INNER_WALL."""
+    """One mesh: a.inp -> a.out (the options of the command line) -> the report printed as INNER_WALL. Glass (a
+    face clear in its colour picture) hides nothing and is left out of the mesh: what stands behind it is seen
+    through it and kept."""
     t0 = time.time()
     TT = {}
     plain = glb_plain(a.inp)
@@ -131,6 +168,10 @@ def run(a):
         name, m = max(geoms, key=lambda kv: len(kv[1].faces))
         V = torch.tensor(np.asarray(m.vertices), dtype=torch.float32, device=dev)
         Fc = torch.tensor(np.asarray(m.faces), dtype=torch.long, device=dev)
+    glass = glass_plain(*plain) if plain else None
+    if glass is not None:
+        solid = torch.tensor(~glass, device=dev)
+        Fc = Fc[solid]                 # (glass is no wall: it is not drawn into the grid, nor judged)
     TT["load"] = round(time.time() - t0, 1)
     lo, hi = V.min(0).values, V.max(0).values
     vox = float((hi - lo).max()) * a.voxel_frac
@@ -254,6 +295,10 @@ def run(a):
                     q[:, k].clamp_(0, dims[k] - 1)
                 keep_air |= air[q[:, 0], q[:, 1], q[:, 2]]
         keep = keep_air.cpu().numpy()
+    if glass is not None:                          # (back to a row a face of the file: the glass itself goes)
+        k2 = np.zeros(len(glass), dtype=bool)
+        k2[~glass] = keep
+        keep = k2
     TT["faces"] = round(time.time() - t0 - TT["load"], 1)
     t_x = time.time()
     if plain:
@@ -270,6 +315,7 @@ def run(a):
         else:
             m2.export(a.out)
     rep = {"faces_in": int(len(keep)), "faces_kept": int(keep.sum()), "kept_frac": round(float(keep.mean()), 3),
+           "glass": int(glass.sum()) if glass is not None else 0,
            "voxel_m": round(vox, 5), "close_vox": close, "grid": dims, "flood_iters": it, "seconds": round(time.time() - t0, 1),
            "parts_s": dict(TT, export=round(time.time() - t_x, 1))}
     print("INNER_WALL", json.dumps(rep), flush=True)
