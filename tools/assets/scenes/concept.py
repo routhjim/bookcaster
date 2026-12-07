@@ -964,6 +964,27 @@ THINGS_LEAST = 3
 N_MOST = 16               # the most of one thing a line's count is taken for
 
 
+PARTS_INSIDE = 0.7       # a drawn thing this much inside a piece's own box is a part of what that box holds ...
+PARTS_COVER = 0.7        # ... and a box such things cover this much of is theirs, not a thing of its own
+
+
+def box_inside(a: list, b: list) -> float:
+    """The share of box a that lies inside box b."""
+    i = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return i / max(1e-9, (a[2] - a[0]) * (a[3] - a[1]))
+
+
+def box_covered(b: list, others: list, n: int = 60) -> float:
+    """The share of box b that the other boxes cover together."""
+    hit = 0
+    for i in range(n):
+        x = b[0] + (b[2] - b[0]) * (i + 0.5) / n
+        for j in range(n):
+            y = b[1] + (b[3] - b[1]) * (j + 0.5) / n
+            hit += any(o[0] <= x <= o[2] and o[1] <= y <= o[3] for o in others)
+    return hit / (n * n)
+
+
 BOX_READS = (1280, 1280, 1280, 960, 1600)   # the long sides a sheet is shown at, once each, to box its things
 BOX_VOTES = 3             # a box this many of the readings give (the same place: BOX_SAME) is the thing's
 BOX_SAME = 0.6            # two readings' boxes this alike (overlap over union) are one place
@@ -1093,6 +1114,16 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
         if t:
             t["of"] = p["id"]
             boxes[p["id"]] = t["box"]
+    # a piece no drawn thing is, whose own box (found by its name alone) is made of drawn things' boxes, is those
+    # things and no other: a forge's "stone anvil block" kept the box of its anvil and its stump together, was made
+    # from that as one block the size of both, and the anvil and the stump, in its way, were left out (12-06)
+    for p in pieces:
+        b = boxes.get(p["id"])
+        if not b or any(t.get("of") == p["id"] for t in things):
+            continue
+        inside = [t["box"] for t in things if box_inside(t["box"], b) >= PARTS_INSIDE]
+        if inside and box_covered(b, inside) >= PARTS_COVER:
+            boxes.pop(p["id"], None)
     # a thing drawn lying on another ("left on lower bunk", "on shelf") is in that one's own picture
     for t in things:
         m = re.search(r"\bon\b(.*)$", str(t.get("where") or "").lower())
