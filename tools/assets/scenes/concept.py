@@ -1556,6 +1556,106 @@ def read_sheet(picture: Path, ask, inside: bool = False) -> dict:
                if inside else {})}
 
 
+# --- is there room in the drawing for what the story does there ---------------------------------------------------
+ROOM_REV = 1
+ROOM_AT_MOST = 14      # the story's places asked about, the most used first
+ROOM_FLOOR_FROM = 3    # open floor is asked about from this many people at once (or a crowd)
+ROOM_STAND_FROM = 2    # a place a person only stands at is asked about when this many shots use it
+ROOM_HEAD = ("This is the drawing of a film set, drawn empty: nobody is in it and nobody is expected in it. ")
+ROOM_TAIL = (" Answer 'yes' or 'no' first, then in a few words what in the drawing it is, or what is missing.")
+ROOM_OPEN = ("a bed, cot, bench or bedding that is open above for its whole length (a tier of a bunk bed, one bed "
+             "over another, does not count)")
+ROOM_ASK = {
+    "lying": ("In the story a person lies down {at}. Does the drawing show the thing those words name to lie on or "
+              "in, or failing a name " + ROOM_OPEN + "? Whatever it is, it must be open above for its whole length: "
+              "a tier of a bunk bed does not count."),
+    "sitting": ("In the story a person sits {at}. Does the drawing show a seat for that, or the thing named to sit "
+                "on, free to sit on?"),
+    "standing": ("In the story a person stands {at}. Does the drawing show the thing or the part of the place those "
+                 "words name? Words that only give a direction to look or move in, or a spot on the open floor, "
+                 "need nothing: answer yes."),
+}
+ROOM_ASK_LYING = ("At one moment of the story {n} people lie down in this place. Does the drawing show {n} separate "
+                  "places to lie, each " + ROOM_OPEN + "?")
+ROOM_ASK_SITTING = ("At one moment of the story {n} people sit in this place. Does the drawing show seats for {n} "
+                    "people? The edge of a bed, a bench or a chest seats people as a chair does.")
+ROOM_ASK_FLOOR = ("At one moment of the story {n} people{crowd} are in this place, most of them standing. Is there "
+                  "open floor in the drawing for them all to stand, clear of the furniture?")
+ROOM_WANT = {"lying": "a single bed or cot, open above and no bunk bed, for a person lying {at}",
+             "sitting": "a seat for a person sitting {at}", "standing": "what a person standing {at} stands at"}
+
+
+def pose_kind(pose) -> str:
+    """lying, sitting or standing: what a plan's pose words ask of the place."""
+    w = str(pose or "").lower()
+    return ("lying" if re.search(r"\b(lying|lies|lie|laid|lay)\b", w) else
+            "sitting" if re.search(r"\b(sitting|sits|sit|seated)\b", w) else "standing")
+
+
+def room_needs(shots: list, crowd: str = "") -> dict:
+    """What a story asks of a place, from its plan's shots there (each the list of its people, {"name", "pose",
+    "at"}): each place a person is put with how they are there, the most used first; the most people lying, sitting
+    and there at all in one shot; its crowd's words."""
+    at, peak = {}, {"lying": 0, "sitting": 0, "people": 0}
+    # (a place said by another person, "behind Hulda", "in Mary's arms", asks nothing of the room)
+    # (by their names as names are written: "the king's throne" is a throne, "behind the King" a person)
+    names = {w for people in shots for p in people or () for w in [str(p.get("name") or "").strip()] if w}
+    names |= {w for n in list(names) for w in n.split() if len(w) > 2 and w[0].isupper() and w != "The"}
+    for people in shots:
+        n = {"lying": 0, "sitting": 0}
+        for p in people or ():
+            k = pose_kind(p.get("pose"))
+            if k in n:
+                n[k] += 1
+            ph = str(p.get("at") or "").strip()
+            if ph and not any(re.search(rf"\b{re.escape(w)}\b", ph) for w in names):
+                e = at.setdefault((k, ph.lower()), {"pose": k, "at": ph, "who": [], "shots": 0})
+                e["shots"] += 1
+                if p.get("name") and p["name"] not in e["who"]:
+                    e["who"].append(p["name"])
+        peak = {"lying": max(peak["lying"], n["lying"]), "sitting": max(peak["sitting"], n["sitting"]),
+                "people": max(peak["people"], len(people or ()))}
+    crowd = str(crowd or "").strip()
+    # (one answer in a dozen is wrong: a place one standing shot names is not worth a drawing made again. The
+    # forge's "before the forge door", one shot, was answered yes and then no of the same drawing, 12-07)
+    at = {k: e for k, e in at.items() if e["pose"] != "standing" or e["shots"] >= ROOM_STAND_FROM}
+    return {"at": sorted(at.values(), key=lambda e: -e["shots"])[:ROOM_AT_MOST], **peak,
+            "crowd": "" if crowd.lower() in ("", "none", "no") else crowd}
+
+
+def room_asks(needs: dict) -> dict:
+    """The questions a place's needs make of its drawing, by key, each with the words that ask a drawing for it."""
+    q = {}
+    for i, e in enumerate(needs.get("at") or ()):
+        q[f"at{i}"] = (ROOM_ASK[e["pose"]].format(at=repr(e["at"])), ROOM_WANT[e["pose"]].format(at=repr(e["at"])))
+    if needs.get("lying", 0) >= 2:
+        q["lying"] = (ROOM_ASK_LYING.format(n=needs["lying"]),
+                      f"{needs['lying']} separate single beds or cots, each open above, no bunk bed")
+    if needs.get("sitting", 0) >= 2:
+        q["sitting"] = (ROOM_ASK_SITTING.format(n=needs["sitting"]), f"seats for {needs['sitting']} people")
+    if needs.get("people", 0) >= ROOM_FLOOR_FROM or needs.get("crowd"):
+        c = f" and a crowd ({needs['crowd']})" if needs.get("crowd") else ""
+        q["floor"] = (ROOM_ASK_FLOOR.format(n=max(needs.get("people", 0), 1), crowd=c),
+                      f"open floor for {max(needs.get('people', 0), 1)} people{c} to stand")
+    return q
+
+
+def room_for(picture, needs: dict, ask) -> dict:
+    """Whether a place's drawing has room for what its story does there (room_needs), asked of the drawing before
+    anything is built from it: -> {"lacks": [the words that ask a drawing for each thing it lacks], "asked": {key:
+    {"q", "a", "ok"}}}. An answer that is no answer counts as there (a check that cannot tell stops nothing). The
+    quarters' first drawing had one two-tier bunk for three people who lie down there: seven of its ten scenes used
+    the bed, two stood a man inside it and three stopped after 25 minutes of staging each (12-07)."""
+    q = room_asks(needs)
+    if not q:
+        return {"lacks": [], "asked": {}}
+    a = ask([{"id": "room", "image": str(picture), "ask": {k: ROOM_HEAD + v[0] + ROOM_TAIL for k, v in q.items()},
+              "max_new_tokens": 120}]).get("room") or {}
+    asked = {k: {"q": v[0], "a": str(a.get(k) or "").strip(),
+                 "ok": not re.match(r"\W*no\b", str(a.get(k) or "").strip(), re.I)} for k, v in q.items()}
+    return {"lacks": [q[k][1] for k, r in asked.items() if not r["ok"]], "asked": asked}
+
+
 def main():
     import characters as CH
     if sys.argv[1] == "--sheet":             # concept.py --sheet PICTURE OUT.json: what a place's world sheet shows
@@ -1566,6 +1666,14 @@ def main():
         Path(sys.argv[3]).write_text(json.dumps(res, indent=1))
         print(json.dumps({"shows": len(res["shows"])}))
         sys.exit(0 if res["shows"] else 1)
+    if sys.argv[1] == "--room-for":          # concept.py --room-for SHEET NEEDS.json OUT.json: room for its story
+        try:
+            res = room_for(Path(sys.argv[2]), json.loads(Path(sys.argv[3]).read_text()), CH.vl_ask)
+        finally:
+            CH.vl_close()
+        Path(sys.argv[4]).write_text(json.dumps(res, indent=1))
+        print(json.dumps({"lacks": res["lacks"]}))
+        sys.exit(0)
     if sys.argv[1] == "--set-seen":          # concept.py --set-seen SET_UE_DIR SHEET.json OUT.json: the drawing's
         pics = sorted(Path(sys.argv[2]).glob("*_wide_*.png"))   # things looked for in the built set
         things = sheet_things(json.loads(Path(sys.argv[3]).read_text()).get("shows"))
