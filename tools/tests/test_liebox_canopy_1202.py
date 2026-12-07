@@ -57,3 +57,23 @@ def test_a_board_leaning_over_the_hay_is_not_the_bed():
     P = np.concatenate([hay, board, feet]).astype(np.float32)
     box = LB.lie_box(P)
     assert box["width_m"] >= LB.MIN_LIE_W and abs(box["box"]["top_z_m"] - 0.47) < 0.05
+
+
+def test_a_thick_mattress_on_its_board_is_no_canopy():
+    # a board at 0.3 m and a mattress top at 0.6 m, both looking up, nothing between: a solid, no roof over a bed
+    P = np.concatenate([_box(0.3), _box(0.6)])
+    up = np.ones(len(P), np.float32)
+    assert LB.under_canopy(P) is not None                   # (by heights alone it reads as one)
+    assert LB.under_canopy(P, up) is None
+    box = LB.lie_box(P, up=up)
+    assert abs(box["box"]["top_z_m"] - 0.6) < 0.03 and not box.get("canopy") and not box.get("headroom_m")
+
+
+def test_an_underside_over_the_bed_is_a_canopy():
+    # an upper tier: its underside at 1.2 m looks down on the mattress at 0.4 m, its own top at 1.3 m looks up
+    low = np.concatenate([_box(0.4 + 0.005 * k) for k in range(4)])         # most of the middle's vertices
+    P = np.concatenate([low, _box(1.2), _box(1.3)])
+    n = len(_box(0.4))
+    up = np.concatenate([np.ones(len(low)), -np.ones(n), np.ones(n)]).astype(np.float32)
+    cut = LB.under_canopy(P, up)
+    assert cut is not None and 0.4 <= cut < 0.5

@@ -24,19 +24,21 @@ from pathlib import Path
 import numpy as np
 
 CELL = 0.02
-LIE_V = 3                 # the measure's version, kept with the box: a box of an older one is measured again
+LIE_V = 4                 # the measure's version, kept with the box: a box of an older one is measured again
 LIE_TOL = 0.05           # cells within this of the lying surface belong to it (a counterpane's creases)
 PILLOW_MIN = 0.04        # a pillow stands at least this above the surface
 
 
-def glb_points(path: Path) -> np.ndarray:
+def glb_points(path: Path, ups: bool = False):
+    """The mesh's points in the asset's frame; with ups, also how far up the face each lies on looks (-1..1; a
+    corner: the mean of its faces; 0 where the file has no faces)."""
     b = path.read_bytes()
     n = struct.unpack_from("<I", b, 12)[0]
     j = json.loads(b[20:20 + n])
     off = 20 + n
     blen = struct.unpack_from("<I", b, off)[0]
     bin_ = b[off + 8: off + 8 + blen]
-    pts = []
+    pts, nz = [], []
     for node in j["nodes"]:
         if "mesh" not in node:
             continue
@@ -51,6 +53,8 @@ def glb_points(path: Path) -> np.ndarray:
             raw = np.frombuffer(bin_, np.uint8, a["count"] * stride, o).reshape(a["count"], stride)
             vp = raw[:, :12].copy().view(np.float32).reshape(-1, 3) + t
             pts.append(vp)
+            vn = np.zeros(len(vp), np.float32)
+            nz.append(vn)
             # a flat face is its three corners and nothing between: points are added across every face wider than
             # a cell (a made bed's mattress top was two big triangles, its slats underneath a thousand small ones,
             # and the lying surface was read off the slats)
@@ -61,6 +65,13 @@ def glb_points(path: Path) -> np.ndarray:
                 io = ib.get("byteOffset", 0) + ia.get("byteOffset", 0)
                 idx = np.frombuffer(bin_, dt, ia["count"], io).astype(np.int64).reshape(-1, 3)
                 A_, B_, C_ = vp[idx[:, 0]], vp[idx[:, 1]], vp[idx[:, 2]]
+                fn = np.cross(B_ - A_, C_ - A_)
+                fy = (fn[:, 1] / np.maximum(np.linalg.norm(fn, axis=1), 1e-12)).astype(np.float32)   # (glTF y is up)
+                cnt = np.zeros(len(vp), np.float32)
+                for c_ in range(3):
+                    np.add.at(vn, idx[:, c_], fy)
+                    np.add.at(cnt, idx[:, c_], 1.0)
+                vn /= np.maximum(cnt, 1.0)
                 edge = np.maximum.reduce([np.linalg.norm(B_ - A_, axis=1), np.linalg.norm(C_ - B_, axis=1),
                                           np.linalg.norm(A_ - C_, axis=1)])
                 for n_ in range(2, 41):
@@ -72,8 +83,10 @@ def glb_points(path: Path) -> np.ndarray:
                     uu, vv = uu[k_], vv[k_]
                     pts.append((A_[m_][:, None, :] * (1 - uu - vv)[None, :, None] + B_[m_][:, None, :] * uu[None, :, None]
                                 + C_[m_][:, None, :] * vv[None, :, None]).reshape(-1, 3).astype(np.float32))
+                    nz.append(np.repeat(fy[m_], len(uu)))
     g = np.concatenate(pts)
-    return np.stack([g[:, 0], -g[:, 2], g[:, 1]], 1)        # glTF y-up -> asset x, y, z (front -y)
+    P = np.stack([g[:, 0], -g[:, 2], g[:, 1]], 1)           # glTF y-up -> asset x, y, z (front -y)
+    return (P, np.concatenate(nz)) if ups else P
 
 
 TIER_GAP_M = 0.35         # two lying surfaces one above the other stand at least this far apart
@@ -103,12 +116,19 @@ def tiers(P: np.ndarray) -> list:
 
 CANOPY_GAP_M = 0.2        # an empty band of heights this deep over the bed's middle: what is above it is a canopy
 CANOPY_UNDER = 0.5        # ... when at least this share of the middle's vertices lies under it
+CANOPY_LOOKS_DOWN = 0.05  # ... and what stands just over the band looks down on it, by this share of its points
+CANOPY_OVER_M = 0.1       # ... (the points within this of the band's top)
 
 
-def under_canopy(P: np.ndarray) -> float | None:
+def under_canopy(P: np.ndarray, up: np.ndarray | None = None) -> float | None:
     """The height of the empty band's bottom over the middle of the bed's footprint, when a roof or canopy stands
     over its lying surface with nothing between (a manger with a little pitched roof on four posts: its lie box was
-    read off the roof, and the baby was laid on top of it, 12-02); else None."""
+    read off the roof, and the baby was laid on top of it, 12-02); else None. up: how far up each point's face looks
+    (glb_points): a canopy has an underside that looks down on the bed. A thick mattress is a solid: its top and
+    the board it lies on, with the same empty band between them and nothing in it that looks down (a low platform
+    bed was read as a canopy 0.3 m over a lower tier, its people laid on the board inside the mattress, and it
+    was made again twice the size, 3 by 4.7 m in a small cabin, 12-07; of 17 library beds read as canopied, 4
+    had an underside over the band, each a real bunk)."""
     x, y, z = P[:, 0], P[:, 1], P[:, 2]
     mx, my = (x.min() + x.max()) / 2, (y.min() + y.max()) / 2
     mid = (np.abs(x - mx) < (x.max() - x.min()) * 0.3) & (np.abs(y - my) < (y.max() - y.min()) * 0.3)
@@ -119,6 +139,10 @@ def under_canopy(P: np.ndarray) -> float | None:
     i = int(np.argmax(gaps))
     if gaps[i] < CANOPY_GAP_M or (i + 1) / len(zs) < CANOPY_UNDER:
         return None
+    if up is not None:
+        over = mid & (z >= zs[i + 1] - 1e-6) & (z < zs[i + 1] + CANOPY_OVER_M)
+        if float((up[over] < -0.3).mean()) < CANOPY_LOOKS_DOWN:
+            return None
     return float(zs[i])
 
 
@@ -138,9 +162,9 @@ def dense_level(P: np.ndarray) -> float | None:
     return float(edges[int(np.argmax(hist))] + 0.01)
 
 
-def lie_box(P: np.ndarray, whole: bool = True) -> dict:
+def lie_box(P: np.ndarray, whole: bool = True, up: np.ndarray | None = None) -> dict:
     if whole:
-        cut = under_canopy(P)
+        cut = under_canopy(P, up)
         if cut is not None:                 # measured with the canopy taken away; how high it stands is kept
             low = lie_box(P[P[:, 2] <= cut + 0.02], whole=False)
             low["headroom_m"] = round(float(P[:, 2].max()) - low["box"]["top_z_m"], 3)
@@ -278,8 +302,8 @@ def main():
     for d in args:
         d = Path(d)
         rec = json.loads((d / "asset.json").read_text())
-        P = glb_points(d / rec["export"]["glb"])
-        box = lie_box(P)
+        P, up = glb_points(d / rec["export"]["glb"], ups=True)
+        box = lie_box(P, up=up)
         print(d.name, json.dumps(box))
         if write:
             sup = [s for s in rec.get("supports", []) if not (s.get("posture") == "lying" and s.get("name") == "mattress")]
