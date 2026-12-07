@@ -1175,6 +1175,19 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
             # (none of the drawing's things, or one that an earlier piece is: the drawing does not show it for
             # itself. Its own box, found by its name alone, was another thing's or several things' together)
             boxes.pop(p["id"], None)
+    # a piece left without a thing is asked for once more, among the things no piece is yet: with every thing
+    # listed, the quarters' "small cot" got no plain answer beside its "bed"; the drawing's list called the cot a
+    # bench, which was built from the drawing at the left wall while the cot, unseen, was made from its words and
+    # stood in front of the bed (the user, 12-07). Asked of six rooms' unseen pieces, only that one found a thing
+    left = [p for p in pieces if not any(t.get("of") == p["id"] for t in things)]
+    free = [t for t in things if not t.get("of")]
+    again = which_things(picture, ask, left, free) if left and free else {}
+    for p in left:
+        n = again.get(p["id"])
+        if n and not free[n - 1].get("of"):
+            free[n - 1]["of"] = p["id"]
+            boxes[p["id"]] = free[n - 1]["box"]
+            asked[p["id"]] = n
     # (a piece the drawing was not asked about: the one whose own box is a thing's box; then, for a piece no box
     # was found for, the drawn thing whose noun is among the piece's words)
     for t in things:
