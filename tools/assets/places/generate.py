@@ -344,7 +344,10 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False, last
         return {"asset_id": aid, "ok": False, "why": f"no drawing ({pic.name})"}
     # (a thing drawn alone from its cut that came with another thing is drawn again; the last try is kept as it is:
     # a thing with a chair beside it is nearer its drawing than none)
-    dv0 = list(steps["draw"].get("argv") or [])
+    # (a thing with no drawing step, a rug laid as a slab with its own picture, has none to look at: asked for
+    # here unguarded, every such thing stopped the making with a KeyError, its place fell back to plain solids
+    # and its rug was shaped as a standing block, 12-06)
+    dv0 = list((steps.get("draw") or {}).get("argv") or [])
     alone = "" if relief or unsourced or last else cut_of(dv0)
     # (the cut it was drawn from: what came with it is covered there for the next drawing)
     crop = dv0[dv0.index("--sources") + 1] if "--sources" in dv0 and len(dv0) > dv0.index("--sources") + 1 else ""
