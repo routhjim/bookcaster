@@ -466,7 +466,9 @@ def lookup(piece, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted=F
 
 
 _CUT_MARKS = {}
-CUT_DRAWN = " turned"      # refs/ref_draw.py cut_prompt: in a three-quarter view from a little above (12-07)
+# refs/ref_draw.py cut_prompt: in a three-quarter view from a little above; no other thing named in its prompt; and
+# its glass left clear with what stands behind it kept (img3d/inner_wall.py) (12-07)
+CUT_DRAWN = " turned, alone unnamed, glass clear"
 
 
 def cut_mark(path, look: str = "") -> str:
