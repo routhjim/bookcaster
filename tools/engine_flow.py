@@ -90,8 +90,10 @@ def engine_keys(book: Path, plan: Path, keys: Path, log=print, redo=(), stop=Non
     keys.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, str(HERE / "assets" / "story_keys.py"), str(plan), str(book), str(work), str(keys),
            "--prefix", prefix_of(book), "--jobs", str(KEYS_JOBS)]
-    for st in redo or ():                # steps asked for again (`bookcaster video --flow 3d --rebuild`)
-        cmd += ["--redo", st]
+    if redo:                             # steps asked for again (`bookcaster video --flow 3d --rebuild`)
+        # (all after one flag: story_keys reads the words after the first "--redo" only, and of "--redo spec --redo
+        # sheet" the sheet was never asked for: `--rebuild sheet` kept every drawing, 12-07)
+        cmd += ["--redo", *redo]
     if stop:                             # the places' steps as far as this one and no further
         cmd += ["--until", stop]
     if only:                             # the places whose name holds these words

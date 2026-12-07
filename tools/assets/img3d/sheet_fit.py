@@ -492,8 +492,26 @@ def sit(out: dict) -> dict:
     return on
 
 
+def outlines_out(img_p: Path, boxes_p: Path, out_p: Path) -> int:
+    """sheet_fit.py --outlines DRAWING.png BOXES.json OUT.npz: each boxed thing's own outline in the drawing
+    (BOXES.json: {"spec": {id: {"box"}}}, scenes/concept.py sheet_props), packed, for the cuts: a thing's cut is
+    covered where the other things' outlines lie, not where their boxes do (scenes/concept.py recut)."""
+    from PIL import Image
+    import torch
+    spec = json.loads(boxes_p.read_text()).get("spec") or {}
+    boxes = {k: t["box"] for k, t in spec.items() if isinstance(t, dict) and t.get("box")}
+    image = np.asarray(Image.open(img_p).convert("RGB"))
+    mks = outlines(image, boxes, "cuda" if torch.cuda.is_available() else "cpu")
+    np.savez_compressed(out_p, shape=np.array(image.shape[:2]), ids=np.array(list(mks)),
+                        **{f"m_{i}": np.packbits(m) for i, m in enumerate(mks.values())})
+    print(json.dumps({"outlines": len(mks)}))
+    return 0
+
+
 def main():
     from PIL import Image
+    if sys.argv[1] == "--outlines":
+        return outlines_out(*(Path(a) for a in sys.argv[2:5]))
     img_p, dep_p, th_p, out_p = (Path(a) for a in sys.argv[1:5])
     depth = json.loads(dep_p.read_text())
     things = json.loads(th_p.read_text()).get("things") or {}

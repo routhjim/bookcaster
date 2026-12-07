@@ -325,8 +325,8 @@ def cut_prompt(desc: str, style: str, without: list | None = None) -> str:
             f"reference picture has them, seen from the same side and angle as the reference picture shows it. "
             f"{style + '. ' if style else ''}The whole object "
             f"alone and complete, what the reference picture hides or cuts off filled in as it would be, centred "
-            f"and filling most of the frame. Flat grey rectangles in the reference picture cover other things "
-            f"that are no part of it: no grey rectangle is drawn, and what one covers of the object is filled in "
+            f"and filling most of the frame. Flat grey patches in the reference picture cover other things "
+            f"that are no part of it: no grey patch is drawn, and what one covers of the object is filled in "
             f"as the rest of it is. Nothing else of the reference picture: no wall, no floor, no other "
             f"objects, no people.{_without(without)} Plain seamless light grey background, soft even lighting, no shadows, no text.")
 
