@@ -319,10 +319,16 @@ def cut_prompt(desc: str, style: str, without: list | None = None) -> str:
     """One picture of the very object a cut of a place's drawing shows: for a thing made from its own drawing.
     The thing is named, not described: with its words for its material and colour beside the picture, the words
     won (a study's fireplace, drawn dark wood round pale stone and described "stone, grey", was drawn again all
-    grey stone and stood white in its room, 12-05)."""
+    grey stone and stood white in its room, 12-05). Turned to a three-quarter view from a little above: drawn at
+    the drawing's own angle it hid what the drawing hid, and a study's desk seen straight on, its far legs behind
+    its near ones, was made with three legs (the user, 12-07; its shape is stood on the drawing by its fit, so
+    the redraw need not keep the drawing's angle). Tried on a desk, a hearth, an anvil and an armchair: each kept
+    its look, the desk had four legs, and the desk's chair and the hearth's bench were left out."""
     return (f"Studio product reference picture for a 3D modeller of the {cut_name(desc)} that the reference picture "
             f"shows: that very object, with exactly its shape, parts, proportions, materials and colours as the "
-            f"reference picture has them, seen from the same side and angle as the reference picture shows it. "
+            f"reference picture has them, now turned and seen in a three-quarter view from a little above one "
+            f"front corner, so that its front, one side and its top all show and every leg and part of it is seen, "
+            f"none hidden behind another. "
             f"{style + '. ' if style else ''}The whole object "
             f"alone and complete, what the reference picture hides or cuts off filled in as it would be, centred "
             f"and filling most of the frame. Flat grey patches in the reference picture cover other things "
