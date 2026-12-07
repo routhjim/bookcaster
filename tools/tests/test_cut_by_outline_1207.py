@@ -42,5 +42,29 @@ with tempfile.TemporaryDirectory() as td:
     b = np.asarray(Image.open(cuts / "p2.png").convert("RGB"))
     assert ((b[..., 2] > 150) & (b[..., 0] < 60)).sum() == chair.sum()  # the chair's own cut keeps the chair
     assert not ((b[..., 0] > 150) & (b[..., 1] < 60)).any()             # with the desk before it covered
-    assert grey.sum() < desk.sum()
 print("ok a cut is covered by the other things' outlines, not their boxes")
+
+# a thing no list named, lying in a cut, is not in it: the forge's bellows on the bench by the hearth (12-07)
+with tempfile.TemporaryDirectory() as td:
+    d = Path(td)
+    pic = np.zeros((H, W, 3), np.uint8)
+    pic[:] = (10, 200, 10)
+    hearth = np.zeros((H, W), bool)
+    hearth[10:30, 40:120] = True                             # its hood
+    hearth[30:80, 40:55] = True                              # a pillar either side
+    hearth[30:80, 105:120] = True
+    hearth[80:90, 40:120] = True                             # its base
+    coals = np.zeros((H, W), bool); coals[60:80, 55:105] = True       # under the hood, outside its outline
+    bellows = np.zeros((H, W), bool); bellows[55:70, 122:150] = True   # beside it, named by no list
+    pic[hearth] = (200, 10, 10); pic[coals] = (250, 150, 0); pic[bellows] = (10, 10, 200)
+    Image.fromarray(pic).save(d / "sheet.png")
+    cuts = d / "cuts"; cuts.mkdir()
+    (cuts / "boxes.json").write_text(json.dumps({"spec": {"p1": {"box": [0.2, 0.1, 0.76, 0.9]}}}))
+    Image.new("RGB", (4, 4)).save(cuts / "p1.png")
+    np.savez_compressed(cuts / "outlines.npz", shape=np.array([H, W]), ids=np.array(["p1"]), m_0=np.packbits(hearth))
+    assert C.recut(d / "sheet.png", cuts) == 1
+    a = np.asarray(Image.open(cuts / "p1.png").convert("RGB")).astype(int)
+    assert ((a[..., 0] > 150) & (a[..., 1] < 60)).sum() == hearth.sum()             # the hearth whole
+    assert ((a[..., 0] > 200) & (abs(a[..., 1] - 150) < 30)).sum() == coals.sum()    # its coals under its own hood
+    assert not ((a[..., 2] > 150) & (a[..., 0] < 60)).any()                          # and no bellows
+print("ok a cut holds the thing itself and nothing no list named")

@@ -413,10 +413,39 @@ def cut(concept: Path, box: list, dest: Path, margin: float = 0.03, hide: list |
 CUT_MARGIN = 0.03
 
 
+OWN_CLOSE = 0.12      # a thing's outline is closed over gaps this share of its box's lesser side
+
+
+def own_part(m, box: tuple):
+    """Where a thing itself lies in its drawing, from its outline: the outline, closed over its narrow gaps, and
+    what lies under its own arch (its outline to the left, to the right and above, inside its box: a hearth's coals
+    under its hood, a fireplace's firebox, the floor between a desk's legs). All else in its cut is not the thing:
+    the wall behind it, and whatever no list named. The forge's bellows, read as a sword and boxed on the wall's
+    sword, lay uncovered on the bench in the hearth's cut: the hearth was made with a bench of its own, and that
+    bench's outline stood the hearth back to front (the user, 12-07)."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+    a, b, c, e = box
+    h, w = m.shape
+    r = max(1, int(OWN_CLOSE * min(c - a, e - b)) // 4)          # (closed at a quarter size: quick, and enough)
+    sm = Image.fromarray(np.pad(m[::4, ::4], r).astype(np.uint8) * 255)
+    for _ in range(r):
+        sm = sm.filter(ImageFilter.MaxFilter(3))
+    for _ in range(r):
+        sm = sm.filter(ImageFilter.MinFilter(3))
+    cl = np.asarray(sm)[r:-r, r:-r] > 0
+    own = m | np.asarray(Image.fromarray(cl).resize((w, h)))
+    bm = m[b:e, a:c]
+    if bm.size:
+        own[b:e, a:c] |= (np.maximum.accumulate(bm, 1) & np.maximum.accumulate(bm[:, ::-1], 1)[:, ::-1]
+                          & np.maximum.accumulate(bm, 0))
+    return own
+
+
 def recut(picture: Path, out_dir: Path) -> int:
     """Each cut of a sheet made again with the other things covered where their own outlines lie
     (out_dir/outlines.npz, img3d/sheet_fit.py --outlines; boxes.json's boxes), never where this thing's own
-    outline lies. Covered by their boxes, the study's desk lost its left end and its middle to the boxes of the
+    outline lies, and with all that is not the thing itself (own_part) covered too. Covered by their boxes, the study's desk lost its left end and its middle to the boxes of the
     two chairs behind it and was made a small square table, and the forge's stump, the anvil's foot in its cut
     under no box, was made with an anvil of its own (12-07). -> how many were cut again."""
     import numpy as np
@@ -436,6 +465,7 @@ def recut(picture: Path, out_dir: Path) -> int:
             if o != k and box_iou(box, spec[o]["box"]) < SHARED_IOU:
                 im[m & ~mk[k]] = HIDE_GREY
         x0, y0, x1, y1 = box
+        im[~own_part(mk[k], (int(x0 * w), int(y0 * h), int(x1 * w), int(y1 * h)))] = HIDE_GREY
         Image.fromarray(im).crop((int(max(0, x0 - CUT_MARGIN) * w), int(max(0, y0 - CUT_MARGIN) * h),
                                   int(min(1, x1 + CUT_MARGIN) * w), int(min(1, y1 + CUT_MARGIN) * h))).save(dest)
         n += 1
