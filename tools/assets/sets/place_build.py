@@ -3341,6 +3341,45 @@ def fitted_or_out(pieces: list, fit: dict | None) -> list:
     return out
 
 
+FLAT_FIT_LEAST = 0.5       # a flat thing at a wall whose model fills its outline less than this is not stood by it
+WALL_FACING = {"north": [0.0, -1.0], "west": [1.0, 0.0], "east": [-1.0, 0.0]}
+
+
+def flat_on_wall(fit: dict | None, depth: dict | None) -> dict | None:
+    """The fits with each flat thing of a wall that its model did not fill (outline under FLAT_FIT_LEAST) set by its
+    box on that wall instead (wall_rect, as a window is): there, that wide and that tall, flat against it. A thin
+    thing seen along its wall has little outline to stand a model by: of a study's three curtains, 2.5 m by the
+    drawing's words, two were stood 1.35 and 1.63 m tall out in the room (their boxes on the wall: 2.62 and
+    2.23 m), and a hall's slit windows a third of their height (12-06)."""
+    if not fit or not (fit.get("things") or {}) or not depth:
+        return fit
+    W, D = (float(v) for v in depth["room_m"][:2]) if depth.get("room_m") else (0.0, 0.0)
+    out = {}
+    for k, t in fit["things"].items():
+        out[k] = t
+        if not (t.get("flat") and t.get("at_wall")) or float(t.get("iou") or 1.0) >= FLAT_FIT_LEAST or not t.get("_key"):
+            continue
+        try:
+            r = wall_rect(json.loads(t["_key"])[0], depth)
+        except (ValueError, TypeError, IndexError):
+            r = None
+        if not r or not W or not D:
+            continue
+        sx, sy, sz = (float(v) for v in t["size_m"][:3])
+        thin_y = sy <= sx                                    # (the model's own thin side: its y, or its x)
+        thin = min(sx, sy) * r["height_m"] / max(sz, 1e-6)
+        n = WALL_FACING[r["side"]]
+        xy = [r["at_m"], D / 2 - thin / 2] if r["side"] == "north" else \
+            [(-W / 2 + thin / 2) if r["side"] == "west" else (W / 2 - thin / 2), r["at_m"]]
+        facing = n if thin_y else [-n[1], n[0]]
+        out[k] = dict(t, xy=[round(v, 3) for v in xy], z=r["z_m"], facing=facing,
+                      yaw_deg=round(math.degrees(math.atan2(facing[0], -facing[1])) % 360, 1),
+                      size_m=[round(v, 3) for v in ((r["width_m"], thin, r["height_m"]) if thin_y
+                                                     else (thin, r["width_m"], r["height_m"]))],
+                      at_wall={"north": "back", "west": "left", "east": "right"}[r["side"]], _on_wall=True)
+    return dict(fit, things=out)
+
+
 def fitted_pieces(pieces: list, fit: dict | None) -> list:
     """Each piece its fit has (img3d/sheet_fit.py: its made model stood on its outline in the drawing) where that
     stands it, turned so and that big; up off the floor, it hangs at that height."""
@@ -3400,6 +3439,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     if depth and len([k for k in (depth.get("things") or {}) if k.startswith("spec:")]) < MEASURED_LEAST:
         depth = None
     least = kind_least(sp.get("sheet", sp).get("kind"))
+    fit = flat_on_wall(fit, depth)          # (before any rescaling: the fit and the measure in one frame)
     ks = said_scale(depth, fit) if depth else None
     if depth and ks is not None:
         # (the drawing's own words for its things' sizes set its scale: no rule of kinds after them, and the room
