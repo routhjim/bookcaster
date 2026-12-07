@@ -410,6 +410,38 @@ def cut(concept: Path, box: list, dest: Path, margin: float = 0.03, hide: list |
     return str(dest)
 
 
+CUT_MARGIN = 0.03
+
+
+def recut(picture: Path, out_dir: Path) -> int:
+    """Each cut of a sheet made again with the other things covered where their own outlines lie
+    (out_dir/outlines.npz, img3d/sheet_fit.py --outlines; boxes.json's boxes), never where this thing's own
+    outline lies. Covered by their boxes, the study's desk lost its left end and its middle to the boxes of the
+    two chairs behind it and was made a small square table, and the forge's stump, the anvil's foot in its cut
+    under no box, was made with an anvil of its own (12-07). -> how many were cut again."""
+    import numpy as np
+    from PIL import Image
+    z = np.load(out_dir / "outlines.npz")
+    h, w = (int(v) for v in z["shape"])
+    mk = {str(k): np.unpackbits(z[f"m_{i}"])[:h * w].reshape(h, w).astype(bool) for i, k in enumerate(z["ids"])}
+    spec = json.loads((out_dir / "boxes.json").read_text()).get("spec") or {}
+    src = np.asarray(Image.open(picture).convert("RGB").resize((w, h)))
+    n = 0
+    for k, t in spec.items():
+        dest, box = out_dir / f"{k}.png", t.get("box")
+        if not dest.exists() or not box or k not in mk:
+            continue
+        im = src.copy()
+        for o, m in mk.items():
+            if o != k and box_iou(box, spec[o]["box"]) < SHARED_IOU:
+                im[m & ~mk[k]] = HIDE_GREY
+        x0, y0, x1, y1 = box
+        Image.fromarray(im).crop((int(max(0, x0 - CUT_MARGIN) * w), int(max(0, y0 - CUT_MARGIN) * h),
+                                  int(min(1, x1 + CUT_MARGIN) * w), int(min(1, y1 + CUT_MARGIN) * h))).save(dest)
+        n += 1
+    return n
+
+
 def colour(concept: Path, box: list) -> str:
     """The middle colour of a stretch of the picture (its median, so a rivet or a seam does not tint it)."""
     from PIL import Image
@@ -1521,6 +1553,9 @@ def main():
             CH.vl_close()
         Path(sys.argv[4]).write_text(json.dumps(res, indent=1))
         print(json.dumps({"cut": len(res)}))
+        sys.exit(0)
+    if sys.argv[1] == "--recut":             # concept.py --recut SHEET CUTS_DIR: the cuts covered by outlines
+        print(json.dumps({"recut": recut(Path(sys.argv[2]), Path(sys.argv[3]))}))
         sys.exit(0)
     if sys.argv[1] == "--clean":             # concept.py --clean PICTURE: exit 0 when it shows one bare wall only
         try:
