@@ -82,3 +82,38 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def parts():
+    """A story piece whose own box is made of drawn things' boxes is no thing of its own (the forge's anvil block);
+    one lying on a bigger thing is (the study's books on its desk)."""
+    import tempfile as tf
+    from PIL import Image
+    with tf.TemporaryDirectory() as td:
+        pic = Path(td) / "world_sheet.png"
+        Image.new("RGB", (64, 36)).save(pic)
+        C.things_file(pic).write_text(json.dumps({"shows": [
+            "Anvil; 1; near, centre; about 0.5 m long; iron", "Tree stump; 1; near, centre; about 0.5 m tall; wood",
+            "Desk; 1; middle distance, right; about 1.5 m long; wood"]}))
+        C.boxes_file(pic).write_text(json.dumps({"key": "x", "boxes": []}))      # (not this list's: read anew)
+        where = {"anvil": [192, 606, 375, 762], "stump": [203, 722, 345, 951], "desk": [500, 500, 900, 900]}
+
+        def ask(items):
+            out = {}
+            for it in items:
+                q = str(it["ask"]).lower()
+                if "boxes" in it["ask"]:
+                    out[it["id"]] = {"boxes": json.dumps([next(v for k, v in where.items() if k in q)])}
+                else:
+                    out[it["id"]] = {k: "" for k in it["ask"]}
+            return out
+        pieces = [{"id": "w19", "kind": "work_piece", "look": "stone block"},
+                  {"id": "p5", "kind": "books", "look": "notebooks and bound volumes"}]
+        boxes = {"w19": [0.19, 0.6, 0.375, 0.965], "p5": [0.6, 0.52, 0.7, 0.6]}
+        C.drawn_things(pic, ask, pieces, boxes)
+        assert "w19" not in boxes and "p5" in boxes, boxes
+    print("ok a box made of drawn things is no thing of its own")
+
+
+if __name__ == "__main__":
+    parts()
