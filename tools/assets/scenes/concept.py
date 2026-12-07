@@ -24,6 +24,7 @@ Nothing is decided here: the builder reads these facts (place_build.py, redraw.p
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -963,6 +964,59 @@ THINGS_LEAST = 3
 N_MOST = 16               # the most of one thing a line's count is taken for
 
 
+BOX_READS = (1280, 1280, 1280, 960, 1600)   # the long sides a sheet is shown at, once each, to box its things
+BOX_VOTES = 3             # a box this many of the readings give (the same place: BOX_SAME) is the thing's
+BOX_SAME = 0.6            # two readings' boxes this alike (overlap over union) are one place
+BOX_OWN = 0.5             # of one thing's places, one overlapping a surer one this much (of the smaller) is that one
+BOX_REV = 1
+
+
+def boxes_file(picture) -> Path:
+    return Path(picture).with_name(f"{Path(picture).stem}.boxes{BOX_REV}.json")
+
+
+def voted_boxes(reads: list, counts: list | None = None) -> list:
+    """Each thing's boxes from several readings of the drawing (reads[thing][reading] = that reading's boxes for
+    it): a place BOX_VOTES readings agree on, its box the middle one of theirs; of a thing's own places one lying
+    over a surer one is dropped; and a place two things both claim goes to the thing with the fewest places of its
+    own (a "hanging oil lamp" keeps its seven and the "oil lamp" is the one left on the bench; a "bookcase" and a
+    "cabinet" each given both cases get one each: of the places others claim too a thing takes only up to its
+    count, counts[thing]), the other things keeping what is left. The list's count does not cap a thing's own
+    places: what the readings agree is there, is there (a study's third curtain, a dais's second step)."""
+    def over_small(a, b):
+        i = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+        return i / max(1e-9, min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])))
+    cand = []
+    for rs in reads:
+        cl = []
+        for ri, bs in enumerate(rs):
+            for b in bs:
+                if (b[2] - b[0]) * (b[3] - b[1]) >= WHOLE_SHARE:
+                    continue
+                for c in cl:
+                    if ri not in c["r"] and box_iou(c["m"], b) >= BOX_SAME:
+                        c["b"].append(b)
+                        c["r"].add(ri)
+                        c["m"] = [sorted(x[k] for x in c["b"])[len(c["b"]) // 2] for k in range(4)]
+                        break
+                else:
+                    cl.append({"b": [b], "r": {ri}, "m": list(b)})
+        own = []
+        for c in sorted((c for c in cl if len(c["r"]) >= BOX_VOTES),
+                        key=lambda c: (-len(c["r"]), -(c["m"][2] - c["m"][0]) * (c["m"][3] - c["m"][1]))):
+            if not any(over_small(c["m"], q) >= BOX_OWN for q in own):
+                own.append([round(float(v), 3) for v in c["m"]])
+        cand.append(own)
+    out, taken = [[] for _ in reads], []
+    for i in sorted(range(len(reads)), key=lambda i: (len(cand[i]), i)):
+        free = [b for b in cand[i] if not any(box_iou(b, q) >= BOX_SAME for q in taken)]
+        mine = [b for b in free if not any(box_iou(b, q) >= BOX_SAME for j, c in enumerate(cand) if j != i for q in c)]
+        n = max(1, int(counts[i])) if counts else len(free)
+        out[i] = mine + [b for b in free if b not in mine][:max(0, n - len(mine))]
+        taken += out[i]
+    return out
+
+
 def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     """Everything the place's drawing shows, each with its box in it (the drawing as the list of what the place
     holds; the story's pieces were the list before, and of the quarters' twelve drawn things two were built, its
@@ -977,34 +1031,33 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
         # as the table at its back wall, and the bench never made, 12-06)
         w = re.sub(r"\s*\(.*?\)", "", str(t.get("where") or "")).strip(" ,;")
         return f"{t['name']} ({w})" if t["n"] == 1 and w and len(w) <= 40 else t["name"]
-    a = ask([{"id": f"_thing{i}", "image": str(picture), "max_new_tokens": 60 + 30 * t["n"], "max_side": BOX_SIDE,
-              "ask": {"boxes": ALL_BOX_ASK.format(n=named(t))}} for i, t in enumerate(inv)])
-    def found(ans) -> list:
-        return [b for b in boxes_of_list((ans or {}).get("boxes")) if (b[2] - b[0]) * (b[3] - b[1]) < WHOLE_SHARE]
-    # (a thing found nowhere, or fewer times than it is said to be there, is looked for again at other sizes, the
-    # fullest answer kept: the study's curtains and its picture were listed and never boxed, so never made, 12-06)
-    short = [i for i, t in enumerate(inv) if len(found(a.get(f"_thing{i}"))) < t["n"]]
-    more = ask([{"id": f"_thing{i}@{sd}", "image": str(picture), "max_new_tokens": 60 + 30 * inv[i]["n"],
-                 "max_side": sd, "ask": {"boxes": ALL_BOX_ASK.format(n=named(inv[i]))}}
-                for i in short for sd in GROUP_RETRY_SIDES]) if short else {}
+    # every thing boxed BOX_READS times and its boxes voted on (voted_boxes): one reading alone is not the same
+    # twice (of 59 things in six rooms 7 came out the same three times running, 12-06), and one in five is plainly
+    # off: a study's fireplace boxed as its grate only, its rear bookcase lost, and the room built that way
+    vf = boxes_file(picture)
+    key = hashlib.sha1(json.dumps([[named(t), t["n"]] for t in inv]).encode()).hexdigest()[:12]
+    try:
+        kept = json.loads(vf.read_text())
+        voted = kept["boxes"] if kept.get("key") == key else None
+    except (OSError, ValueError, KeyError):
+        voted = None
+    if voted is None:
+        a = ask([{"id": f"_thing{i}@{r}", "image": str(picture), "max_new_tokens": 60 + 30 * t["n"], "max_side": sd,
+                  "ask": {"boxes": ALL_BOX_ASK.format(n=named(t))}}
+                 for r, sd in enumerate(BOX_READS) for i, t in enumerate(inv)])
+        reads = [[boxes_of_list((a.get(f"_thing{i}@{r}") or {}).get("boxes")) for r in range(len(BOX_READS))]
+                 for i in range(len(inv))]
+        voted = voted_boxes(reads, [t["n"] for t in inv])
+        if sum(1 for r in range(len(BOX_READS)) if any(reads[i][r] for i in range(len(inv)))) >= BOX_VOTES:
+            vf.write_text(json.dumps({"key": key, "boxes": voted, "reads": reads}, indent=1))
     things = []
     for i, t in enumerate(inv):
-        bs = max([found(a.get(f"_thing{i}"))] + [found(more.get(f"_thing{i}@{sd}")) for sd in GROUP_RETRY_SIDES],
-                 key=lambda b: (min(len(b), t["n"]), -len(b)))
-        if not bs:
+        if not voted[i]:
             print(f"{t['name']}: listed in the drawing, found nowhere in it", file=sys.stderr)
-        for k, b in enumerate(sorted(bs[:max(1, t["n"])], key=lambda b: b[0])):
+        for k, b in enumerate(sorted(voted[i], key=lambda b: b[0])):
             things.append({"id": f"s{len(things) + 1}", "name": t["name"], "box": b,
                            "where": t["wheres"][min(k, len(t["wheres"]) - 1)], "words": t["words"],
                            "said_m": t["said_m"], "said_dim": t["said_dim"]})
-    # (a thing the sheet's lines name twice is one thing: a forge's "wooden door (open)" and "wooden door or
-    # cabinet" had one box, and a cabinet was built in its doorway; its "lit oil lamp" and "lit hanging lantern"
-    # one more, 12-05. The first name keeps it)
-    kept = []
-    for t in things:
-        if not any(box_iou(t["box"], q["box"]) >= SHARED_IOU for q in kept):
-            kept.append(dict(t, id=f"s{len(kept) + 1}"))
-    things = kept
     # the story's piece each is: asked of the drawing itself, its things numbered in it
     asked = which_things(picture, ask, pieces, things)
     for p in pieces:
