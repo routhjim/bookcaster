@@ -62,3 +62,18 @@ assert G.checked_alone(req, lambda a: (n.append(a), R(1))[1]) and len(n) == 2   
 req2 = {"asset_id": "s_tr", "plan": {"draw_id": "s", "steps": [{"step": "draw", "argv": ["x", "--desc", "d", "--recipe", "sheet"]}]}}
 assert G.checked_alone(req2, lambda a: R(1))
 print("ok a thing made before is looked at once")
+
+# a thing with no drawing step (a rug laid as a slab from its own picture) goes through its try: nothing to look at
+glb = td / "rug.glb"
+glb.write_bytes(b"glb")
+G.wait_record = lambda *a, **k: False
+ran = []
+req3 = {"asset_id": "rug_gen_1_tr", "kind": "rug", "plan": {"draw_id": "rug_gen_1", "max_redraws": 1, "steps": [
+    {"step": "spec", "spec": {"made_as": "relief", "relief_glb": str(glb), "size_m": [2.0, 1.3, 0.02]}},
+    {"step": "shape", "argv": ["shape", "rug_gen_1"]}]}}
+out = G._try(req3, td / "lib", 11, lambda a: (ran.append(a), R(0))[1])
+assert out["ok"] is False and "no library record" in out["why"], out
+assert ran == [["shape", "rug_gen_1"]], ran                 # (shaped; no judge was asked)
+out = G.make(req3, td / "lib", 11, lambda a: (ran.append(a), R(0))[1])
+assert out["ok"] is False and "no library record" in out["why"], out
+print("ok a thing with no drawing step is made")
