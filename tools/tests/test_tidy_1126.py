@@ -87,7 +87,7 @@ def test_3d_build_area_keeps_final_objects_and_unfinished_work(tmp_path):
     ue = tmp_path / "ue"
     w, lib = ue / "lab" / "img3d_props", ue / "library"
     w.mkdir(parents=True)
-    for did in ("mug_gen_aa_01", "jetty_gen_bb_01", "new_gen_cc_01"):
+    for did in ("mug_gen_aa_01", "jetty_gen_bb_01", "new_gen_cc_01", "cot_gen_dd_01", "urn_gen_ee_01", "pot_gen_ff_01"):
         for e in (".glb", ".ply", "_base.png", "_cutout.png", ".json", ".log"):
             (w / f"{did}{e}").write_bytes(b"x" * 10)
     (w / "lone.ply").write_bytes(b"x")                              # no model beside it: not the shape model's
@@ -95,17 +95,29 @@ def test_3d_build_area_keeps_final_objects_and_unfinished_work(tmp_path):
     for f in w.iterdir():
         if not f.name.startswith("new_"):
             os.utime(f, (old, old))
+        if f.name.startswith(("cot_", "pot_")):                     # made two hours ago
+            os.utime(f, (time.time() - 7200, time.time() - 7200))
     d = lib / "prop" / "mug_gen_aa_01_tr" / "export"
     d.mkdir(parents=True)
     (d / "mug_gen_aa_01_tr.glb").write_bytes(b"x")
+    for aid in ("cot_gen_dd_01_tr", "urn_gen_ee_01_tr", "pot_gen_ff_01_tr"):
+        (lib / "prop" / aid / "export").mkdir(parents=True)
+        (lib / "prop" / aid / "export" / f"{aid}.glb").write_bytes(b"x")
     (lib / "manifest.json").write_text(json.dumps({"assets": {
         "mug_gen_aa_01_tr": {"dir": "prop/mug_gen_aa_01_tr", "checks_passed": True},
+        "cot_gen_dd_01_tr": {"dir": "prop/cot_gen_dd_01_tr", "checks_passed": True},     # finished two hours ago
+        "urn_gen_ee_01_tr": {"dir": "prop/urn_gen_ee_01_tr", "checks_passed": False},    # failed, days old, kept
+        "pot_gen_ff_01_tr": {"dir": "prop/pot_gen_ff_01_tr", "checks_passed": False},    # failed two hours ago
         "jetty_gen_bb_01_tr": {"dir": "prop/jetty_gen_bb_01_tr", "checks_passed": False}}}))
     got = sorted((p.name, k) for p, k, _ in TD.build_waste(ue))
-    assert got == [("jetty_gen_bb_01.ply", "cloud"), ("mug_gen_aa_01.glb", "shaped"), ("mug_gen_aa_01.ply", "cloud"),
-                   ("mug_gen_aa_01_base.png", "shaped"), ("mug_gen_aa_01_cutout.png", "shaped")], got
+    want = [("jetty_gen_bb_01.ply", "cloud"), ("pot_gen_ff_01.ply", "cloud")]
+    for did in ("mug_gen_aa_01", "cot_gen_dd_01", "urn_gen_ee_01"):
+        want += [(f"{did}.ply", "cloud"), (f"{did}.glb", "shaped"), (f"{did}_base.png", "shaped"),
+                 (f"{did}_cutout.png", "shaped")]
+    assert got == sorted(want), got
     TD.tidy_builds(ue, do=True, log=lambda *_: None)
     left = sorted(f.name for f in w.iterdir())
     assert "mug_gen_aa_01.json" in left and "mug_gen_aa_01.log" in left and "mug_gen_aa_01.glb" not in left
     assert "jetty_gen_bb_01.glb" in left and "new_gen_cc_01.ply" in left and "lone.ply" in left
+    assert "pot_gen_ff_01.glb" in left and "new_gen_cc_01.glb" in left
     assert (d / "mug_gen_aa_01_tr.glb").exists()                    # the library is never touched

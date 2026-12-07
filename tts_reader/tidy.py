@@ -15,7 +15,9 @@ tell are no longer read:
               <name>.glb): nothing reads it
   shaped      in the 3D build area (lab/img3d_props): the shape model's own model, texture and cut-out of a piece
               whose finished object stands in the library with its checks passed (the library holds the object
-              and its textures; like a LoRA's training leftovers once its pick stands)
+              and its textures; like a LoRA's training leftovers once its pick stands); and of a piece whose
+              object stands there with its checks failed, once a day old (a failed try that is made again is
+              cleared at once by the flow itself; one still there a day on is kept as it is)
 
 tidy() lists them (and removes them when told to); archive() copies a book without them to another disk.
 """
@@ -28,7 +30,9 @@ from pathlib import Path
 
 AUTO = ("lora", "cloud")         # what a finished job clears by itself: what a LoRA's pick proves unused, and the
                                  # point clouds nothing reads
-BUILD_AGE_H = 24                 # the shared 3D build area: nothing written in the last day is touched (other jobs)
+BUILD_AGE_H = 1                  # the shared 3D build area: nothing written in the last hour is touched (a piece
+                                 # another job is making now; a day here kept 38 GB of a day's rebuilds, 12-07)
+FAILED_AGE_H = 24                # a piece whose object failed its checks: its files stay this long (a try made again)
 DATED = re.compile(r"^(old-\d{4}|charlora_(old|prev)_\d{4})$")
 
 
@@ -83,7 +87,8 @@ def cloud_waste(root: Path, min_age_h: float = 0) -> list:
 
 def build_waste(ue_home: Path, min_age_h: float = BUILD_AGE_H) -> list:
     """The 3D build area's waste (ue_home/lab): the point clouds, and what the shape model left of every piece whose
-    finished object (<id>_tr) is in the library's manifest with its checks passed and its exported model there."""
+    finished object (<id>_tr) is in the library's manifest with its exported model there: its checks passed, or
+    failed and the files FAILED_AGE_H old."""
     import json
     import time
     ue_home = Path(ue_home)
@@ -95,12 +100,13 @@ def build_waste(ue_home: Path, min_age_h: float = BUILD_AGE_H) -> list:
         assets = json.loads((lib / "manifest.json").read_text()).get("assets") or {}
     except (OSError, ValueError):
         assets = {}
-    old = time.time() - min_age_h * 3600
+    now = time.time()
     for aid, m in sorted(assets.items()):
-        if not (aid.endswith("_tr") and isinstance(m, dict) and m.get("checks_passed") is True and m.get("dir")):
+        if not (aid.endswith("_tr") and isinstance(m, dict) and m.get("dir")):
             continue
         if not (lib / m["dir"] / "export" / f"{aid}.glb").is_file():
             continue
+        old = now - (min_age_h if m.get("checks_passed") is True else max(min_age_h, FAILED_AGE_H)) * 3600
         did = aid[:-3]
         for f in (lab / "img3d_props" / f"{did}{e}" for e in (".glb", "_base.png", "_cutout.png")):
             if f.is_file() and not f.is_symlink() and f.stat().st_mtime <= old:
