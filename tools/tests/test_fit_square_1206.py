@@ -16,8 +16,13 @@ pts = rng.uniform([-1.0, 3.8, 0.0], [0.6, 4.3, 0.9], (400, 3))          # a benc
 ext = np.array([1.8, 1.0, 0.8])
 y, flat, deep = SF.yaws_for(ext, pts, walls)
 assert len(y) == SF.YAWS and flat is None and deep is None
+assert SF.SQUARE_TO_WALL is False               # (off: rooms are built square to the eye whatever their drawing's turn)
+y, flat, deep = SF.yaws_for(ext, pts, walls, "back")
+assert len(y) == SF.YAWS and flat is None and deep is None
+SF.SQUARE_TO_WALL = True
 y, flat, deep = SF.yaws_for(ext, pts, walls, "back")
 assert [round(math.degrees(a)) for a in y] == [0, 90, 180, 270] and flat is None and deep is None
+SF.SQUARE_TO_WALL = False
 # (a flat thing on a wall keeps its own two faces)
 thin = np.array([1.2, 0.05, 0.9])
 on = rng.uniform([-0.5, 4.9, 1.0], [0.5, 4.98, 1.8], (400, 3))

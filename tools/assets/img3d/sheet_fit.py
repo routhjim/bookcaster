@@ -216,6 +216,11 @@ ON_WALL_K = 0.04    # a thing lying on a wall is at least this deep against its 
 
 
 AGAINST = {"north": "back", "west": "left", "east": "right"}   # the measure's walls, by the fit's names
+# Off (12-06, the same day): a room is built square to the eye whatever its drawing's turn, and a forge drawn 13
+# degrees into its corner had its hearth and bench stood square to walls that are not the drawing's; turned freely,
+# they had stood as drawn (hearth 30 degrees, bench 55). A study's armchair, drawn across its corner, stood flat to
+# the wall. To come back when a room is built at its drawing's own turn.
+SQUARE_TO_WALL = False
 
 
 def yaws_for(ext, pts, walls: dict, against: str | None = None) -> tuple:
@@ -237,7 +242,7 @@ def yaws_for(ext, pts, walls: dict, against: str | None = None) -> tuple:
     if g < FLAT_NEAR_M and span > 0 and hi[n] - lo[n] < FLAT_K * span:
         deep = max(max(g, 0.0) + 0.5 * float(hi[n] - lo[n]), ON_WALL_K * span) / span
         return [math.pi / 2 * i for i in range(4)], w, deep
-    if against:
+    if against and SQUARE_TO_WALL:
         # a thing the room's measure has against a wall stands square to that wall, its back, front or a side to
         # it: turned to fill an outline half hidden by another thing, a forge's bench stood at 55 degrees to its
         # back wall and so a metre out from it, beside the hearth it is drawn behind (the user, 12-06)
@@ -294,7 +299,7 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None, agai
     tree = cKDTree(pts)
     zc_own = float(np.median(V.to_cam(pts)[:, 2]))
     yaws, flat_at, deep = yaws_for(ext, pts, walls, against)
-    square = bool(against) and len(yaws) == 4 and not flat_at and not deep
+    square = SQUARE_TO_WALL and bool(against) and len(yaws) == 4 and not flat_at and not deep
     if square:                                    # (square as its own footprint lies, not as its file's axes do)
         a0 = straight(v)
         yaws = [(a0 + math.pi / 2 * i) % (2 * math.pi) for i in range(4)]
