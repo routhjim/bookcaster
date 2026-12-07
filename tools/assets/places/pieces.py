@@ -466,6 +466,7 @@ def lookup(piece, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted=F
 
 
 _CUT_MARKS = {}
+CUT_DRAWN = " turned"      # refs/ref_draw.py cut_prompt: in a three-quarter view from a little above (12-07)
 
 
 def cut_mark(path, look: str = "") -> str:
@@ -588,8 +589,9 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
     # sheet drawn from its words is another)
     # (and the cut's own picture, by its bytes: a room drawn anew cuts other pictures under the same names, and
     # another room's "s6" is another thing; by the name alone, the first one made stood for them all)
+    # (and how a cut is drawn again, CUT_DRAWN: drawn another way, it is another thing made)
     aid = _asset_id(kind, look + (" " + Path(str(piece["source"])).stem + " cut " + cut_mark(piece["source"], look)
-                                  if piece.get("source") else "")
+                                  + CUT_DRAWN if piece.get("source") else "")
                     + (" front " + str(d["front"]) + " wide" if d.get("front") else "") + (" lit" if lit else "")
                     + (f" thin {thin_m}" if thin_m else "")
                     # (drawn without its kind's gloss: other words, another thing; the backed bench stays its own)
