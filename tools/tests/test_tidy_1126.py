@@ -121,3 +121,10 @@ def test_3d_build_area_keeps_final_objects_and_unfinished_work(tmp_path):
     assert "jetty_gen_bb_01.glb" in left and "new_gen_cc_01.ply" in left and "lone.ply" in left
     assert "pot_gen_ff_01.glb" in left and "new_gen_cc_01.glb" in left
     assert (d / "mug_gen_aa_01_tr.glb").exists()                    # the library is never touched
+
+
+def test_the_approved_snapshot_of_a_place_is_no_waste(tmp_path):
+    b = book(tmp_path)
+    (b / "work/video/engine/the_hall/approved.json").write_text('{"snapshot": "before-1"}')
+    got = {str(p.relative_to(b)) for p, _, _ in T.waste(b)}
+    assert not any("history" in g for g in got)
