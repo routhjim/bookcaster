@@ -1833,8 +1833,10 @@ def lie_frame(spot, sup):
     """the bed's lie box in the set frame: its four corners, the pillow's centre and the foot end's middle"""
     import math as _m
     x0, y0, yaw = spot
-    f = [-_m.sin(_m.radians(yaw)), -_m.cos(_m.radians(yaw))]          # the bed's foot direction (its front)
-    ax, ay = [-f[1], f[0]], [-f[0], -f[1]]                            # asset x and y in the set
+    front = [-_m.sin(_m.radians(yaw)), -_m.cos(_m.radians(yaw))]      # the bed's front (its model's -y)
+    yaw = yaw - float(sup.get("turn_deg") or 0.0)                     # (a bed along its model's x: liebox.measure)
+    f = [-_m.sin(_m.radians(yaw)), -_m.cos(_m.radians(yaw))]          # the lie box's -y in the set
+    ax, ay = [-f[1], f[0]], [-f[0], -f[1]]                            # the lie box's x and y in the set
     to = lambda p: [x0 + p[0] * ax[0] + p[1] * ay[0], y0 + p[0] * ax[1] + p[1] * ay[1]]
     b = sup["box"]
     xs, ys = b["x_m"], b["y_m"]
@@ -1843,7 +1845,7 @@ def lie_frame(spot, sup):
     xm = (xs[0] + xs[1]) / 2
     return {"corners": [to([xs[0], ys[0]]), to([xs[1], ys[0]]), to([xs[1], ys[1]]), to([xs[0], ys[1]])],
             "head_xy": to([xm, (py[0] + py[1]) / 2]), "foot_xy": to([xm, ys[0] if sgn > 0 else ys[1]]),
-            "facing": f if sgn > 0 else [-f[0], -f[1]], "bed_facing": f, "bed_xy": [x0, y0]}
+            "facing": f if sgn > 0 else [-f[0], -f[1]], "bed_facing": front, "bed_xy": [x0, y0]}
 
 
 def lie_pose(pelvis_z_cm, top_z_m, variant):

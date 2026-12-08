@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 CELL = 0.02
-LIE_V = 4                 # the measure's version, kept with the box: a box of an older one is measured again
+LIE_V = 5                 # the measure's version, kept with the box: a box of an older one is measured again
 LIE_TOL = 0.05           # cells within this of the lying surface belong to it (a counterpane's creases)
 PILLOW_MIN = 0.04        # a pillow stands at least this above the surface
 
@@ -296,6 +296,28 @@ def lie_box(P: np.ndarray, whole: bool = True, up: np.ndarray | None = None) -> 
             "source": "characters/liebox.py from the exported mesh", "v": LIE_V}
 
 
+TURN_BY = 1.15            # a lying surface this much wider than long is a bed that runs along its model's x
+
+
+def measure(P: np.ndarray, up: np.ndarray | None = None) -> dict:
+    """The lie box in the frame the bed is long in. The box is read along the model's y; a model made with its bed
+    along x read as a bed wider than long, and whoever lay in it lay across it, head and legs over its sides (a
+    1.3 m cot 0.7 m wide, the child's legs in the bed beside it, 12-08). Such a one is measured turned a quarter:
+    "turn_deg": 90, its box, head end and pillow in that turned frame (x' = y, y' = -x), its "front_asset" (the
+    foot's direction) in the model's own."""
+    box = lie_box(P, up=up)
+    if box["width_m"] <= TURN_BY * box["length_m"]:
+        return box
+    Q = P.copy()
+    Q[:, 0], Q[:, 1] = P[:, 1], -P[:, 0]
+    turned = lie_box(Q, up=up)
+    if turned["length_m"] <= turned["width_m"]:
+        return box
+    fy = turned["front_asset"][1]                    # the foot's way in the turned frame, -y' or +y': +x or -x
+    turned.update(turn_deg=90, front_asset=[-fy, 0.0])
+    return turned
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     write = "--write" in sys.argv
@@ -303,7 +325,7 @@ def main():
         d = Path(d)
         rec = json.loads((d / "asset.json").read_text())
         P, up = glb_points(d / rec["export"]["glb"], ups=True)
-        box = lie_box(P, up=up)
+        box = measure(P, up=up)
         print(d.name, json.dumps(box))
         if write:
             sup = [s for s in rec.get("supports", []) if not (s.get("posture") == "lying" and s.get("name") == "mattress")]

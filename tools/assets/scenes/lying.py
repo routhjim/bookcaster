@@ -27,14 +27,17 @@ def frame(pos, front, sup: dict) -> dict:
     """The bed's lie box in the set: the pillow's centre, the foot end's middle and the lying person's facing
     (head to foot); pos: where the bed stands, front: its foot direction (the asset's front turned into the set)."""
     f = list(front)
-    ax, ay = [-f[1], f[0]], [-f[0], -f[1]]                            # asset x and y in the set
+    sgn = 1 if sup.get("head", "+y") == "+y" else -1
+    # the box's own x and y in the set (the model's, or the turned frame a bed along its model's x was measured in,
+    # liebox.measure): its head end lies against the foot's direction. (Taken as if the head were always at +y, a
+    # bed with its head at -y laid its people head to the foot board.)
+    ax, ay = [-sgn * f[1], sgn * f[0]], [-sgn * f[0], -sgn * f[1]]
     to = lambda p: [pos[0] + p[0] * ax[0] + p[1] * ay[0], pos[1] + p[0] * ax[1] + p[1] * ay[1]]  # noqa: E731
     xs, ys = sup["box"]["x_m"], sup["box"]["y_m"]
-    sgn = 1 if sup.get("head", "+y") == "+y" else -1
     py = sup.get("pillow_y_m") or ([ys[1] - 0.35, ys[1]] if sgn > 0 else [ys[0], ys[0] + 0.35])
     xm = (xs[0] + xs[1]) / 2
     return {"head_xy": to([xm, (py[0] + py[1]) / 2]), "foot_xy": to([xm, ys[0] if sgn > 0 else ys[1]]),
-            "centre_xy": to([xm, (ys[0] + ys[1]) / 2]), "facing": f if sgn > 0 else [-f[0], -f[1]]}
+            "centre_xy": to([xm, (ys[0] + ys[1]) / 2]), "facing": f, "pos": list(pos[:2]), "ax": ax, "ay": ay}
 
 
 def beds(library: Path, set_dir: Path) -> dict:
@@ -102,10 +105,41 @@ def place(c: dict, bed: dict, cj: dict, across: float = 0.0) -> dict:
 CLOSE = 0.8               # people lying close give up a fifth of their width each
 
 
-def plan(spec: dict, library: Path) -> dict:
+IN_BED_M = 0.08           # a joint this far under a bed's lying surface, within it, is in the mattress
+IN_BED_EDGE_M = 0.03      # ... and this far in from the surface's edges
+
+
+def bodies_inside(beds: dict, subjects: dict) -> list:
+    """Whose body is in a bed's mattress, from the engine's measured joints: one line for each person and bed, the
+    joints named ("c's knees are in the bed, 0.22 m under its top"). A bed is the one thing people are put into the
+    box of: lying on it, sitting on its edge. Its lying surface and all under it is solid."""
+    out = []
+    for n, b in beds.items():
+        fr, bx = b["frame"], b["sup"]["box"]
+        top = float(bx["top_z_m"])
+        for k, sub in (subjects or {}).items():
+            deep = {}
+            for jn, p in ((sub.get("measured") or {}).get("joints") or {}).items():
+                d = [p[0] - fr["pos"][0], p[1] - fr["pos"][1]]
+                q = [d[0] * fr["ax"][0] + d[1] * fr["ax"][1], d[0] * fr["ay"][0] + d[1] * fr["ay"][1]]
+                if bx["x_m"][0] + IN_BED_EDGE_M < q[0] < bx["x_m"][1] - IN_BED_EDGE_M and \
+                        bx["y_m"][0] + IN_BED_EDGE_M < q[1] < bx["y_m"][1] - IN_BED_EDGE_M and p[2] < top - IN_BED_M:
+                    part = {"calf": "knees", "foot": "feet", "thigh": "hips", "hand": "hands", "lowerarm": "elbows",
+                            "upperarm": "shoulders", "neck": "neck", "head": "head"}.get(jn.split("_")[0])
+                    if part:
+                        deep[part] = max(deep.get(part, 0.0), top - p[2])
+            if deep:
+                out.append(f"{k}'s {' and '.join(sorted(deep))} are in the {n.replace('_', ' ')}, "
+                           f"{max(deep.values()):.2f} m under its top")
+    return out
+
+
+def plan(spec: dict, library: Path, sat: dict | None = None) -> dict:
     """Lay every character that names a bed ("lying_from" and "bed"). A bed takes those who fit across its lie box:
     LIE_W_M each (a child their height's share of it), a fifth less when they lie close, laid side by side across
-    it in the plan's order. Returns {key: bed name}; edits spec."""
+    it in the plan's order. sat: {bed name: [the fronts of its edges people sit on]}: those who lie in such a bed
+    lie at its far side, the sitter's edge left free (a man sat on a cot's edge through the child lying in its
+    middle, 12-08). Returns {key: bed name}; edits spec."""
     B = beds(library, library / "set" / spec["set"])
     # a statue laid on a bed (story_keys STATUE: a plain-mesh newborn): at its lie box's middle, on its top, lying
     # head to foot as the bed's people do (from_plan: "lie_on": the bed, or true: the nearest)
@@ -144,6 +178,11 @@ def plan(spec: dict, library: Path) -> dict:
         ws = [need(k) for k in ks]
         f = min(1.0, wid[n] / sum(ws))                       # (closer together when they are more than fit apart)
         x = -sum(ws) * f / 2
+        fc = B[n]["frame"]["facing"]
+        lft = [-fc[1], fc[0]]                                # (the way "across" counts: place())
+        side = sum(1 if lft[0] * e[0] + lft[1] * e[1] > 0 else -1 for e in (sat or {}).get(n) or [])
+        if side:                                             # (sat on from both sides alike: they stay in the middle)
+            x -= (1 if side > 0 else -1) * max(0.0, wid[n] - sum(ws) * f) / 2
         for k, w in zip(ks, ws):
             spec["characters"][k] = place(spec["characters"][k], B[n], cjs[k], x + w * f / 2)
             x += w * f

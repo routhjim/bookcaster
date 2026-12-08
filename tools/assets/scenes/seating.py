@@ -27,6 +27,8 @@ HIP_HALF_M = 0.20        # half the width a seated adult's hips and clothes take
 HIP_BACK_M = 0.16        # hip joint to the chair back when sitting back against it
 TOL_M = 0.03             # how far clothes may press into an arm or the back
 FEET_TOL_M = 0.03
+EDGE_HIP_IN_M = 0.30          # on a bed's edge an adult's hips are this far in from the bed's side (the knees 0.12 m beyond it)
+EDGE_HIP_MIN_M = 0.13         # ... and never nearer the mattress's edge than this (check: "off the front edge")
 KNEE_AT_SEAT_M = 0.12         # knees no higher than this over the seat lie on it: feet that hang under them are right
 SEAT_WORDS = ("chair", "sofa", "settee", "stool", "bench", "seat")
 
@@ -138,13 +140,24 @@ def turn_for(c: dict, seat: dict, chars: dict) -> float:
     return round(max(-SEAT_TURN_DEG, min(SEAT_TURN_DEG, a)), 1)
 
 
+def hip_y(b: dict, fitd: dict, scale: float = 1.0) -> float:
+    """Where the hips are in the seat's depth: back against its back; on a bed's edge, which has none, so far in
+    from the bed's side that the knees are over it and the shins hang clear. (Sat against the edge's back plane,
+    0.34 m in from the mattress's edge, a woman's knees were over the bed's frame and her thighs and shins went
+    down through it, 12-08)"""
+    y = b["back_y_m"] - fitd["hip_back_m"]
+    if b.get("edge"):
+        y = min(y, max(b["front_y_m"] + EDGE_HIP_MIN_M, b.get("rim_y_m", b["front_y_m"]) + EDGE_HIP_IN_M * scale))
+    return y
+
+
 def place(c: dict, seat: dict, fitd: dict, place_x: float | None = None, nudge=(0.0, 0.0), turn: float = 0.0) -> dict:
     """The character spec with position, facing and seat params from the seat block (nudge: seat-frame metres;
     turn: degrees out of the seat's front, see turn_for)."""
     b = seat["box"]
     xs = b.get("places") or [0.0]
     x = place_x if place_x is not None else min(xs, key=abs)
-    y = b["back_y_m"] - fitd["hip_back_m"]
+    y = hip_y(b, fitd, float(c.get("scale") or 1.0))
     p = to_world(seat, [x + nudge[0], y + nudge[1]])
     out = dict(c)
     out["position"] = [round(p[0], 3), round(p[1], 3)]
@@ -170,7 +183,7 @@ def fits(seat: dict, fitd: dict) -> bool:
     return (b["inner_x_m"][1] - b["inner_x_m"][0]) / 2 + TOL_M >= fitd["hip_half_m"]
 
 
-def check(measured: dict, seat: dict, fitd: dict, place_x: float) -> dict:
+def check(measured: dict, seat: dict, fitd: dict, place_x: float, scale: float = 1.0) -> dict:
     """From the engine's measured joints: is the person sitting IN the seat."""
     j = measured.get("joints") or {}
     b = seat["box"]
@@ -202,7 +215,7 @@ def check(measured: dict, seat: dict, fitd: dict, place_x: float) -> dict:
     hang = bool(knees) and feet is not None and feet > 0 and max(knees) <= b["seat_z_m"] + KNEE_AT_SEAT_M
     if feet is not None and abs(feet) > FEET_TOL_M and not hang:
         why.append(f"feet {feet:+.2f} m off the floor")
-    err = [place_x - hx, (b["back_y_m"] - fitd["hip_back_m"]) - hy]
+    err = [place_x - hx, hip_y(b, fitd, scale) - hy]
     return {"ok": not why, "why": why, "hips_seat_frame": [round(hx, 3), round(hy, 3), round(hz, 3)],
             "error_m": [round(e, 3) for e in err]}
 

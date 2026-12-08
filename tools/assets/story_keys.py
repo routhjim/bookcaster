@@ -2580,6 +2580,8 @@ class Story:
             name, w = j["name"], j["w"]
             if not j["rc"]:
                 j["rc"] = sh(j["base"] + ["--from", "combo", "--until", "seats"], w / "run.log")
+            if not j["rc"]:
+                (w / "FAILED").unlink(missing_ok=True)    # (built now: an older try's mark says nothing of it)
             if j["kind"] == "sheet":
                 if j["rc"]:
                     log(f"{name}: the figure could not be made again; see {w / 'run.log'}")
@@ -3091,7 +3093,7 @@ class Story:
                 # every shot ends with an engine key (the user's rule, 11-17): a staging that failed its own checks
                 # gives the least-bad try speakers.py kept, flagged with what it missed; a redraw that failed its
                 # checks gives its best drawing, flagged; with no drawing at all, the engine still itself, flagged
-                miss = staging_miss(st)
+                miss = staging_miss(st) + [str(m) for m in sj.get("inside") or []]   # (a body in a bed: its group's)
                 a = next((v for k, v in acc.items() if k.startswith(f"{g.name}__{c['name']}__")), None)
                 flag = {"staging_miss": miss} if miss else {}
                 if a and a.get("no_key"):
