@@ -124,3 +124,16 @@ def test_a_dais_the_drawing_only_speaks_of_is_built_too():
     blocks = [b for b in plan2["parts"] if b.get("_drawn_dais")]
     assert len(blocks) == 2 and all(b["material"] == "stone" for b in blocks) and f2["things"]["p4"]["z"] == 0.0
     assert abs(blocks[1]["at"][2] + blocks[1]["size_m"][2] - 0.46) < 0.002
+
+
+def test_a_fire_of_a_fitted_fireplace_burns_in_it():
+    fit = {"things": {"w2": T([-2.185, 1.867], [1.13, 0.49, 1.04], _key=K([0.1, 0.4, 0.3, 0.7], "fireplace; Victorian England")),
+                      "p8": T([-2.4, 1.2], [1.2, 0.33, 0.18], _key=K([0.1, 0.7, 0.3, 0.75], "brass fire fender with a plain raised edge")),
+                      "p1": T([0, 0], [1.6, 0.8, 0.8], _key=K([0.4, 0.5, 0.6, 0.8], "large writing desk"))}}
+    plan = {"parts": [{"kind": "fire", "name": "burning fire", "at": [-2.416, 1.186, 0.15]},
+                      {"kind": "fire", "name": "camp fire", "at": [3.0, -3.0, 0.0]},
+                      {"kind": "block", "name": "post", "at": [0, 0, 0], "size_m": [0.2, 0.2, 3]}]}
+    got = PB.fire_in_hearth(plan, fit)["parts"]
+    assert got[0]["at"] == [-2.185, 1.867, 0.1] and abs(got[0]["diameter_m"] - 0.452) < 1e-6
+    assert got[1] == plan["parts"][1] and got[2] == plan["parts"][2]       # (a fire far from it: where the plan has it)
+    assert PB.fire_in_hearth(plan, {"things": {k: fit["things"][k] for k in ("p1", "p8")}}) is plan
