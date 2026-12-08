@@ -3441,6 +3441,94 @@ def fit_held(fit: dict | None) -> dict | None:
     return dict(fit, things=out, **({"set_down": down} if down else {}))
 
 
+DAIS_STEP_M = 0.30         # each step of a dais stands this far out past the one over it, in front and at its sides
+DAIS_HIGH_M = (0.15, 0.9)  # a dais is no lower and no higher than this
+
+
+def _fit_look(t: dict) -> str:
+    try:
+        return str(json.loads(t.get("_key") or "[]")[1] or "")
+    except (ValueError, IndexError, TypeError):
+        return ""
+
+
+def _fit_box(t: dict):
+    try:
+        b = json.loads(t.get("_key") or "[]")[0]
+        return [float(v) for v in b] if isinstance(b, list) and len(b) == 4 else None
+    except (ValueError, IndexError, TypeError):
+        return None
+
+
+def fit_dais(fit: dict | None, plan: dict) -> tuple:
+    """(fit, plan, the ids of the fitted things built as a dais instead): a thing its drawing shows standing on a
+    dais (a platform, a plinth, a podium, a stage) stands on one. The drawing shows a dais's faces only, its top
+    hidden by what stands on it: shaped from that picture, the king's hall's two-step dais was a plank and a slab
+    lying in front of the throne, and the throne stood in the air where its top should be, then on the bare floor
+    (12-08). What the drawing has on the dais is the thing whose box stands on the dais's boxes; the dais is built
+    of plain blocks under it, one for each step the drawing shows (each drawn dais thing is a step), as high in
+    all as the thing was fitted off the floor, each step out past the one over it toward the room and at its
+    sides. The plan's own dais block, guessed from words, gives way to it."""
+    th = (fit or {}).get("things") or {}
+    steps = {k: _fit_box(t) for k, t in th.items()
+             if set(re.findall(r"[a-z]+", _fit_look(t).split(";")[0].split(",")[0].lower())) & DAIS_WORDS}
+    steps = {k: b for k, b in steps.items() if b}
+    if not steps:
+        return fit, plan, []
+    y0, y1 = min(b[1] for b in steps.values()), max(b[3] for b in steps.values())
+    x0, x1 = min(b[0] for b in steps.values()), max(b[2] for b in steps.values())
+    on = None
+    for k, t in th.items():
+        b = _fit_box(t)
+        if k in steps or not b or t.get("held") in ("wall", "ceiling", "on") or min(t["size_m"][:2]) < APART_THIN_M:
+            continue
+        over = (min(b[2], x1) - max(b[0], x0)) / max(1e-6, b[2] - b[0])
+        if over >= 0.5 and y0 - 0.06 <= b[3] <= y1 and b[1] < y0 and (on is None or b[3] - b[1] > on[0]):
+            on = (b[3] - b[1], k)                # (the tallest thing whose foot is on it: the seat, not its footstool)
+    if on is None:
+        return fit, plan, []
+    k = on[1]
+    out = {a: dict(t) for a, t in th.items() if a not in steps}
+    t = out[k]
+    was = float(((fit.get("set_down") or {}).get(k) or {}).get("from_z") or t.get("z") or 0.0)
+    high = min(DAIS_HIGH_M[1], max(DAIS_HIGH_M[0], was if was >= DAIS_HIGH_M[0]
+                                   else max(float(th[q]["size_m"][2]) for q in steps)))
+    n = len(steps)
+    # the steps lead into the room: away from the wall the thing stands at, else toward the room's middle from the
+    # side it is farther out on (a model's own front is not to be trusted for it: the throne's faced its wall)
+    w_ = t.get("at_wall")
+    along_y = w_ == "back" or (w_ not in ("left", "right") and abs(t["xy"][1]) >= abs(t["xy"][0]))
+    front = -1.0 if w_ == "back" else 1.0 if w_ == "left" else -1.0 if w_ == "right" else \
+        (-1.0 if (t["xy"][1] if along_y else t["xy"][0]) > 0 else 1.0)
+    _, ax, h = _fit_rect(t)
+    ex = [sum(abs(ax[i][j]) * h[i] for i in (0, 1)) for j in (0, 1)]      # (its footprint's half sizes, turned)
+    wide = max(max(float(th[q]["size_m"][0]), float(th[q]["size_m"][1])) for q in steps)
+    old = [b for b in plan.get("parts") or [] if b.get("kind") == "block"
+           and set(re.findall(r"[a-z]+", str(b.get("name") or "").lower())) & DAIS_WORDS]
+    look = " ".join(_fit_look(th[q]).lower() for q in steps)
+    mats = plan.get("materials") or {}
+    mat = next((b.get("material") for b in old if b.get("material")), None) or \
+        next((m for m in (("stone",) if "stone" in look else ()) + ("timber", "stone") if m in mats), None) or \
+        next((b.get("material") for b in plan.get("parts") or [] if b.get("kind") == "block" and b.get("material")), None)
+    blocks = []
+    for i in range(n):                           # (from the floor up: the lowest step the widest)
+        out_ = DAIS_STEP_M * (n - 1 - i)
+        half_w = max(wide / 2 if i == 0 else 0.0, (ex[0] if along_y else ex[1]) + DAIS_STEP_M / 2) + (out_ if i else 0.0)
+        half_w = max(half_w, (ex[0] if along_y else ex[1]) + DAIS_STEP_M / 2 + out_)
+        deep = 2 * (ex[1] if along_y else ex[0]) + DAIS_STEP_M / 2 + out_
+        mid = (t["xy"][1] if along_y else t["xy"][0]) + front * (deep / 2 - (ex[1] if along_y else ex[0]))
+        at = [t["xy"][0], mid] if along_y else [mid, t["xy"][1]]
+        size = [2 * half_w, deep] if along_y else [deep, 2 * half_w]
+        blocks.append({"kind": "block", "name": "dais" if n == 1 else f"dais step {i + 1}",
+                       "at": [round(at[0], 3), round(at[1], 3), round(high * i / n, 3)],
+                       "size_m": [round(size[0], 3), round(size[1], 3), round(high / n, 3)],
+                       **({"material": mat} if mat else {}), "_drawn_dais": True})
+    t["z"] = round(high, 3)
+    plan = dict(plan, parts=[b for b in plan.get("parts") or [] if not any(b is o for o in old)] + blocks)
+    return (dict(fit, things=out, dais={"under": k, "high_m": round(high, 3), "steps": n, "of": sorted(steps)}),
+            plan, sorted(steps))
+
+
 APART_TOL_M = 0.10         # fitted things may stand this far into each other's boxes (a chair's seat under a table's edge)
 APART_THIN_M = 0.20        # a thing thinner than this lies on a wall (a curtain, a window): it is in nothing's way
 APART_LOW_M = 0.25         # ... and one lower than this lies on the floor (a rug, a fender, a hearth stone)
@@ -3663,6 +3751,11 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     fit = fit_held(fit)                      # (each raised thing held by what its drawing says holds it)
     for k_, m_ in ((fit or {}).get("set_down") or {}).items():
         print(f"fit: {k_} was {m_['from_z']} m up with nothing under it: set on {m_['on']}", file=sys.stderr)
+    fit, plan, dais_ = fit_dais(fit, plan)   # (what the drawing has on a dais stands on one, built of steps)
+    if dais_:
+        print(f"fit: {fit['dais']['under']} stands on a dais of {fit['dais']['steps']} step(s), "
+              f"{fit['dais']['high_m']} m high, built of blocks (for {', '.join(dais_)})", file=sys.stderr)
+        sp["pieces"] = [p for p in sp["pieces"] if p.get("id") not in dais_]
     fit = fit_apart(fit, (depth or {}).get("room_m"))      # (no two standing things in the same space)
     for k_, m_ in ((fit or {}).get("moved") or {}).items():
         print(f"fit: {k_} moved from {m_['from']} to {m_['to']}: it stood in {', '.join(m_['out_of'])}", file=sys.stderr)
@@ -3842,6 +3935,7 @@ def blocks_follow(plan: dict, pieces: list) -> dict:
     parts = []
     for b in plan.get("parts") or []:
         if b.get("kind") != "block" or not isinstance(b.get("at"), list) or not isinstance(b.get("size_m"), list) \
+                or b.get("_drawn_dais") \
                 or (len(b["at"]) > 2 and float(b["at"][2] or 0) > BLOCK_UNDER_M):     # (on the floor: a truss is not)
             parts.append(b)
             continue
@@ -3875,7 +3969,7 @@ def dais_under(plan: dict, pieces: list) -> tuple:
     parts, on = [], {}
     for b in plan.get("parts") or []:
         words = set(re.findall(r"[a-z]+", str(b.get("name") or "").lower()))
-        if b.get("kind") != "block" or not (words & DAIS_WORDS) or not isinstance(b.get("at"), list) \
+        if b.get("kind") != "block" or not (words & DAIS_WORDS) or b.get("_drawn_dais") or not isinstance(b.get("at"), list) \
                 or not isinstance(b.get("size_m"), list) or len(b["size_m"]) < 3 \
                 or (len(b["at"]) > 2 and float(b["at"][2] or 0) > BLOCK_UNDER_M):
             parts.append(b)
