@@ -33,3 +33,16 @@ def test_the_second_question_is_by_use_and_names_the_kind_alone():
 if __name__ == "__main__":
     test_the_second_question_is_by_use_and_names_the_kind_alone()
     print("ok")
+
+
+def test_what_people_lie_or_sit_on_takes_the_free_thing_that_serves():
+    import json
+    kinds = json.loads((Path(__file__).resolve().parents[1] / "assets" / "places" / "piece_kinds.json").read_text())["kinds"]
+    free = [{"name": "stool", "said_m": 0.5}, {"name": "bench", "said_m": 1.8}, {"name": "figurine", "said_m": 0.2},
+            {"name": "wall lamp", "said_m": 0.4}, {"name": "bed", "said_m": 2.0, "of": "p1"}]
+    assert CO.served_by({"id": "p2", "kind": "single_bed"}, free, kinds)["name"] == "bench"
+    assert CO.served_by({"id": "p6", "kind": "chair"}, free, kinds)["name"] == "stool"
+    assert CO.served_by({"id": "p7", "kind": "locker"}, free, kinds) is None          # (nothing people lie or sit on)
+    short = [{"name": "stool", "said_m": 0.5}, {"name": "bench", "said_m": 1.1}]
+    assert CO.served_by({"id": "p2", "kind": "single_bed"}, short, kinds) is None      # (too short to lie on)
+    assert CO.served_by({"id": "p2", "kind": "single_bed"}, [{"name": "table", "said_m": 2.0}], kinds) is None
