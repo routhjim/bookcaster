@@ -199,3 +199,16 @@ def test_a_beds_edge_with_no_floor_for_the_legs_is_no_seat():
         assert not s.get("no_leg_room") and s["front"][1] > 0.9
         s = seats(2.6)                                          # ... and the wall behind it: no place to sit
         assert s.get("no_leg_room") and not seating.fits(s, seating.fit(None))
+
+
+def test_a_thick_mattress_is_no_tier_above_a_lower_one():
+    import liebox as LB
+    r = np.random.default_rng(2)
+
+    def bed(levels):
+        sheets = [np.stack([r.uniform(-0.7, 0.7, 4000), r.uniform(-0.95, 0.95, 4000), np.full(4000, z)], 1) for z in levels]
+        legs = np.stack([r.uniform(-0.7, 0.7, 300), r.uniform(-0.95, 0.95, 300), r.uniform(0.0, max(levels), 300)], 1)
+        return np.concatenate(sheets + [legs])
+    assert len(LB.tiers(bed([0.41, 0.79]))) == 1             # (a base and the top of thick bedding 0.38 m over it)
+    assert len(LB.tiers(bed([0.47, 1.01]))) == 2             # (a bunk: 0.54 m between its tiers)
+    assert len(LB.tiers(bed([0.35, 1.31]))) == 2

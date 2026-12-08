@@ -89,7 +89,11 @@ def glb_points(path: Path, ups: bool = False):
     return (P, np.concatenate(nz)) if ups else P
 
 
-TIER_GAP_M = 0.35         # two lying surfaces one above the other stand at least this far apart
+# two lying surfaces one above the other stand at least this far apart: room to lie in. (At 0.35 a bed's own
+# mattress, its top 0.38 m over its base, was a tier above a lower one: the bedroom's bed, with its bedding drawn
+# thick, was refused as a bunk in every try and built from blocks, 12-08. Of the library's beds the two levels of
+# an ordinary one are at most 0.34 m apart, a bunk's at least 0.54.)
+TIER_GAP_M = 0.45
 
 
 def tiers(P: np.ndarray) -> list:
