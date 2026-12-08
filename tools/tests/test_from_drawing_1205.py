@@ -112,6 +112,11 @@ assert done == ["p1", "s9"] and q1["position"] == [-1.1, 1.6] and q1["facing"] =
 assert q1["rect"] == [-1.525, 0.75, -0.675, 2.45], q1["rect"]     # (turned a quarter: its length along y)
 assert q9["hang"] and q9["z_m"] == 1.7 and q9["asset"] == "a9" and q9["position"] == [1.65, 1.1]
 print("ok fitted")
+# ... called by its own name, as any piece is (12-08: the hangar's hung lockers were "the work piece s2" in its keys)
+lay = {"pieces": []}
+PB.as_fitted(lay, {"pieces": [dict(ps[1], look="storage locker, metal, grey; far future")]}, rec, f2)
+assert lay["pieces"][0]["called"] == "storage locker", lay["pieces"][0]
+print("ok fitted, by its own name")
 
 # the plan's plain solids for things go once the drawing gives its own; the room's own parts stay
 plan = {"parts": [{"kind": "room", "name": "crew quarters"}, {"kind": "block", "name": "ventilation grate"},
