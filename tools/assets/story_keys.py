@@ -67,7 +67,7 @@ def figure_rules(look: str) -> str:
     """The figure gates' measures that depend on the person, as the builder would apply them now."""
     sys.path.insert(0, str(HERE / "img3d"))
     import cast_char as CC
-    return f"armpit {CC.child_armpit(look)}"
+    return f"armpit {CC.child_armpit(look)} near {CC.GATE_NEAR}"
 
 
 def fail_mark(w: Path, look: str) -> None:
