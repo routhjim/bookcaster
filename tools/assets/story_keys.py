@@ -2580,6 +2580,8 @@ class Story:
             name, w = j["name"], j["w"]
             if not j["rc"]:
                 j["rc"] = sh(j["base"] + ["--from", "combo", "--until", "seats"], w / "run.log")
+            if not j["rc"]:
+                (w / "FAILED").unlink(missing_ok=True)    # (built now: an older try's mark says nothing of it)
             if j["kind"] == "sheet":
                 if j["rc"]:
                     log(f"{name}: the figure could not be made again; see {w / 'run.log'}")
@@ -2838,10 +2840,20 @@ class Story:
         """A group's staged folders: its own and its per-speaker parts (pl_g05, pl_g05_a, pl_g05_q)."""
         return sorted(q for q in seq.glob(f"{stem}*") if q.is_dir() and (q.name == stem or q.name.startswith(stem + "_")))
 
+    def beds_measured(self, place):
+        """This set's beds measured by today's lie box before anyone is laid in them or sat on them (liebox.py
+        LIE_V; places/generate.py remeasure_lie: a set built before a measure changed keeps its beds' old boxes)."""
+        code = ("import sys; from pathlib import Path; sys.path[:0] = sys.argv[1:3]; import lying, generate as G; "
+                "L = Path(sys.argv[3]); "
+                "[G.remeasure_lie(a, L) for a in sorted({b['asset'] for b in lying.beds(L, Path(sys.argv[4])).values()})]")
+        sh([PY, "-c", code, HERE / "scenes", HERE / "places", C.LIBRARY, self.set_dir(place)],
+           self.d(place) / "beds_measured.log")
+
     def step_stage(self, place, only=None, fallback=()):
         """only: the groups to stage again (the others' stagings are kept); fallback: the shots that take the
         clear wide when their tries run out (speakers.give_up)."""
         d = self.d(place)
+        self.beds_measured(place)
         if only is None:
             shutil.rmtree(d / "seq", ignore_errors=True)
         (d / "seq").mkdir(exist_ok=True)      # (a stopped run's last scene may still be writing into it)
@@ -3091,7 +3103,7 @@ class Story:
                 # every shot ends with an engine key (the user's rule, 11-17): a staging that failed its own checks
                 # gives the least-bad try speakers.py kept, flagged with what it missed; a redraw that failed its
                 # checks gives its best drawing, flagged; with no drawing at all, the engine still itself, flagged
-                miss = staging_miss(st)
+                miss = staging_miss(st) + [str(m) for m in sj.get("inside") or []]   # (a body in a bed: its group's)
                 a = next((v for k, v in acc.items() if k.startswith(f"{g.name}__{c['name']}__")), None)
                 flag = {"staging_miss": miss} if miss else {}
                 if a and a.get("no_key"):

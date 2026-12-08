@@ -2393,7 +2393,10 @@ def main():
     if keep:
         apply_marks(spec, keep, relook, relook)
     seat_plan = seating.plan(spec, Path(C.LIBRARY))           # seated people placed from their chairs' seat boxes
-    lie_plan = lying.plan(spec, Path(C.LIBRARY))              # lying people placed from their beds' lie boxes
+    sat_on = {}                                               # (a bed sat on: who lies in it leaves that edge free)
+    for k_, n_ in seat_plan["taken"].items():
+        sat_on.setdefault(n_, []).append(seat_plan["seats"][n_]["front"])
+    lie_plan = lying.plan(spec, Path(C.LIBRARY), sat_on)      # lying people placed from their beds' lie boxes
     if lie_plan["taken"]:
         log(f"lying: {lie_plan['taken']}")
     assets_action_steps(spec)
@@ -2637,7 +2640,8 @@ def main():
         moved = False
         for k, n in seat_plan["taken"].items():
             st = spec["characters"][k]["_seat"]
-            chk = seating.check(subjects[k]["measured"], seat_plan["seats"][n], st["fit"], st["x"])
+            chk = seating.check(subjects[k]["measured"], seat_plan["seats"][n], st["fit"], st["x"],
+                                float(spec["characters"][k].get("scale") or 1.0))
             report["seating"].setdefault(k, []).append(dict(chk, round=rnd, seat=n, note=st.get("note")))
             log(f"seat {k} in {n}: ok={chk['ok']} {chk['why']} hips(seat frame)={chk.get('hips_seat_frame')}")
             if not chk["ok"] and rnd < a.rounds and max(abs(e) for e in chk.get("error_m", [0])) > 0.01:
@@ -3011,6 +3015,9 @@ def main():
                 report["shots"].setdefault(s_["name"], {}).update(least_bad=lb, framing_miss=master["shots"][i_].get("framing_miss"))
         log(f"least-bad tries as keys: {least_bad}")
     report["staged_facts"] = staged_facts(spec, master["subjects"])
+    report["inside"] = lying.bodies_inside(lie_plan.get("beds") or {}, master["subjects"])
+    if report["inside"]:
+        log(f"in a bed's mattress: {report['inside']}")
     for sh in master["shots"]:
         sh["staged_facts"] = {k: v for k, v in report["staged_facts"].items() if v}
     log(f"staged facts: {report['staged_facts']}")

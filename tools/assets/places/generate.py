@@ -107,6 +107,13 @@ def remeasure_lie(aid: str, library: Path) -> bool:
         return False
     rc = subprocess.run(MEASURE["lie"] + [str(library / "prop" / aid), "--write"]).returncode
     log(f"{aid}: lie box measured again" + ("" if rc == 0 else f" (failed, rc {rc})"))
+    if rc == 0:                                  # (and the edges one sits on, which are read off that box)
+        rp = record(aid, library)
+        rec = json.loads(rp.read_text())
+        es = edge_seats(rec)
+        if es:
+            rec.update(es)
+            rp.write_text(json.dumps(rec, indent=1))
     return rc == 0
 
 
@@ -522,6 +529,8 @@ BED_MAX_M = 2.2                         # no bed is made longer than this
 SIT_ROOM_M = 0.95                       # the room a person needs over a bunk's lower tier to sit on its edge
 EDGE_DEPTH_M = 0.5                      # how far in from a bed's edge a sitter's back plane is taken
 PLACE_W_M = 0.6                         # the width one person takes on a bed's edge
+RIM_MAX_M = 0.3                         # a bed's side stands at most this far beyond its mattress's edge
+EDGE_SOURCE = "places/generate.py from the lie box"
 
 
 def edge_seats(rec: dict) -> dict:
@@ -529,19 +538,25 @@ def edge_seats(rec: dict) -> dict:
     front -y). "seat" is the edge on the asset's -x side, "seat_other" the +x side; the scene takes the one that
     faces the room (scenes/seating.py)."""
     sup = next((x for x in rec.get("supports") or [] if x.get("posture") == "lying"), None)
-    if not sup or rec.get("seat"):
+    if not sup or (rec.get("seat") and (rec["seat"].get("source") or "") != EDGE_SOURCE):
         return {}
     (x0, x1), (y0, y1) = sup["box"]["x_m"], sup["box"]["y_m"]
     z = sup.get("cover_z_m") or sup["box"]["top_z_m"]
     n = max(1, int((y1 - y0 - 0.5) // PLACE_W_M))                # (the pillow's end is left free)
+    # the lie box's frame in the model's: the model's own, or turned a quarter for a bed along its x (liebox.measure)
+    turned = bool(sup.get("turn_deg"))
+    fas = ([0.0, -1.0], [0.0, 1.0]) if turned else ([-1.0, 0.0], [1.0, 0.0])
+    # the bed's own side beyond the mattress (its frame, a rail): a sitter's knees clear that, not the mattress's edge
+    half = float((rec.get("size_m") or [0, 0])[1 if turned else 0] or 0.0) / 2
 
     def box(front_y, lo, hi, fa):
         mid = (lo + hi) / 2
         return {"seat_z_m": round(z, 3), "front_y_m": round(front_y, 3), "back_y_m": round(front_y + EDGE_DEPTH_M, 3),
+                "rim_y_m": round(min(front_y, max(-half, front_y - RIM_MAX_M)), 3),
                 "inner_x_m": [round(lo, 3), round(hi, 3)], "arm_z_m": None, "width_m": round(hi - lo, 3),
                 "depth_m": EDGE_DEPTH_M, "places": [round(mid + (i - (n - 1) / 2) * PLACE_W_M, 3) for i in range(n)],
-                "front_asset": fa, "edge": True, "source": "places/generate.py from the lie box"}
-    return {"seat": box(x0, -y1, -y0, [-1.0, 0.0]), "seat_other": box(-x1, y0, y1, [1.0, 0.0])}
+                "front_asset": fa, "edge": True, "source": EDGE_SOURCE}
+    return {"seat": box(x0, -y1, -y0, fas[0]), "seat_other": box(-x1, y0, y1, fas[1])}
 
 
 EYE_UP_M = 0.78                         # a sitter's eyes above the seat
@@ -928,7 +943,13 @@ def shape_first(uniq: list, start=subprocess.Popen, work: Path | None = None, po
     # the drawing card's entry starts only once the drawing is over: started beside it, it could take the card
     # first and wait there for the pictures that card was to draw (12-03: the Baker Street study's props, both
     # cards held 25 minutes, the drawing queued behind them)
-    pending = ["image"] if drawn is not None and not drawn.exists() and "image" in SHAPE_CARDS else []
+    # and the other card's entry starts once the first picture is there. Started before the drawing had its card,
+    # it held its own for pictures that could not be drawn: the drawing card was a figure's, kept for that figure's
+    # shapes, which waited for the card this entry held. Each held the card the other waited for, and a run stood
+    # still three hours (12-08: a place's pieces beside another place's figure)
+    def ready(card):
+        return drawn is None or drawn.exists() or (card != "image" and any(Path(r["image"]).exists() for r in rows))
+    pending = [card for card in SHAPE_CARDS if not ready(card)]
     procs = {card: launch(card) for card in SHAPE_CARDS if card not in pending}
 
     def owner(jid):
@@ -941,11 +962,11 @@ def shape_first(uniq: list, start=subprocess.Popen, work: Path | None = None, po
             (drawn is None or drawn.exists()) and not Path(r["image"]).exists())
     while pending or any(p.poll() is None for p in procs.values()):
         time.sleep(poll_s)
-        if pending and drawn.exists():
+        for card in [c for c in pending if ready(c)]:
+            pending.remove(card)
             if not all(owner(r["id"]) is not None or Path(r["out"]).exists() or not Path(r["image"]).exists()
                        for r in rows):
-                procs.update({card: launch(card) for card in pending})
-            pending = []
+                procs[card] = launch(card)
         if pending or not all(settled(r) for r in rows):
             continue
         for card, p in procs.items():
