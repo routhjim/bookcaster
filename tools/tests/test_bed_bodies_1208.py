@@ -171,3 +171,31 @@ def test_who_stands_through_a_thing_steps_clear_of_it():
     subj["a"] = thr("lowerarm_l-hand_l", [0.3, 2.9, 1.0])       # a hand on a table moves nobody
     assert SP.stand_clear(spec, subj, room, {}) == {}
     SP.SOLIDS[:] = []
+
+
+def test_a_beds_edge_with_no_floor_for_the_legs_is_no_seat():
+    import tempfile
+    from pathlib import Path
+    import seating
+    edge = lambda fa: {"edge": True, "seat_z_m": 0.5, "front_y_m": -0.35, "back_y_m": 0.0, "rim_y_m": -0.35,  # noqa: E731
+                       "inner_x_m": [-0.6, 0.6], "places": [-0.3, 0.3], "front_asset": fa}
+    with tempfile.TemporaryDirectory() as td:
+        lib, sd = Path(td) / "lib", Path(td) / "set"
+        for n, aj in (("cot", {"size_m": [1.3, 0.7, 0.55], "seat": edge([0.0, -1.0]), "seat_other": edge([0.0, 1.0])}),
+                      ("bunk", {"size_m": [1.5, 2.3, 0.55]})):
+            (lib / "prop" / n).mkdir(parents=True)
+            (lib / "prop" / n / "asset.json").write_text(json.dumps(aj))
+        sd.mkdir()
+
+        def seats(cot_y, bunk=True):
+            (sd / "spec.json").write_text(json.dumps({"size_m": [4.0, 6.0, 3.0], "fixtures": [
+                {"asset": "cot", "name": "cot", "position": [0.0, cot_y], "facing": [0, -1]}] + ([
+                    {"asset": "bunk", "name": "bunk", "position": [0.0, cot_y - 0.35 - 1.15], "facing": [0, -1]}]
+                    if bunk else [])}))
+            return seating.seats(lib, sd)["cot"]
+        s = seats(0.0, bunk=False)                              # free on both sides: the side that faces the room
+        assert not s.get("no_leg_room") and s["box"]["places"] == [-0.3, 0.3]
+        s = seats(0.0)                                          # a bunk against its near side: the other side
+        assert not s.get("no_leg_room") and s["front"][1] > 0.9
+        s = seats(2.6)                                          # ... and the wall behind it: no place to sit
+        assert s.get("no_leg_room") and not seating.fits(s, seating.fit(None))
