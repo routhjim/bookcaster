@@ -137,3 +137,27 @@ def test_a_fire_of_a_fitted_fireplace_burns_in_it():
     assert got[0]["at"] == [-2.185, 1.867, 0.1] and abs(got[0]["diameter_m"] - 0.452) < 1e-6
     assert got[1] == plan["parts"][1] and got[2] == plan["parts"][2]       # (a fire far from it: where the plan has it)
     assert PB.fire_in_hearth(plan, {"things": {k: fit["things"][k] for k in ("p1", "p8")}}) is plan
+
+
+def test_windows_of_a_room_are_one_height_and_size_and_a_curtain_hangs_at_its_window():
+    win = lambda xy, z, size, yaw=90.0, **kw: T(xy, size, z=z, yaw=yaw, held="wall",   # noqa: E731
+                                                 _key=K([0.8, 0.2, 0.9, 0.5], "window, wood frame, white with glass"), **kw)
+    fit = {"things": {
+        "s12": win([2.31, 0.51], 0.771, [0.747, 0.09, 1.24], at_wall="right"),
+        "s11": win([2.28, 2.99], 0.952, [0.523, 0.15, 1.483], at_wall="right"),
+        "sky": win([0.0, 3.6], 2.4, [0.6, 0.1, 0.4], yaw=0.0),                    # (a high light: no part of them)
+        "w6": T([2.21, 1.12], [1.04, 0.3, 2.26], _key=K([0.7, 0.1, 0.8, 0.9], "curtain, fabric, burgundy")),
+        "l1": T([0.5, 1.9], [0.2, 0.2, 0.45], z=2.13, held="ceiling", _key=K([0.4, 0.1, 0.45, 0.2], "hanging oil lamp, clay")),
+        "l2": T([-0.5, 1.9], [0.2, 0.2, 0.38], z=2.30, held="ceiling", _key=K([0.3, 0.1, 0.35, 0.2], "hanging oil lamp, clay")),
+        "p1": T([0, 0], [1.6, 0.8, 0.8], _key=K([0.4, 0.5, 0.6, 0.8], "large writing desk"))}}
+    r = PB.fit_level(fit)
+    t = r["things"]
+    assert t["s12"]["z"] == t["s11"]["z"] == 0.862 or abs(t["s12"]["z"] - 0.8615) < 0.002
+    assert t["s12"]["size_m"][2] == t["s11"]["size_m"][2] and t["sky"] == fit["things"]["sky"] and t["p1"] == fit["things"]["p1"]
+    top = lambda k: t[k]["z"] + t[k]["size_m"][2]                               # noqa: E731
+    assert abs(top("l1") - top("l2")) < 0.002 and t["l1"]["size_m"][2] == 0.45 and t["l2"]["size_m"][2] == 0.38
+    c = t["w6"]                                                # the curtain: at the nearer window, s12, on its far side
+    assert r["levelled"]["w6"]["with"] == "s12" and c["z"] == 0.0 and c["yaw_deg"] == 90.0 and c["at_wall"] == "right"
+    assert abs(c["size_m"][2] - (top("s12") + PB.DRAPE_OVER_M)) < 0.002 and c["xy"][1] > 0.51 + t["s12"]["size_m"][0] / 2
+    assert c["xy"][0] < 2.31                                   # (on the room's side of the window)
+    assert fit["things"]["s12"]["z"] == 0.771

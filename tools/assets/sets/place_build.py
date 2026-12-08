@@ -3441,6 +3441,92 @@ def fit_held(fit: dict | None) -> dict | None:
     return dict(fit, things=out, **({"set_down": down} if down else {}))
 
 
+LEVEL_NEAR_M = 0.25        # hung things of one name within this of their middle height hang at one height
+LEVEL_SIZE_K = 1.6         # ... and are one size, those within this much of their middle size
+DRAPE_NEAR_M = 1.6         # a curtain or blind this near a window is that window's
+DRAPE_OVER_M = 0.15        # ... and hangs from this far over its top
+DRAPE_KINDS = ("curtain", "blind", "drape", "shutter")
+
+
+def _fit_name(t: dict) -> str:
+    return kind_word(_fit_look(t).split(";")[0].split(",")[0])
+
+
+def fit_level(fit: dict | None) -> dict | None:
+    """The fit with what hangs in a room hung as a builder hangs it (the user, 12-08: "windows at the same height
+    etc... same thing with the placement of blinds"). Each thing is fitted to the drawing by itself, and the same
+    window on three walls came out with its sill at 0.92, 0.97 and 1.08 m and three sizes. Hung things of one name
+    (on a wall: windows, wall lamps; from the ceiling: hanging lamps) whose heights lie near their middle one are
+    set to it, and to one size: on a wall their feet level, from the ceiling their tops. A curtain or a blind is
+    its nearest window's: hung from just over that window's top, turned as the window is, at the window's side it
+    was fitted nearer, and to the floor when it is long enough to reach. What was changed is said in "levelled"."""
+    th = (fit or {}).get("things") or {}
+    if len(th) < 2:
+        return fit
+    out = {k: dict(t) for k, t in th.items()}
+    said = {}
+    med = lambda v: sorted(v)[len(v) // 2] if len(v) % 2 else sum(sorted(v)[len(v) // 2 - 1:len(v) // 2 + 1]) / 2  # noqa: E731
+    hung = lambda t: t.get("held") in ("wall", "ceiling") or (not t.get("held") and float(t.get("z") or 0.0) >= FIT_APART_FLOOR_M)  # noqa: E731
+    groups = {}
+    for k, t in out.items():
+        if hung(t) and _fit_name(t) not in DRAPE_KINDS:
+            groups.setdefault((_fit_name(t), "ceiling" if t.get("held") == "ceiling" else "wall"), []).append(k)
+    for (name, how), ks in groups.items():
+        if len(ks) < 2 or not name:
+            continue
+        key = (lambda t: float(t["z"]) + float(t["size_m"][2])) if how == "ceiling" else (lambda t: float(t["z"]))
+        m = med([key(out[k]) for k in ks])
+        ks = [k for k in ks if abs(key(out[k]) - m) <= LEVEL_NEAR_M]
+        if len(ks) < 2:
+            continue
+        m = med([key(out[k]) for k in ks])
+        hs = med([float(out[k]["size_m"][2]) for k in ks])
+        ws = med([max(float(out[k]["size_m"][0]), float(out[k]["size_m"][1])) for k in ks])
+        for k in ks:
+            t = out[k]
+            sz = [float(v) for v in t["size_m"]]
+            w = max(sz[0], sz[1])
+            # (what hangs from the ceiling keeps its own length: herbs, lamps on chains; its top is what is level)
+            if how == "wall" and max(sz[2] / hs, hs / sz[2]) <= LEVEL_SIZE_K and max(w / ws, ws / w) <= LEVEL_SIZE_K:
+                a = 0 if sz[0] >= sz[1] else 1
+                sz[a], sz[2] = ws, hs
+            z = m - sz[2] if how == "ceiling" else m
+            if abs(z - float(t["z"])) > 0.005 or [round(v, 3) for v in sz] != [round(float(v), 3) for v in t["size_m"]]:
+                said[k] = {"with": name, "z": [round(float(t["z"]), 3), round(z, 3)]}
+                t["z"], t["size_m"] = round(z, 3), [round(v, 3) for v in sz]
+    wins = [k for k, t in out.items() if _fit_name(t) == "window"]
+    for k, t in out.items():
+        if _fit_name(t) not in DRAPE_KINDS or not wins:
+            continue
+        d, wk = min((math.hypot(t["xy"][0] - out[q]["xy"][0], t["xy"][1] - out[q]["xy"][1]), q) for q in wins)
+        if d > DRAPE_NEAR_M:
+            continue
+        w = out[wk]
+        (c, ax, h) = _fit_rect(w)
+        a = 0 if h[0] >= h[1] else 1             # (the window's own axis that runs along its wall)
+        al, off = ax[a], ax[1 - a]
+        side = 1.0 if (t["xy"][0] - c[0]) * al[0] + (t["xy"][1] - c[1]) * al[1] >= 0 else -1.0
+        cw = max(float(t["size_m"][0]), float(t["size_m"][1]))
+        cd = min(float(t["size_m"][0]), float(t["size_m"][1]))
+        ch = float(t["size_m"][2])
+        run = h[a] + cw / 2 - 0.05               # (its inner edge just over the window's edge)
+        # (into the room from the window: toward the room's middle, the far side of the wall the window is in)
+        inn = 1.0 if (0.0 - c[0]) * off[0] + (0.0 - c[1]) * off[1] >= 0 else -1.0
+        xy = [round(c[0] + side * run * al[0] + inn * (h[1 - a] + cd / 2) * off[0], 3),
+              round(c[1] + side * run * al[1] + inn * (h[1 - a] + cd / 2) * off[1], 3)]
+        top = float(w["z"]) + float(w["size_m"][2]) + DRAPE_OVER_M
+        z = 0.0 if ch >= top - 0.25 else top - ch
+        ch = top if z == 0.0 else ch
+        new = dict(t, xy=xy, z=round(z, 3), yaw_deg=w.get("yaw_deg"), size_m=[round(cw, 3) if a == 0 else round(cd, 3),
+                                                                             round(cd, 3) if a == 0 else round(cw, 3), round(ch, 3)],
+                   **({"facing": w["facing"]} if w.get("facing") else {}),
+                   **({"at_wall": w["at_wall"]} if w.get("at_wall") else {}))
+        if (new["xy"], new["z"], new["size_m"]) != (list(t["xy"]), t.get("z"), list(t["size_m"])):
+            said[k] = {"with": wk, "z": [round(float(t.get("z") or 0.0), 3), new["z"]], "xy": [list(t["xy"]), xy]}
+            out[k] = new
+    return dict(fit, things=out, **({"levelled": said} if said else {}))
+
+
 HEARTH_NEAR_M = 2.5        # a fire the plan put this near a fireplace is that fireplace's fire
 HEARTH_FIRE_K = 0.4        # ... and is this wide against the fireplace's width (its opening holds it)
 
@@ -3795,6 +3881,9 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     fit = fit_held(fit)                      # (each raised thing held by what its drawing says holds it)
     for k_, m_ in ((fit or {}).get("set_down") or {}).items():
         print(f"fit: {k_} was {m_['from_z']} m up with nothing under it: set on {m_['on']}", file=sys.stderr)
+    fit = fit_level(fit)                     # (what hangs in a room hangs at one height; a curtain at its window)
+    for k_, m_ in ((fit or {}).get("levelled") or {}).items():
+        print(f"fit: {k_} hung level with {m_['with']}: {m_['z'][0]} -> {m_['z'][1]} m", file=sys.stderr)
     fit, plan, dais_ = fit_dais(fit, plan)   # (what the drawing has on a dais stands on one, built of steps)
     if dais_:
         print(f"fit: {fit['dais']['under']} stands on a dais of {fit['dais']['steps']} step(s), "
