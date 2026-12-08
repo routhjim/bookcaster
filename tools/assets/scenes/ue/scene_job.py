@@ -1270,7 +1270,9 @@ def _run(job, keep=False):
             # and nobody to spawn, warm or pose again (7.5 of a round's 9.6 s, 11-28). run() below drives it.
             r["times_s"]["total"] = round(time.time() - t0, 2)
             _dump(r, job["result"])
+            r["_parked"] = True          # (let go while parked: the record above stands, see the end)
             yield PARK
+            r.pop("_parked", None)
             for a_ in temp[n_kept_:]:
                 try:
                     act.destroy_actor(a_)
@@ -1324,7 +1326,10 @@ def _run(job, keep=False):
             except Exception:
                 r["notes"].append("character cleanup: " + traceback.format_exc()[-300:])
         r["times_s"]["total"] = round(time.time() - t0, 2)
-        json.dump(r, open(job["result"], "w"), indent=1, default=str)
+        # a kept scene let go between jobs has written its last job's record already; written again here, after
+        # the staging had put every round's cameras into that file, it left only the last round's (12-08)
+        if not r.pop("_parked", None):
+            json.dump(r, open(job["result"], "w"), indent=1, default=str)
     if r.get("error"):
         raise RuntimeError(r["error"])
     return r
