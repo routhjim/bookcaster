@@ -230,3 +230,16 @@ def test_built_is_one_of_the_answers():
         got = CO.held_by(pic, [{"id": "w2", "name": "fireplace", "box": [0, 0.2, 0.3, 0.8]}],
                          lambda jobs: {"held": {"w2": "BUILT: it is part of the left wall and reaches the floor."}})
     assert got["w2"]["held"] == "built" and "BUILT:" in CO.HELD_ASK and CO.HELD_REV == 2
+
+
+def test_built_into_a_wall_is_for_shallow_things_and_not_for_a_doorway_in_a_wall_of_its_own():
+    room = [6.06, 6.92, 2.4]
+    fit = {"things": {
+        "p1": T([-1.85, 2.33], [1.66, 2.03, 1.39], yaw=25.0, held="built", at_wall="left", _key=K([0.03, 0.3, 0.41, 0.8], "Wooden bed frame")),
+        "s11": T([0.97, 0.48], [0.83, 0.22, 1.79], yaw=270.0, held="built", at_wall="right", _on_wall=True, _inset_m=2.058,
+                 _key=K([0.8, 0.05, 0.94, 0.72], "doorway, wood trim")),
+        "w1": T([-1.1, 3.0], [1.73, 0.41, 1.18], z=0.2, yaw=20.0, held="built", at_wall="back", _key=K([0.22, 0.3, 0.44, 0.55], "fireplace, stone"))}}
+    r = PB.fit_held(fit, room)["things"]
+    assert r["p1"]["yaw_deg"] == 25.0 and r["p1"]["xy"] == [-1.85, 2.33]          # (a bed is no part of its wall)
+    assert r["s11"]["xy"] == [0.97, 0.48]                                          # (it stays for its own wall)
+    assert r["w1"]["z"] == 0.0 and r["w1"]["yaw_deg"] in (0.0, 180.0) and abs(r["w1"]["xy"][1] - (3.46 - 0.205)) < 0.001

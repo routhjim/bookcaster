@@ -3266,9 +3266,25 @@ def drawn_openings(plan: dict, pieces: list, depth: dict | None, fit: dict | Non
         h = max(DOORWAY_M[1][0], min(DOORWAY_M[1][1], float(t.get("z") or 0.0) + float(t["size_m"][2]), H))
         a = float(t["xy"][0] if side == "north" else t["xy"][1])
         a = max(-L_ / 2 + w / 2 + 0.1, min(L_ / 2 - w / 2 - 0.1, a))
-        if t.get("_inset_m"):
+        inset = float(t.get("_inset_m") or 0.0)
+        if inset:
+            # the wall it stands in is beyond everything the drawing shows on the room's side of it: every fitted
+            # thing whose box is not inside the doorway's own (those are seen through it). Fitted from a doorway
+            # seen along its wall, the bedroom's inner wall stood 2.1 m in, across its window (12-08)
+            bd = boxes.get(p["id"])
+            for k_, u in th.items():
+                bu = boxes.get(k_)
+                if k_ == p["id"] or not bu or (bd and bd[0] <= (bu[0] + bu[2]) / 2 <= bd[2]
+                                                and bd[1] <= (bu[1] + bu[3]) / 2 <= bd[3]):
+                    continue
+                _, ax_, h_ = _fit_rect(u)
+                ex = [sum(abs(ax_[i_][j_]) * h_[i_] for i_ in (0, 1)) for j_ in (0, 1)]
+                far = {"east": W / 2 - (u["xy"][0] + ex[0]), "west": W / 2 + (u["xy"][0] - ex[0]),
+                       "north": D / 2 - (u["xy"][1] + ex[1])}[side]
+                inset = min(inset, far - 0.05)
+        if inset >= PARTITION_OFF_M:
             # (in a wall of its own inside the room, open: what is seen through it is the room beyond, and stays)
-            inner.append({"side": side, "inset_m": float(t["_inset_m"]), "at_m": round(a, 3), "width_m": round(w, 3),
+            inner.append({"side": side, "inset_m": round(inset, 3), "at_m": round(a, 3), "width_m": round(w, 3),
                           "height_m": round(h, 3), "_drawn": p["id"]})
             gone.add(p["id"])
             continue
@@ -3461,7 +3477,10 @@ def fit_held(fit: dict | None, room=None) -> dict | None:
         z = float(t.get("z") or 0.0)
         if t.get("held") in ("floor", "built") and z > 0.0:
             t["z"], down[k] = 0.0, {"from_z": z, "on": "floor"}
-        if t.get("held") == "built" and room and len(room) >= 2:
+        # (built into a wall is shallow against its width: a bed its drawing was said to be "built" in was laid
+        # along its wall, its head board to the eye. And a doorway in a wall of its own inside the room stays there)
+        if t.get("held") == "built" and room and len(room) >= 2 and not t.get("_inset_m") \
+                and min(float(t["size_m"][0]), float(t["size_m"][1])) <= BUILT_DEEP_K * max(float(t["size_m"][0]), float(t["size_m"][1])):
             # built into a wall: its back in that wall, square to it, where it was fitted along it (turned freely
             # to fill its outline, the sitting room's fireplace stood at 45 degrees out from its wall, a thing of
             # its own on the floor boards, with the desk against it: the user, 12-08)
@@ -3596,6 +3615,7 @@ def fit_level(fit: dict | None) -> dict | None:
     return dict(fit, things=out, **({"levelled": said} if said else {}))
 
 
+BUILT_DEEP_K = 0.6         # a thing built into a wall is at most this deep against its width
 PARTITION_OFF_M = 0.6      # a doorway fitted this far in from its nearest wall is in a wall of its own there
 HEARTH_NEAR_M = 2.5        # a fire the plan put this near a fireplace is that fireplace's fire
 HEARTH_FIRE_K = 0.4        # ... and is this wide against the fireplace's width (its opening holds it)
