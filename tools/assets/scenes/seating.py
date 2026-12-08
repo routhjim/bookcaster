@@ -58,6 +58,54 @@ def not_a_seat(aj: dict) -> bool:
     return False
 
 
+LEG_ROOM_M = 0.40          # the floor in front of a bed's edge that a sitter's legs take
+LEG_BLOCK_M = 0.12         # ... and how far another thing may stand into it
+LEG_HALF_M = 0.20          # half the width of one sitter's legs
+
+
+def _into(A, B) -> float:
+    """How far two turned rectangles (centre, [axis x, axis y], [half x, half y]) stand into each other: 0 apart."""
+    (ca, ax, ha), (cb, bx, hb) = A, B
+    d = (cb[0] - ca[0], cb[1] - ca[1])
+    best = None
+    for u in list(ax) + list(bx):
+        ra = sum(abs(u[0] * ax[i][0] + u[1] * ax[i][1]) * ha[i] for i in (0, 1))
+        rb = sum(abs(u[0] * bx[i][0] + u[1] * bx[i][1]) * hb[i] for i in (0, 1))
+        p = ra + rb - abs(d[0] * u[0] + d[1] * u[1])
+        if p <= 0:
+            return 0.0
+        best = p if best is None else min(best, p)
+    return best or 0.0
+
+
+def leg_room(pos, rot: float, sb: dict, others: list, room=None, x: float | None = None) -> float:
+    """How far the nearest other standing thing is into the floor a sitter's legs take in front of this seat block
+    (seat frame: front -y; x: at that place along it, else its whole width): 0 when it is free."""
+    lo, hi = sb["inner_x_m"]
+    mid, half = ((lo + hi) / 2, max(0.05, (hi - lo) / 2 - 0.05)) if x is None else (x, LEG_HALF_M)
+    c = _rot([mid, sb["front_y_m"] - 0.03 - LEG_ROOM_M / 2], rot)
+    zone = ([pos[0] + c[0], pos[1] + c[1]], [_rot([1.0, 0.0], rot), _rot([0.0, 1.0], rot)], [half, LEG_ROOM_M / 2])
+    if room and (abs(zone[0][0]) > room[0] / 2 - LEG_ROOM_M / 2 or abs(zone[0][1]) > room[1] / 2 - LEG_ROOM_M / 2):
+        return LEG_ROOM_M                                   # (a wall stands there)
+    return max([_into(zone, o) for o in others] or [0.0])
+
+
+def standing(library: Path, spec: dict, built: dict) -> dict:
+    """{item name: its footprint as a turned rectangle} for what stands on the set's floor taller than a step."""
+    out = {}
+    for kind in ("fixtures", "props"):
+        for f in spec.get(kind, []):
+            if f.get("outside") or "row" in f or f.get("hang") or f.get("surface") or not f.get("position"):
+                continue
+            p = next((q for q in (library / c / f["asset"] / "asset.json" for c in ("prop", "set")) if q.exists()), None)
+            sz = (json.loads(p.read_text()).get("size_m") if p else None) or []
+            if len(sz) < 3 or sz[2] < 0.15:
+                continue
+            yaw = -built[f["name"]] if f["name"] in built else _ang(f.get("facing", [0, -1])) + 90.0
+            out[f["name"]] = (f["position"][:2], [_rot([1.0, 0.0], yaw), _rot([0.0, 1.0], yaw)], [sz[0] / 2, sz[1] / 2])
+    return out
+
+
 def seats(library: Path, set_dir: Path) -> dict:
     """{item name: {"pos": [x, y], "front": [dx, dy] (world), "box": seat block, "to_world": (deg, [x, y])}} for the
     set's items whose library record has a "seat" block."""
@@ -66,6 +114,7 @@ def seats(library: Path, set_dir: Path) -> dict:
     if (set_dir / "scene.json").exists():
         built = {a["name"]: a["yaw"] for a in json.loads((set_dir / "scene.json").read_text()).get("assets", [])}
     out = {}
+    stand = standing(library, spec, built)
     for kind in ("fixtures", "props"):
         for f in spec.get(kind, []):
             if f.get("outside") or "row" in f:
@@ -88,8 +137,21 @@ def seats(library: Path, set_dir: Path) -> dict:
                         fr = lambda q: _rot([0.0, -1.0], yaw + _ang(q["front_asset"]) + 90.0)   # noqa: E731
                         to_mid = [-f["position"][0], -f["position"][1]]
                         if sum(a_ * b_ for a_, b_ in zip(fr(so), to_mid)) > sum(a_ * b_ for a_, b_ in zip(fr(sb), to_mid)):
-                            sb, fa = so, so["front_asset"]
-                            phi = _ang(fa) + 90.0
+                            sb, so = so, sb
+                        # ... and has floor for the legs: a side another thing stands against is no place to sit
+                        # (a cot beside a bunk: the man on its edge sat with his legs in the bunk, 12-08)
+                        oth = [o for n_, o in stand.items() if n_ != f["name"]]
+                        rm = spec.get("size_m") if isinstance(spec.get("size_m"), list) else None
+                        free = {id(q): [x for x in (q.get("places") or [0.0]) if leg_room(
+                            f["position"][:2], yaw + _ang(q["front_asset"]) + 90.0, q, oth, rm, x) <= LEG_BLOCK_M]
+                            for q in (sb, so)}
+                        if not free[id(sb)] and free[id(so)]:
+                            sb = so
+                        blocked = not free[id(sb)]
+                        if not blocked and len(free[id(sb)]) < len(sb.get("places") or [0.0]):
+                            sb = dict(sb, places=free[id(sb)])
+                        fa = sb["front_asset"]
+                        phi = _ang(fa) + 90.0
                     # a seat that stands off the floor (on a dais, a step, a deck) is that much higher: its block's
                     # heights are its mesh's own, from its foot (the hall's throne stood 0.63 m up and its king was
                     # seated at the block's height, under the seat board, his arms out through its sides, 12-08)
@@ -99,6 +161,8 @@ def seats(library: Path, set_dir: Path) -> dict:
                                   lift_m=round(lift, 3))
                     out[f["name"]] = {"pos": f["position"][:2], "asset": f["asset"], "box": sb,
                                       "rot": yaw + phi, "front": _rot([0.0, -1.0], yaw + phi)}
+                    if aj.get("seat_other") and blocked:
+                        out[f["name"]]["no_leg_room"] = True
                     break
     return out
 
@@ -196,6 +260,8 @@ def place(c: dict, seat: dict, fitd: dict, place_x: float | None = None, nudge=(
 
 def fits(seat: dict, fitd: dict) -> bool:
     b = seat["box"]
+    if seat.get("no_leg_room"):                # (a bed's edge with something standing against it on both sides)
+        return False
     return (b["inner_x_m"][1] - b["inner_x_m"][0]) / 2 + TOL_M >= fitd["hip_half_m"]
 
 
