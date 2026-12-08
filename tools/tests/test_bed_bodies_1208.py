@@ -4,6 +4,7 @@ its people head to the foot (scenes/lying.py frame); a woman sat 0.34 m in from 
 over the bed's frame and her legs down through it (scenes/seating.py hip_y, places/generate.py edge_seats); a man
 sat on a cot's edge through the child lying in its middle (lying.plan sat); and nothing said so (bodies_inside)."""
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -148,3 +149,25 @@ def test_a_seat_that_stands_off_the_floor_is_that_much_higher():
             assert seating.own_box(s)["seat_z_m"] == 0.544          # (its figure's seated form: the mesh's own)
             c = seating.place({"scale": 1.0}, s, seating.fit(None))
             assert abs(c["body_pose"]["params"]["seat_z_m"] - (0.544 + z)) < 1e-6
+
+
+def test_who_stands_through_a_thing_steps_clear_of_it():
+    import speakers as SP
+    SP.SOLIDS[:] = [[0.3, 2.7, 0.5, 0.15, 0.3, 0.0, -1.0]]        # (a low beam on the floor, as its box)
+    room = [8.0, 12.0, 4.0]
+    spec = {"characters": {"a": {"position": [0.25, 2.83]}, "b": {"position": [-1.0, 2.4]},
+                           "c": {"position": [0.3, 5.1], "_seat": {"name": "chair_p1"}}}}
+    thr = lambda bone, at: {"measured": {"crossings": {"lines": 12, "floor": True, "through": [   # noqa: E731
+        {"thing": "beam", "bone": bone, "at": at}]}}}
+    subj = {"a": thr("calf_l-foot_l", [0.21, 2.75, 0.2]), "b": {"measured": {"crossings": {"through": []}}},
+            "c": thr("neck_01-pelvis", [0.3, 5.1, 1.0])}
+    got = SP.stand_clear(spec, subj, room, {})
+    assert set(got) == {"a"}                                   # (who sits is placed by their seat; b is clear)
+    q = got["a"]
+    assert 0.2 <= math.dist(q, [0.25, 2.83]) <= 0.75 and not SP.inside_solid([q[0], q[1], 0.3])
+    assert math.dist(q, [0.21, 2.75]) > math.dist([0.25, 2.83], [0.21, 2.75])     # farther from where it was met
+    assert math.dist(q, [-1.0, 2.4]) >= SP.STEP_APART_M
+    assert SP.stand_clear(spec, subj, room, {"a": SP.STEP_CLEAR_TIMES}) == {}     # ... and not for ever
+    subj["a"] = thr("lowerarm_l-hand_l", [0.3, 2.9, 1.0])       # a hand on a table moves nobody
+    assert SP.stand_clear(spec, subj, room, {}) == {}
+    SP.SOLIDS[:] = []

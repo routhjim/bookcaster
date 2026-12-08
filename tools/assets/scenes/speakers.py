@@ -1550,6 +1550,49 @@ CAMERA_REACH_M = 9.0     # a camera stands within this of the people it shows (t
 FLOOR_POINTS = 4000      # a wide floor is searched at no more standpoints than this (160 m2 at 20 cm)
 
 
+STEP_CLEAR_M = (0.25, 0.45, 0.7)     # how far a standing person found through a thing steps to be clear of it
+STEP_CLEAR_TURNS = (0, 45, -45, 90, -90, 135, -135, 180)
+STEP_CLEAR_TIMES = 3                 # ... and how often one person is moved so
+STEP_APART_M = 0.45
+CORE_LINES = ("neck_01-pelvis", "pelvis-", "thigh_", "calf_")   # trunk and legs (a hand on a table is no fault)
+
+
+def stand_clear(spec: dict, subjects: dict, room, times: dict) -> dict:
+    """Where each standing person whose trunk or legs the engine found passing through a thing of the set
+    (ue/scene_job.py crossings, on the real meshes) steps to be clear of it: away from where the thing was met, the
+    nearest spot in the room that is in no thing's box and not on another person. -> {key: [x, y]}. Who sits or
+    lies is placed by their seat or bed (seating, lying). (The hall's knight stood with a shin in a floor beam and
+    nothing moved him: the staging placed people by boxes and the engine only drew them, 12-08.)"""
+    out = {}
+    at = {k: (c.get("position") or [0.0, 0.0])[:2] for k, c in spec["characters"].items()}
+    for k, sub in (subjects or {}).items():
+        c = spec["characters"].get(k) or {}
+        cr = (sub.get("measured") or {}).get("crossings") or {}
+        hits = [t for t in cr.get("through") or [] if str(t.get("bone") or "").startswith(CORE_LINES) and t.get("at")]
+        if not hits or c.get("_seat") or c.get("_lie") or not c.get("position") or times.get(k, 0) >= STEP_CLEAR_TIMES:
+            continue
+        pos = [float(v) for v in c["position"][:2]]
+        hit = [sum(t["at"][i] for t in hits) / len(hits) for i in (0, 1)]
+        away = [pos[0] - hit[0], pos[1] - hit[1]]
+        if math.hypot(*away) < 0.03:                         # (met at the person's own middle: toward the room's)
+            away = [-pos[0], -pos[1]] if math.hypot(*pos) > 0.03 else [0.0, -1.0]
+        away = unit2(away)
+        others = [q for j, q in {**at, **out}.items() if j != k]
+        for d in STEP_CLEAR_M:
+            got = None
+            for t in STEP_CLEAR_TURNS:
+                v = turn2(away, t)
+                q = [round(pos[0] + d * v[0], 3), round(pos[1] + d * v[1], 3)]
+                if in_room([q[0], q[1], 1.0], room) and not inside_solid([q[0], q[1], 0.3]) \
+                        and all(math.dist(q, o) >= STEP_APART_M for o in others):
+                    got = q
+                    break
+            if got:
+                out[k] = got
+                break
+    return out
+
+
 def near_people(subjects, room, step=1, keys=None):
     """The floor a camera is looked for on, as two ranges of tenths of a metre: the room, no farther than
     CAMERA_REACH_M from the people (a hangar's whole floor at 10 cm was fifty times a sitting room's and the search
@@ -2616,6 +2659,7 @@ def main():
             for kk in ("az", "el", "screen_x"):
                 c.pop(kk, None)
             least_bad.append(n_)
+    stepped = {}                             # (who was stepped clear of a thing, and how often)
     for rnd in range(a.rounds + 1):
         if replay:
             # a mark tried for one shot and taken back (below): the records and stills are as they stood before
@@ -2654,6 +2698,20 @@ def main():
         if moved:
             todo = [c["name"] for c in spec["cameras"]]
             report["rounds"].append({"round": rnd, "rendered": "all", "re-seated": True})
+            continue
+        # then who stands: a person the engine found through a thing steps clear of it, and all is rendered again
+        steps = stand_clear(spec, subjects, room, stepped) if rnd < a.rounds else {}
+        if steps:
+            for k, q in steps.items():
+                stepped[k] = stepped.get(k, 0) + 1
+                log(f"{k} stands through a thing ({lying.bodies_through({k: subjects[k]})}): moved from "
+                    f"{spec['characters'][k]['position'][:2]} to {q}")
+                report.setdefault("stepped_clear", []).append(
+                    {"round": rnd, "who": k, "from": spec["characters"][k]["position"][:2], "to": q,
+                     "through": sorted({t.get("thing") for t in subjects[k]["measured"]["crossings"]["through"]})})
+                spec["characters"][k]["position"] = q + list(spec["characters"][k]["position"][2:])
+            todo = [c["name"] for c in spec["cameras"]]
+            report["rounds"].append({"round": rnd, "rendered": "all", "stepped_clear": sorted(steps)})
             continue
         if not reach_done and rnd < a.rounds:  # a hand on a forearm: solved on the bodies as measured
             reach_done = True
