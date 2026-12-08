@@ -70,3 +70,42 @@ def test_what_rests_on_a_part_of_a_thing_under_its_top_stays_there():
     assert z["bag"] == 0.42                                    # (on the chair's seat, under its back's top)
     assert z["figurine"] == 1.12 and r["set_down"]["figurine"]["on"] == "shelf"   # (the nearest top, not the bunk's)
     assert z["fire"] == 0.0 and z["clock"] == 1.06             # (the fireplace set down first, the clock on it there)
+
+
+def K(box, look):
+    import json
+    return json.dumps([box, look])
+
+
+def test_what_the_drawing_has_on_a_dais_stands_on_one_built_of_steps():
+    fit = {"things": {
+        "p1": T([0.27, 4.87], [1.15, 1.03, 1.9], z=0.633, yaw=175.0, held="floor", at_wall="back",
+                facing=[0.09, 1.0], _key=K([0.461, 0.196, 0.576, 0.556], "A high-backed wooden throne, dark oak")),
+        "s8": T([0.0, 2.3], [1.655, 0.315, 0.41], _key=K([0.347, 0.601, 0.631, 0.672], "platform, wood, brown; medieval")),
+        "s9": T([0.15, 2.67], [0.34, 0.79, 0.29], _key=K([0.461, 0.548, 0.576, 0.607], "platform, wood, brown; medieval")),
+        "p7": T([1.26, 2.56], [0.74, 0.74, 0.56], _key=K([0.621, 0.488, 0.742, 0.658], "a small round table of dark oak")),
+        "s3": T([-2, 3], [0.3, 0.06, 0.8], z=1.77, held="wall", _key=K([0.05, 0.03, 0.08, 0.33], "window, wood and glass"))}}
+    plan = {"materials": {"timber": {}, "stone": {}}, "parts": [
+        {"kind": "block", "name": "dais step", "at": [0, 0.9, 0], "size_m": [1.5, 0.2, 0.2], "material": "timber"},
+        {"kind": "block", "name": "west wall post", "at": [-3.8, 0, 0], "size_m": [0.25, 0.25, 3.4], "material": "timber"}]}
+    f2, plan2, gone = PB.fit_dais(PB.fit_held(fit), plan)
+    assert gone == ["s8", "s9"] and "s8" not in f2["things"] and "p7" in f2["things"]
+    assert f2["dais"] == {"under": "p1", "high_m": 0.633, "steps": 2, "of": ["s8", "s9"]}
+    assert f2["things"]["p1"]["z"] == 0.633                    # (on its top, where the drawing had it)
+    blocks = [b for b in plan2["parts"] if b.get("_drawn_dais")]
+    assert len(blocks) == 2 and [b["name"] for b in plan2["parts"] if "dais" in b["name"]] == ["dais step 1", "dais step 2"]
+    lo, up = blocks
+    assert lo["at"][2] == 0.0 and abs(up["at"][2] - 0.317) < 0.002 and abs(up["at"][2] + up["size_m"][2] - 0.633) < 0.002
+    for b in blocks:                                           # (the throne's whole footprint is on each)
+        assert b["at"][0] - b["size_m"][0] / 2 <= 0.27 - 0.6 and b["at"][0] + b["size_m"][0] / 2 >= 0.27 + 0.6
+        assert b["at"][1] + b["size_m"][1] / 2 >= 4.87 + 0.5 and b["material"] == "timber"
+    front = lambda b: b["at"][1] - b["size_m"][1] / 2          # noqa: E731  (toward the room: -y from the back wall)
+    assert front(lo) < front(up) - 0.25 < 4.87 - 0.5 and lo["size_m"][0] > up["size_m"][0] + 0.5
+    assert PB.fit_dais({"things": {k: v for k, v in fit["things"].items() if k not in ("s8", "s9")}}, plan)[2] == []
+
+
+def test_a_dais_with_nothing_drawn_on_it_stays_as_it_was_made():
+    fit = {"things": {"s8": T([0, 2], [2.0, 1.0, 0.3], _key=K([0.3, 0.6, 0.7, 0.7], "stage, wood")),
+                      "p2": T([2, 0], [0.5, 0.5, 0.9], _key=K([0.8, 0.5, 0.9, 0.8], "chair"))}}
+    f2, plan2, gone = PB.fit_dais(fit, {"parts": []})
+    assert gone == [] and f2 is fit and plan2 == {"parts": []}
