@@ -107,3 +107,24 @@ def test_who_lies_in_a_bed_sat_on_leaves_that_edge(tmp_path):
     assert abs(lay(None)) < 1e-6
     assert lay({"cot": [[-1.0, 0.0]]}) > 0.1 and lay({"cot": [[1.0, 0.0]]}) < -0.1      # away from the sitter's side
     assert abs(lay({"cot": [[1.0, 0.0], [-1.0, 0.0]]})) < 1e-6
+
+
+def test_what_the_engine_found_a_body_pass_through_is_said():
+    subs = {"c": {"measured": {"crossings": {"lines": 12, "floor": True, "through": [
+                {"thing": "bed", "bone": "thigh_l-calf_l", "at": [0, 0, 0.6]},
+                {"thing": "bed", "bone": "calf_r-foot_r", "at": [0, 0, 0.3]},
+                {"thing": "single_bed", "bone": "lowerarm_l-hand_l", "at": [0, 0, 0.5]}]}}},
+            "b": {"measured": {"crossings": {"lines": 12, "floor": True, "through": []}}},
+            "a": {"measured": {}}}
+    assert lying.bodies_through(subs) == ["c's shins and thighs pass through the bed",
+                                          "c's forearms pass through the single bed"]
+    deaf = {"b": {"measured": {"crossings": {"lines": 12, "floor": False, "through": []}}}}
+    assert "answered no trace" in lying.bodies_through(deaf)[0]
+    broke = {"b": {"measured": {"crossings": {"error": "Traceback...\nTypeError: bad call"}}}}
+    assert "failed (TypeError: bad call)" in lying.bodies_through(broke)[0]
+
+
+def test_the_engine_traces_every_limb_against_the_sets_meshes():
+    src = (A / "scenes" / "ue" / "scene_job.py").read_text()
+    assert "line_trace_single(world, p, q, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, ignore" in src   # triangles
+    assert src.count('["crossings"] = crossings(body, set_pieces()[1])') == 2        # measured, and measured again
