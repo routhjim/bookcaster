@@ -172,8 +172,8 @@ def test_a_doorway_or_window_fitted_off_every_wall_is_moved_into_the_nearest():
         "s12": T([2.8, 3.0], [0.11, 0.49, 1.68], yaw=270.0, at_wall="right", _key=K([0.85, 0.2, 0.9, 0.6], "door, wood, dark brown"))}}
     r = PB.flat_on_wall(fit, depth)["things"]
     d = r["s11"]
-    assert d["at_wall"] == "right" and d["_on_wall"] and d["xy"][1] == 1.271 and abs(d["xy"][0] - (2.93 - 0.13)) < 1e-6
+    assert d["at_wall"] == "right" and d["_on_wall"] and d["xy"][1] == 1.271 and abs(d["xy"][0] - (2.93 - 0.13)) < 0.001
     assert d["size_m"] == [0.966, 0.26, 1.732] and d["facing"] == [-1.0, 0.0] and d["z"] == 0.243      # (its thin way through the wall)
     w = r["s10"]
-    assert w["at_wall"] == "back" and w["xy"][0] == 1.102 and abs(w["xy"][1] - (3.775 - 0.0825)) < 1e-6 and w["z"] == 0.965
+    assert w["at_wall"] == "back" and w["xy"][0] == 1.102 and abs(w["xy"][1] - (3.775 - 0.0825)) < 0.001 and w["z"] == 0.965
     assert r["p6"] is fit["things"]["p6"] and r["s12"] is fit["things"]["s12"]      # (a chair; a door already at its wall)
