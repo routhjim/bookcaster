@@ -85,6 +85,63 @@ def sock(comp, name):
     return v
 
 
+BONE_LINES = (("head", "neck_01"), ("neck_01", "pelvis"), ("pelvis", "thigh_l"), ("pelvis", "thigh_r"),
+              ("thigh_l", "calf_l"), ("thigh_r", "calf_r"), ("calf_l", "foot_l"), ("calf_r", "foot_r"),
+              ("upperarm_l", "lowerarm_l"), ("upperarm_r", "lowerarm_r"), ("lowerarm_l", "hand_l"),
+              ("lowerarm_r", "hand_r"))
+
+
+def set_pieces():
+    """(the set's own pieces, every other actor): a piece is a static mesh that hangs on nothing (a thing in a
+    hand, a hat, a figure's clothes follow someone and are theirs)."""
+    every = list(act.get_all_level_actors())
+    own = [a for a in every if isinstance(a, unreal.StaticMeshActor) and a.get_attach_parent_actor() is None]
+    ids = {id(a) for a in own}
+    return own, [a for a in every if id(a) not in ids]
+
+
+def _hit(world, p, q, ignore):
+    """What the straight line p -> q meets first of the set's own meshes (their triangles, not a box round them):
+    (the actor's label, the point) or None."""
+    h = unreal.SystemLibrary.line_trace_single(world, p, q, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, ignore,
+                                               unreal.DrawDebugTrace.NONE, True)
+    if not h:
+        return None
+    t = h.to_tuple()
+    a = next((x for x in t if isinstance(x, unreal.Actor)), None)
+    v = next((x for x in t if isinstance(x, unreal.Vector)), None)
+    return (a.get_actor_label() if a is not None else "?", v) if t and t[0] else None
+
+
+def crossings(body, ignore):
+    """Where this posed body passes through the set, asked of the engine itself: each bone's own line (joint to
+    joint, the middle of the limb) traced both ways against the set pieces' meshes. A limb that rests ON a thing
+    has its middle clear of it; a line that meets a surface is a limb half in it or more. (Placing was by each
+    thing's box and its measured seat or lying surface, worked out before the engine; nothing asked the engine
+    whether the posed body and the built meshes shared space: a woman sat with her legs down through a bed, a
+    child lay with hers in the bed beside her own, 12-08.) -> {"lines": how many were traced, "floor": whether a
+    line straight down from the hips met anything (False: the meshes answer no traces, and "through" says nothing),
+    "through": [{"thing", "bone", "at": set-frame metres}]}"""
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    out = {"lines": 0, "floor": False, "through": []}
+    seen = set()
+    for a_, b_ in BONE_LINES:
+        if not (body.does_socket_exist(a_) and body.does_socket_exist(b_)):
+            continue
+        p, q = sock(body, a_), sock(body, b_)
+        out["lines"] += 1
+        for s_, e_ in ((p, q), (q, p)):
+            got = _hit(world, s_, e_, ignore)
+            if got and (got[0], a_, b_) not in seen:
+                seen.add((got[0], a_, b_))
+                out["through"].append({"thing": got[0], "bone": f"{a_}-{b_}",
+                                       "at": [round(c, 3) for c in to_set(got[1])] if got[1] is not None else None})
+    if body.does_socket_exist("pelvis"):
+        p = sock(body, "pelvis")
+        out["floor"] = _hit(world, p, unreal.Vector(p.x, p.y, p.z - 400.0), ignore) is not None
+    return out
+
+
 def measure(key, body, face, spec, head_top_off):
     """Subject (framing.py) from the posed bones: eye line from the eye joints, head top from the face mesh's
     reference bounds carried by the head joint, chin from the jaw tip, waist from the pelvis/spine."""
@@ -802,6 +859,10 @@ def _run(job, keep=False):
         for key, spec in job["characters"].items():
             a, body, face = comps(key)
             subj = measure(key, body, face, spec, head_off[key])
+            try:                                     # (the check must never cost a scene its render)
+                subj["crossings"] = crossings(body, set_pieces()[1])
+            except Exception:
+                subj["crossings"] = {"error": traceback.format_exc()[-300:]}
             r["subjects"][key]["measured"] = subj
             fb = {}                                  # where each piece that follows the body really is (set frame)
             for f_ in [a] + list(CR.S.get("followers", {}).get(id(a), [])):
@@ -868,6 +929,10 @@ def _run(job, keep=False):
             a, body, face = comps(key)
             old_ = r["subjects"][key].get("measured") or {}
             new_ = measure(key, body, face, spec, head_off[key])
+            try:
+                new_["crossings"] = crossings(body, set_pieces()[1])
+            except Exception:
+                new_["crossings"] = {"error": traceback.format_exc()[-300:]}
             for k_ in ("inside", "open_walls"):
                 if k_ in old_:
                     new_[k_] = old_[k_]

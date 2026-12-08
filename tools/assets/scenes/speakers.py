@@ -3015,9 +3015,10 @@ def main():
                 report["shots"].setdefault(s_["name"], {}).update(least_bad=lb, framing_miss=master["shots"][i_].get("framing_miss"))
         log(f"least-bad tries as keys: {least_bad}")
     report["staged_facts"] = staged_facts(spec, master["subjects"])
-    report["inside"] = lying.bodies_inside(lie_plan.get("beds") or {}, master["subjects"])
+    report["inside"] = lying.bodies_through(master["subjects"]) + \
+        lying.bodies_inside(lie_plan.get("beds") or {}, master["subjects"])
     if report["inside"]:
-        log(f"in a bed's mattress: {report['inside']}")
+        log(f"bodies in things: {report['inside']}")
     for sh in master["shots"]:
         sh["staged_facts"] = {k: v for k, v in report["staged_facts"].items() if v}
     log(f"staged facts: {report['staged_facts']}")

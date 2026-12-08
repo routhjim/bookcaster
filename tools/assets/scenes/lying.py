@@ -134,6 +134,38 @@ def bodies_inside(beds: dict, subjects: dict) -> list:
     return out
 
 
+LIMB = {"head-neck_01": "neck", "neck_01-pelvis": "trunk", "pelvis-thigh": "hips", "thigh-calf": "thighs",
+        "calf-foot": "shins", "upperarm-lowerarm": "upper arms", "lowerarm-hand": "forearms"}
+
+
+def bodies_through(subjects: dict) -> list:
+    """Whose body passes through a thing of the set, as the engine itself found it (ue/scene_job.py crossings: each
+    limb's middle line traced against the set's meshes): a line a person and thing ("c's shins and thighs pass
+    through the bed"); and one line when the meshes answered no trace at all, so that silence is not read as
+    clear."""
+    out, deaf, err = [], [], None
+    for k, sub in (subjects or {}).items():
+        cr = (sub.get("measured") or {}).get("crossings")
+        if not cr:
+            continue
+        if cr.get("error"):
+            err = str(cr["error"]).strip().splitlines()[-1][:160]
+            continue
+        if cr.get("lines") and not cr.get("floor") and not cr.get("through"):
+            deaf.append(k)
+        by = {}
+        for t in cr.get("through") or []:
+            part = LIMB.get("-".join(x.rsplit("_", 1)[0] if x[-2:] in ("_l", "_r") else x for x in t["bone"].split("-")))
+            by.setdefault(str(t["thing"]), set()).add(part or t["bone"])
+        for thing, parts in sorted(by.items()):
+            out.append(f"{k}'s {' and '.join(sorted(parts))} pass through the {thing.replace('_', ' ')}")
+    if err:
+        out.append(f"the engine's check of bodies in things failed ({err}): bodies in things are not checked")
+    if deaf:
+        out.append(f"the set's meshes answered no trace under {', '.join(sorted(deaf))}: bodies in things are not checked")
+    return out
+
+
 def plan(spec: dict, library: Path, sat: dict | None = None) -> dict:
     """Lay every character that names a bed ("lying_from" and "bed"). A bed takes those who fit across its lie box:
     LIE_W_M each (a child their height's share of it), a fifth less when they lie close, laid side by side across
