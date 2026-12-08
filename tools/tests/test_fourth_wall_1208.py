@@ -58,3 +58,18 @@ if __name__ == "__main__":
         if n_.startswith("test_"):
             f_()
     print("ok")
+
+
+def test_a_wall_inside_the_room_with_its_doorway_open_and_the_room_beyond_kept():
+    b = boxes(dict(ROOM, partitions=[{"side": "east", "inset_m": 1.27, "doors": [
+        {"at_m": 1.0, "width_m": 1.0, "height_m": 2.0}]}]))
+    part = [e for e in b if e["name"] == "hall_wall_east_partition0"]
+    assert part and all(abs(e["base"][0] - (3.0 - 1.27)) < 0.01 and e["size_m"][0] == WP.PARTITION_WALL_M for e in part)
+    # (it runs the room's whole depth, and nothing of it stands in the doorway below its top)
+    assert min(e["base"][1] - e["size_m"][1] / 2 for e in part) <= -3.99 and max(e["base"][1] + e["size_m"][1] / 2 for e in part) >= 3.99
+    assert not any(e["base"][2] < 1.9 and abs(e["base"][1] - 1.0) < 0.45 for e in part)
+    assert any(e["base"][2] >= 1.99 and abs(e["base"][1] - 1.0) < 0.01 for e in part)        # (the wall over it)
+    assert [e for e in b if e["name"] == "hall_wall_east"]                       # (the final wall beyond: as it was)
+    src = (A / "sets" / "layout.py").read_text()
+    rx = re.search(r're\.search\(r"([^"]+)", str\(el\.get\("name"\)', src).group(1)
+    assert re.search(rx, "hall_wall_east_partition0")[1] == "east"

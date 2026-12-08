@@ -3250,7 +3250,7 @@ def drawn_openings(plan: dict, pieces: list, depth: dict | None, fit: dict | Non
     W, D, H = (float(v) for v in room["size_m"][:3])
     boxes = dict((depth or {}).get("boxes") or {})
     boxes.update({t["id"]: t["box"] for t in (depth or {}).get("drawn") or [] if t.get("id") and t.get("box")})
-    doors, gone, wins = [], set(), False
+    doors, gone, wins, inner = [], set(), False, []
     for p in pieces:
         t = th.get(p.get("id"))
         side = FIT_SIDE.get((t or {}).get("at_wall"))
@@ -3266,6 +3266,12 @@ def drawn_openings(plan: dict, pieces: list, depth: dict | None, fit: dict | Non
         h = max(DOORWAY_M[1][0], min(DOORWAY_M[1][1], float(t.get("z") or 0.0) + float(t["size_m"][2]), H))
         a = float(t["xy"][0] if side == "north" else t["xy"][1])
         a = max(-L_ / 2 + w / 2 + 0.1, min(L_ / 2 - w / 2 - 0.1, a))
+        if t.get("_inset_m"):
+            # (in a wall of its own inside the room, open: what is seen through it is the room beyond, and stays)
+            inner.append({"side": side, "inset_m": float(t["_inset_m"]), "at_m": round(a, 3), "width_m": round(w, 3),
+                          "height_m": round(h, 3), "_drawn": p["id"]})
+            gone.add(p["id"])
+            continue
         if any(d["side"] == side and abs(d["at_m"] - a) < (d["width_m"] + w) / 2 for d in doors):
             gone.add(p["id"])           # (the same doorway shown twice, or one seen through another)
             continue
@@ -3292,9 +3298,20 @@ def drawn_openings(plan: dict, pieces: list, depth: dict | None, fit: dict | Non
                     (c[2] - c[0]) * (c[3] - c[1]) < 0.6 * (b[2] - b[0]) * (b[3] - b[1]):
                 gone.add(p["id"])
     made, wgone = drawn_windows(room, [p for p in pieces if p.get("id") not in gone], boxes, depth, sheet)
-    if not doors and not wins and not made:
+    if not doors and not wins and not made and not inner:
         return plan, pieces
     q = dict(room)
+    if inner:
+        # doorways at one depth along one side stand in one wall
+        walls_ = {}
+        for d_ in sorted(inner, key=lambda d_: d_["inset_m"]):
+            key_ = next((k_ for k_ in walls_ if k_[0] == d_["side"] and abs(k_[1] - d_["inset_m"]) <= 0.4),
+                        (d_["side"], d_["inset_m"]))
+            walls_.setdefault(key_, []).append({k_: d_[k_] for k_ in ("at_m", "width_m", "height_m", "_drawn")})
+        q["partitions"] = [{"side": k_[0], "inset_m": round(k_[1], 3), "doors": v_} for k_, v_ in walls_.items()]
+        for w_ in q["partitions"]:
+            print(f"{', '.join(d_['_drawn'] for d_ in w_['doors'])}: a doorway {w_['inset_m']} m in from the "
+                  f"{w_['side']} wall: a wall of its own there, the room beyond it kept", file=sys.stderr)
     if doors:
         q["doors"] = doors
     if wins or made:
@@ -3391,13 +3408,19 @@ def flat_on_wall(fit: dict | None, depth: dict | None) -> dict | None:
             sx, sy, sz = (float(v) for v in t["size_m"][:3])
             wide, thin = max(sx, sy), min(sx, sy)
             n = WALL_FACING[side_]
-            xy = [x_, D / 2 - thin / 2] if side_ == "north" else \
+            gap = {"north": D / 2 - y_, "west": x_ + W / 2, "east": W / 2 - x_}[side_]
+            # a doorway far in from that wall is in a wall of its own there: the room narrows, and what lies
+            # beyond it is the next room (the user, 12-08). It stays where it was fitted, square to that wall;
+            # drawn_openings builds the wall round it. (A window is in the room's own wall.)
+            inner = gap >= PARTITION_OFF_M and bool(OPENING_NAME.search(head_))
+            xy = [x_, y_] if inner else [x_, D / 2 - thin / 2] if side_ == "north" else \
                 [(-W / 2 + thin / 2) if side_ == "west" else (W / 2 - thin / 2), y_]
             thin_y = sy <= sx
             facing = n if thin_y else [-n[1], n[0]]
             out[k] = dict(t, xy=[round(v, 3) for v in xy], facing=facing,
                           yaw_deg=round(math.degrees(math.atan2(facing[0], -facing[1])) % 360, 1),
-                          at_wall={"north": "back", "west": "left", "east": "right"}[side_], _on_wall=True)
+                          at_wall={"north": "back", "west": "left", "east": "right"}[side_], _on_wall=True,
+                          **({"_inset_m": round(gap, 3)} if inner else {}))
             continue
         try:
             r = wall_rect(json.loads(t["_key"])[0], depth)
@@ -3553,6 +3576,7 @@ def fit_level(fit: dict | None) -> dict | None:
     return dict(fit, things=out, **({"levelled": said} if said else {}))
 
 
+PARTITION_OFF_M = 0.6      # a doorway fitted this far in from its nearest wall is in a wall of its own there
 HEARTH_NEAR_M = 2.5        # a fire the plan put this near a fireplace is that fireplace's fire
 HEARTH_FIRE_K = 0.4        # ... and is this wide against the fireplace's width (its opening holds it)
 

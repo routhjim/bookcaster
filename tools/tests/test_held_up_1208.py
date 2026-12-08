@@ -166,7 +166,7 @@ def test_windows_of_a_room_are_one_height_and_size_and_a_curtain_hangs_at_its_wi
 def test_a_doorway_or_window_fitted_off_every_wall_is_moved_into_the_nearest():
     depth = {"room_m": [5.86, 7.55, 2.9], "camera": {}}
     fit = {"things": {
-        "s11": T([1.659, 1.271], [0.966, 0.26, 1.732], z=0.243, yaw=95.0, _key=K([0.8, 0.1, 0.93, 0.7], "doorway, wood trim, brown; Victorian")),
+        "s11": T([2.45, 1.271], [0.966, 0.26, 1.732], z=0.243, yaw=95.0, _key=K([0.8, 0.1, 0.93, 0.7], "doorway, wood trim, brown; Victorian")),
         "s10": T([1.102, 3.381], [0.84, 0.165, 1.249], z=0.965, _key=K([0.62, 0.1, 0.72, 0.42], "window, wood frame, brown with glass")),
         "p6": T([0.99, 2.25], [0.53, 0.52, 0.93], _key=K([0.63, 0.43, 0.74, 0.7], "Wooden chair with upholstered seat")),
         "s12": T([2.8, 3.0], [0.11, 0.49, 1.68], yaw=270.0, at_wall="right", _key=K([0.85, 0.2, 0.9, 0.6], "door, wood, dark brown"))}}
@@ -188,3 +188,16 @@ def test_a_bench_near_the_dais_is_no_dais():
     f2, plan2, gone = PB.fit_dais(PB.fit_held(fit), {"materials": {"stone": {}}, "parts": []})
     assert gone == [] and f2["dais"]["under"] == "p1" and "w8" in f2["things"] and f2["things"]["p1"]["z"] == 0.46
     assert len([b for b in plan2["parts"] if b.get("_drawn_dais")]) == 2
+
+
+def test_a_doorway_far_in_from_its_wall_keeps_its_place_for_a_wall_of_its_own():
+    depth = {"room_m": [5.86, 7.55, 2.9], "camera": {}}
+    fit = {"things": {
+        "s11": T([1.659, 1.271], [0.966, 0.26, 1.732], yaw=95.0, _key=K([0.8, 0.1, 0.93, 0.7], "doorway, wood trim, brown; Victorian")),
+        "s9": T([2.6, 0.5], [0.9, 0.2, 1.9], yaw=95.0, _key=K([0.9, 0.1, 0.99, 0.8], "doorway, wood trim")),
+        "s10": T([1.102, 2.6], [0.84, 0.165, 1.249], z=0.965, _key=K([0.62, 0.1, 0.72, 0.42], "window, wood frame"))}}
+    r = PB.flat_on_wall(fit, depth)["things"]
+    d = r["s11"]
+    assert d["xy"] == [1.659, 1.271] and d["at_wall"] == "right" and abs(d["_inset_m"] - 1.271) < 0.001 and d["facing"] == [-1.0, 0.0]
+    assert "_inset_m" not in r["s9"] and abs(r["s9"]["xy"][0] - (2.93 - 0.1)) < 0.001       # (0.33 m in: its wall's own)
+    assert "_inset_m" not in r["s10"] and r["s10"]["at_wall"] == "back"                     # (a window: the room's wall)
