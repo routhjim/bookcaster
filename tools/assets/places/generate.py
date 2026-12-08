@@ -128,6 +128,21 @@ def tiered(aid: str, library: Path) -> bool:
     return bool(rp) and any(x.get("posture") == "lying" and x.get("tiers") for x in json.loads(rp.read_text()).get("supports") or [])
 
 
+def legs_fault(aid: str, library: Path, look: str = "") -> str:
+    """Why the made thing's legs are not right (characters/legs.py), or "" (also where its mesh cannot be read)."""
+    glb = library / "prop" / aid / "export" / f"{aid}.glb"
+    if not glb.exists():
+        return ""
+    try:
+        sys.path.insert(0, str(HERE.parent / "characters"))
+        import legs as LG
+        import liebox as LB
+        return LG.fault(LB.glb_points(glb), look)
+    except (SystemExit, Exception) as e:                 # noqa: BLE001 (a measure that fails judges nothing)
+        log(f"{aid}: its legs could not be read ({type(e).__name__}: {e})")
+        return ""
+
+
 COUNT_SH = Path(os.environ.get("STORY_COUNT_SH", C.UE_HOME / "lab" / "redraw5" / "count.sh"))
 
 
@@ -386,6 +401,16 @@ def _try(req: dict, library: Path, seed: int, run, unsourced: bool = False, last
     big = shell_too_big(req, library)
     if big:
         return {"asset_id": aid, "ok": False, "why": big}
+    # (a thing on legs whose made shape has a leg that stops short of the floor, or more legs than four its words
+    # did not ask for, is drawn and made again: the study's desk, the chair behind it showing between its legs,
+    # had a fifth and sixth leg hanging under its middle (the user, 12-07). The last try is kept as it is)
+    if not (relief or shell or world):
+        why_legs = legs_fault(aid, library, req.get("look", ""))
+        if why_legs and not last:
+            return {"asset_id": aid, "ok": False, "why": why_legs}
+        if why_legs:                                  # (kept all the same, and not judged again at the next build)
+            log(f"{aid}: {why_legs}; the last try, kept as it is")
+            (library / "prop" / aid / "legs_kept.json").write_text(json.dumps({"why": why_legs}))
     rp0 = record(aid, library)                      # what it was made as, before anything is measured on it
     rec0 = json.loads(rp0.read_text())
     rec0.update(piece_kind=req["kind"], look=req.get("look", ""))
@@ -752,17 +777,21 @@ def make(req: dict, library: Path, seed: int = 11, run=subprocess.run) -> dict:
     roof = lies and open_above(req.get("kind")) and roofed(aid, library)
     was = bool(record(aid, library)) and not big and not (lies and tiered(aid, library)) and not roof
     more = was and not checked_alone(req, run)
-    if was and not more:
+    # (a thing in the library from before its legs were looked at, or made with a leg in the air: made again once)
+    made_as = next((s_.get("spec", {}).get("made_as") for s_ in plan.get("steps") or [] if s_.get("step") == "spec"), None)
+    legs_ = "" if not was or more or made_as in ("shell", "world", "relief") or \
+        (library / "prop" / aid / "legs_kept.json").exists() else legs_fault(aid, library, req.get("look", ""))
+    if was and not more and not legs_:
         return {"asset_id": aid, "ok": True, "why": "already in the library"}
     out, why = {}, ""
     if record(aid, library):
         _clear(plan["draw_id"], aid, library, draw_refs(plan))
-        why = big or ("its drawing shows another thing with it" if more else
-                      "it has a roof over where one lies" if roof else "it has a tier above its mattress")
+        why = big or legs_ or ("its drawing shows another thing with it" if more else
+                               "it has a roof over where one lies" if roof else "it has a tier above its mattress")
         log(f"{aid}: in the library, but {why}; made again")
     # (a shell made too big is drawn again from the next seed: the same seed draws the same panorama; so is a
     # cradle that came with a roof)
-    first = max(1 if big or roof else 0, int(req.get("remake") or 0))
+    first = max(1 if big or roof or legs_ else 0, int(req.get("remake") or 0))
     for n in range(first, first + plan.get("max_redraws", 3)):
         # (after a try with a tier above the mattress, the next is drawn without the piece's own picture: the
         # picture is what shows the tiers)
