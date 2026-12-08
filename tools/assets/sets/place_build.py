@@ -42,8 +42,11 @@ def records_for(spec: dict, library) -> tuple:
            for p in res["pieces"] if p["status"] == "library"}
     # a piece still to be generated stands in the room as the library's nearest of its kind until then (reported:
     # a bedroom was built without its bed because the bed's look matched no record closely enough)
+    # (not of a kind that holds any thing: another work piece is another thing. The hangar's lockers, hose and
+    # ceiling lights, none yet made at their room's new scale, all stood as one 12 m row of lockers, the room 12 m
+    # high about them and every still of it black, 12-08)
     for p in res["pieces"]:
-        if p["status"] == "generate" and p.get("nearest"):
+        if p["status"] == "generate" and p.get("nearest") and p.get("kind") not in ANY_KINDS:
             rec[p["id"]] = {"asset": p["nearest"]["asset_id"], "size_m": size(by[p["nearest"]["asset_id"]])}
     return rec, res
 
