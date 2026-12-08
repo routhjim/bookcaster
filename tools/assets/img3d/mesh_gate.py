@@ -45,9 +45,15 @@ def pocket(xn, zn, sg, cell):
     for _ in range(2):          # close the sampling speckle
         occ = occ | (np.roll(occ, 1, 1) & np.roll(occ, -1, 1)) | (np.roll(occ, 1, 0) & np.roll(occ, -1, 0))
     c0 = int(0.8 / cell)
-    k35 = int(0.65 / cell)                                  # chest height (z up: 0.65 of the height)
-    rs = runs(occ[k35])
-    body = [r for r in rs if r[0] <= c0 < r[1]]
+    # the body's side: its run through the middle where it is narrowest between the waist and the chest (0.50 to
+    # 0.65 of the height). At 0.65 alone a child's level arms were in the row: the "body" was the whole span from
+    # hand to hand, no column lay between it and the hand, and a mesh with 0.18 of air under each arm had no
+    # armpit and was refused (a girl's five rounds of drawings and shapes, 12-08)
+    body = []
+    for k in range(int(0.50 / cell), int(0.65 / cell) + 1):
+        b_ = [r for r in runs(occ[k]) if r[0] <= c0 < r[1]]
+        if b_ and (not body or b_[0][1] - b_[0][0] < body[0][1] - body[0][0]):
+            body = b_
     if not body:
         return None
     edge = body[0][1] if sg > 0 else body[0][0]
