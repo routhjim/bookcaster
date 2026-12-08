@@ -1803,6 +1803,13 @@ class Story:
         with no plan without faults is drawn and shaped from its picture as before."""
         d = self.d(place)
         sp, tmp = d / "solid_pieces.json", d / "solid_pieces.try.json"
+        # the flat things already laid as slabs with their pictures (flat_pieces: no parts) stay listed. Dropped
+        # with the list, the bedroom's rug was shaped from its picture at a slant and stood a table on four legs
+        # across the middle of the floor (12-08)
+        try:
+            flat = {k: v for k, v in json.loads(sp.read_text()).items() if isinstance(v, dict) and v.get("parts") == []}
+        except (OSError, ValueError, AttributeError):
+            flat = {}
         sp.unlink(missing_ok=True)
         tmp.unlink(missing_ok=True)
         if self._build(place, "--emit", d / "place_spec_c.json"):
@@ -1812,6 +1819,8 @@ class Story:
             "--cache", d / "cache"]])
         if not tmp.exists():
             log(f"{place}: no piece could be planned as solids (solid_pieces.log); made from their pictures")
+            if flat:
+                sp.write_text(json.dumps(flat, indent=1))
             return 0
         if kinds is not None:
             # only the pieces that could not be made from their pictures (kinds: theirs). One cot refused, the
@@ -1826,10 +1835,18 @@ class Story:
             if got is not None:
                 if not got:
                     tmp.unlink(missing_ok=True)
+                    if flat:
+                        sp.write_text(json.dumps(flat, indent=1))
                     return 0
                 tmp.write_text(json.dumps(got, indent=1))
+        if flat:
+            try:
+                tmp.write_text(json.dumps({**flat, **{k: v for k, v in json.loads(tmp.read_text()).items()
+                                                      if k not in flat}}, indent=1))
+            except (OSError, ValueError, AttributeError):
+                pass
         tmp.replace(sp)
-        return len(json.loads(sp.read_text()))
+        return len([v for v in json.loads(sp.read_text()).values() if not (isinstance(v, dict) and v.get("parts") == [])])
 
     def flat_pieces(self, place) -> int:
         """A place's flat things (a rug, a mat: a kind far lower than its footprint) are a slab of their size with
@@ -2089,7 +2106,8 @@ class Story:
             # a solid piece that was not made (its checks, what its kind must afford) is made from its picture
             sh([PY, HERE / "places" / "piece_parts.py", d / "place_spec_c.json", d / "solid_pieces.json", "--check"],
                d / "solid_check.log")
-            kept = len(json.loads((d / "solid_pieces.json").read_text()))
+            kept = len([v for v in json.loads((d / "solid_pieces.json").read_text()).values()
+                        if not (isinstance(v, dict) and v.get("parts") == [])])     # (the flat slabs are not these)
             log(f"{place}: {kept} piece(s) built from plain solids" + (f", {n - kept} not made so: from their pictures" if kept < n else ""))
             if kept < n:
                 self._build(place, "--emit", d / "place_spec_c.json")

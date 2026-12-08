@@ -38,6 +38,13 @@ def test_only_those_kinds_are_planned_as_solids():
             assert list(json.loads((d / "solid_pieces.json").read_text())) == ["p2"]
             assert SK.Story.solid_pieces(me, "Q") == 3                    # (unasked: every piece, as before)
             assert SK.Story.solid_pieces(me, "Q", {"table"}) == 0 and not (d / "solid_pieces.json").exists()
+            # a flat thing already laid as a slab with its picture stays listed through it all
+            rug = {"p9": {"glb": "rug.glb", "size_m": [2.0, 1.4, 0.02], "parts": []}}
+            for kinds, n, ids in (({"single_bed"}, 1, ["p2", "p9"]), ({"table"}, 0, ["p9"]), (None, 3, ["p1", "p2", "p7", "p9"])):
+                (d / "solid_pieces.json").write_text(json.dumps(rug))
+                assert SK.Story.solid_pieces(me, "Q", kinds) == n
+                got = json.loads((d / "solid_pieces.json").read_text())
+                assert sorted(got) == ids and got["p9"] == rug["p9"]
         finally:
             SK.llm = was
 
