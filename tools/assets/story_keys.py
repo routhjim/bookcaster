@@ -233,6 +233,28 @@ def staging_miss(st: dict) -> list:
         return list(map(str, lb.get("misses") or []))
     return list(map(str, lb.get("misses") or (st.get("history") or [{}])[-1].get("why") or st.get("why") or []))
 
+def hair_lost(w: Path) -> bool:
+    """Whether the model a figure was built from had faces left out as glass (img3d/inner_wall.py: its report in the
+    model's log). The generator gives hair's wisps a clear texture as it does a pane; before a figure's models
+    were shaped with --no-glass their hair went with the panes, and a woman drawn with dark hair stood bald (12-08)."""
+    w = Path(w)
+    ch = w / "w" / "choices.json" if (w / "w" / "choices.json").exists() else w / "choices.json"
+    try:
+        dr = [d for d in (json.loads(ch.read_text()).get("gate") or {}).get("drawings") or []
+              if Path(d["file"]).with_suffix(".glb").exists()]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+    used = [d for d in dr if d.get("shaped_as_best")] or [d for d in dr if d.get("pass")][:1] or dr
+    for d in used:
+        try:
+            rows = [x for x in Path(d["file"]).with_suffix(".log").read_text().splitlines() if x.startswith("INNER_WALL {")]
+            if rows and int(json.loads(rows[-1][11:]).get("glass") or 0) > 0:
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
 def shots_listed(f: Path, ids: list) -> bool:
     """Whether the place's shot list on disk is exactly these shots, in this order."""
     f = Path(f)
@@ -2642,6 +2664,8 @@ class Story:
                 remake = "the drawing its figure was shaped from is UNCLOTHED; it is not staged, and is drawn and shaped again"
             elif self._built(name) and self._look_changed(name):
                 remake = "the look changed after the figure was made; the figure is drawn and shaped again"
+            elif self._built(name) and hair_lost(w):
+                remake = "its hair was left out of its figure as panes of glass; the figure is drawn and shaped again"
             if remake:
                 log(f"{name}: {remake}")
                 self._fit_mark(w)

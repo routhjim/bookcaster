@@ -107,20 +107,20 @@ def device_env(dev, build):
     return env, bindir
 
 
-def inner_wall(out, dev, logp, stage_t, worker=None):
+def inner_wall(out, dev, logp, stage_t, worker=None, args=()):
     """The generator's surface is a hollow double wall: delete the inner wall, once, for every model (through a
     resident worker when one is given: torch set up once for many models)."""
     raw = out.with_name(out.stem + "_raw.glb")
     out.replace(raw)
     t1 = time.time()
     if worker is not None:
-        rc, text = worker.run(raw, out)
+        rc, text = worker.run(raw, out, args)
     else:
         env2 = dict(os.environ)
         env2["HIP_VISIBLE_DEVICES"] = subprocess.run([str(HIP_INDEX), dev], capture_output=True, text=True,
                                                      check=True).stdout.strip()
-        r2 = subprocess.run([TORCH_PY, "-I", str(Path(__file__).with_name("inner_wall.py")), str(raw), str(out)],
-                            env=env2, capture_output=True, text=True)
+        r2 = subprocess.run([TORCH_PY, "-I", str(Path(__file__).with_name("inner_wall.py")), str(raw), str(out)]
+                            + list(args), env=env2, capture_output=True, text=True)
         rc, text = r2.returncode, r2.stdout + r2.stderr
     with open(logp, "a") as f:
         f.write(text)
@@ -141,7 +141,7 @@ class InnerWall:
     def __init__(self, dev):
         self.dev, self.p = dev, None
 
-    def run(self, raw, out):
+    def run(self, raw, out, args=()):
         if self.p is None or self.p.poll() is not None:
             env2 = dict(os.environ)
             env2["HIP_VISIBLE_DEVICES"] = subprocess.run([str(HIP_INDEX), self.dev], capture_output=True, text=True,
@@ -150,7 +150,7 @@ class InnerWall:
                                       env=env2, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                       stderr=subprocess.STDOUT, text=True, bufsize=1)
         try:
-            self.p.stdin.write(json.dumps({"inp": str(raw), "out": str(out)}) + "\n")
+            self.p.stdin.write(json.dumps({"inp": str(raw), "out": str(out), "args": list(args)}) + "\n")
             self.p.stdin.flush()
         except OSError:
             return 1, "the inner-wall worker is gone\n"
@@ -254,7 +254,7 @@ def serve(feed, build, dev):
             tl.unlink()
         jb.f.close()
         if rc == 0 and jb.out.exists() and not jb.j.get("keep_inner"):
-            inner_wall(jb.out, dev, jb.logp, jb.stage_t, walls)
+            inner_wall(jb.out, dev, jb.logp, jb.stage_t, walls, ["--no-glass"] if jb.j.get("no_glass") else [])
         t_all = time.time() - jb.t0
         rep = {"image": str(jb.image), "glb": str(jb.out), "device": dev, "build": build, "res": jb.res,
                "seed": jb.seed, "atlas": jb.atlas, "extra": jb.j.get("extra") or [], "rc": rc,
@@ -359,6 +359,7 @@ def main(argv=None):
     ap.add_argument("--build", default="vulkan", choices=("vulkan", "rocm", SERVE_BUILD))
     ap.add_argument("--device", default=None, help="65, 05 or igpu (default: the line's station)")
     ap.add_argument("--keep-inner", action="store_true", help="skip the inner-wall clean-up")
+    ap.add_argument("--no-glass", action="store_true", help="nothing of this model is glass (a figure: inner_wall.py)")
     a = ap.parse_args(argv)
     dev = a.device
     if dev is None:
@@ -406,8 +407,8 @@ def main(argv=None):
         env2["HIP_VISIBLE_DEVICES"] = subprocess.run([str(HIP_INDEX), dev], capture_output=True, text=True,
                                                      check=True).stdout.strip()
         t1 = time.time()
-        r2 = subprocess.run([TORCH_PY, "-I", str(Path(__file__).with_name("inner_wall.py")), str(raw), str(out)],
-                            env=env2, capture_output=True, text=True)
+        r2 = subprocess.run([TORCH_PY, "-I", str(Path(__file__).with_name("inner_wall.py")), str(raw), str(out)]
+                            + (["--no-glass"] if a.no_glass else []), env=env2, capture_output=True, text=True)
         with open(logp, "a") as f:
             f.write(r2.stdout + r2.stderr)
         if r2.returncode != 0 or not out.exists():

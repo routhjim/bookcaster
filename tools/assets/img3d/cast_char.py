@@ -327,7 +327,7 @@ class ShapeSession(DrawSession):
 
     def shape(self, jid, image, out):
         """-> the answer row of one shape ({"rc", "seconds"}); a failed shape is a row with rc != 0."""
-        return self.draw([{"id": jid, "image": str(image), "out": str(out), "res": 1024}], SHAPE_WAIT_S)[jid]
+        return self.draw([{"id": jid, "image": str(image), "out": str(out), "res": 1024, "no_glass": True}], SHAPE_WAIT_S)[jid]
 
 
 def mem_wait(gb=25, max_s=5400):
@@ -1101,7 +1101,7 @@ def main():
                             continue
                     if not shapes and not out.exists():
                         p = line(["--line-cmd", "engine", "shape", "--id", f"cast_{tag}_{run_n}_{Path(path).stem}", "--"] + env +
-                                 [sys.executable, str(HERE / "img3d.py"), path, str(out), "--res", "1024", "--build", "rocm"],
+                                 [sys.executable, str(HERE / "img3d.py"), path, str(out), "--res", "1024", "--build", "rocm", "--no-glass"],
                                  W / f"shape_{Path(path).stem}.log")
                         if p.returncode or not out.exists():
                             meshes.append({"file": str(out), "error": p.stdout[-300:]})
@@ -1707,7 +1707,7 @@ def main():
                 glb_l = png.with_suffix(".glb")
                 env_ = ["env", f"ASSETS_TRELLIS_OMP={OMP}"] if OMP else []
                 p = line(["--line-cmd", "blender", "shape", "--id", f"cast_{tag}_layer_shape_{png.stem}", "--"] + env_ +
-                         [sys.executable, str(HERE / "img3d.py"), str(png), str(glb_l), "--res", "1024", "--build", "rocm"],
+                         [sys.executable, str(HERE / "img3d.py"), str(png), str(glb_l), "--res", "1024", "--build", "rocm", "--no-glass"],
                          W / f"layer_shape_{png.stem}.log")
                 if p.returncode or not glb_l.exists():
                     continue

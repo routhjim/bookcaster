@@ -1,0 +1,80 @@
+"""12-08: the generator gives hair's wisps a clear texture, as it does a pane of glass; the glass rule (inner_wall.py,
+12-07: what stands behind a pane is kept, the pane left out) took a figure's hair for panes and left it out: a woman
+drawn with dark hair tied back stood in the engine bald. A figure's models are shaped with --no-glass."""
+import json
+import sys
+from pathlib import Path
+
+A = Path(__file__).resolve().parents[1] / "assets"
+sys.path.insert(0, str(A / "img3d"))
+import img3d as I  # noqa: E402
+
+
+def test_a_figures_shape_jobs_say_no_glass():
+    src = (A / "img3d" / "cast_char.py").read_text()
+    assert '"res": 1024, "no_glass": True}' in src                        # the kept generator's jobs
+    assert src.count('"--build", "rocm", "--no-glass"]') == 2 and '"--build", "rocm"]' not in src   # the one-off ones
+
+
+def test_the_inner_wall_step_is_told(tmp_path, monkeypatch):
+    out = tmp_path / "m.glb"
+    out.write_bytes(b"x")
+    seen = []
+
+    class R:
+        returncode, stdout, stderr = 0, "", ""
+
+    def fake(argv, **k):
+        if "inner_wall.py" in " ".join(map(str, argv)):
+            seen.append([str(x) for x in argv])
+            Path(argv[-2] if argv[-1] == "--no-glass" else argv[-1]).write_bytes(b"y")
+        else:
+            R.stdout = "0"
+        return R
+    monkeypatch.setattr(I.subprocess, "run", fake)
+    I.inner_wall(out, "65", tmp_path / "log", {}, None, ["--no-glass"])
+    assert seen and seen[0][-1] == "--no-glass" and out.read_bytes() == b"y"
+    seen.clear()
+    out.write_bytes(b"x")
+    I.inner_wall(out, "65", tmp_path / "log", {})
+    assert seen and "--no-glass" not in seen[0]                           # a thing may have panes
+
+
+def test_the_kept_worker_is_told(monkeypatch):
+    rows = []
+
+    class P:
+        class stdin:
+            write = staticmethod(rows.append)
+            flush = staticmethod(lambda: None)
+        stdout = iter(['INNER_DONE {"rc": 0}\n'])
+        poll = staticmethod(lambda: None)
+    w = I.InnerWall("65")
+    w.p = P
+    assert w.run("a_raw.glb", "a.glb", ["--no-glass"])[0] == 0
+    assert json.loads(rows[0])["args"] == ["--no-glass"]
+
+
+def test_the_step_itself_knows_the_word():
+    src = (A / "img3d" / "inner_wall.py").read_text()
+    assert 'ap.add_argument("--no-glass"' in src and "if plain and not a.no_glass else None" in src
+
+
+def test_a_figure_built_from_a_model_that_lost_glass_is_made_again(tmp_path):
+    sys.path.insert(0, str(A))
+    import story_keys as SK
+    w = tmp_path / "sena"
+    (w / "w" / "draw").mkdir(parents=True)
+    rows = []
+    for n, glass, best in (("s1", 0, False), ("s2", 24632, True)):
+        png = w / "w" / "draw" / f"{n}.png"
+        png.with_suffix(".glb").write_bytes(b"x")
+        png.with_suffix(".log").write_text("...\nINNER_WALL " + json.dumps(
+            {"faces_in": 10, **({"glass": glass} if glass else {})}) + "\n")
+        rows.append({"file": str(png), **({"shaped_as_best": True} if best else {})})
+    (w / "w" / "choices.json").write_text(json.dumps({"gate": {"drawings": rows}}))
+    assert SK.hair_lost(w)
+    rows[0]["shaped_as_best"], rows[1]["shaped_as_best"] = True, False     # built from the one with none
+    (w / "w" / "choices.json").write_text(json.dumps({"gate": {"drawings": rows}}))
+    assert not SK.hair_lost(w)
+    assert not SK.hair_lost(tmp_path / "nobody")
