@@ -90,10 +90,26 @@ def seats(library: Path, set_dir: Path) -> dict:
                         if sum(a_ * b_ for a_, b_ in zip(fr(so), to_mid)) > sum(a_ * b_ for a_, b_ in zip(fr(sb), to_mid)):
                             sb, fa = so, so["front_asset"]
                             phi = _ang(fa) + 90.0
+                    # a seat that stands off the floor (on a dais, a step, a deck) is that much higher: its block's
+                    # heights are its mesh's own, from its foot (the hall's throne stood 0.63 m up and its king was
+                    # seated at the block's height, under the seat board, his arms out through its sides, 12-08)
+                    lift = float(f["position"][2]) if len(f["position"]) > 2 else 0.0
+                    if abs(lift) > 1e-3:
+                        sb = dict(sb, **{k: round(sb[k] + lift, 3) for k in ("seat_z_m", "arm_z_m") if sb.get(k)},
+                                  lift_m=round(lift, 3))
                     out[f["name"]] = {"pos": f["position"][:2], "asset": f["asset"], "box": sb,
                                       "rot": yaw + phi, "front": _rot([0.0, -1.0], yaw + phi)}
                     break
     return out
+
+
+def own_box(seat: dict) -> dict:
+    """The seat's block at its mesh's own heights (from its foot): what a figure's seated form is settled on."""
+    b = seat["box"]
+    lift = float(b.get("lift_m") or 0.0)
+    if not lift:
+        return b
+    return {k: (round(v - lift, 3) if k in ("seat_z_m", "arm_z_m") and v else v) for k, v in b.items() if k != "lift_m"}
 
 
 def to_world(seat: dict, p):

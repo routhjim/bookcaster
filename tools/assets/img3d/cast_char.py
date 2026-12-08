@@ -1488,7 +1488,7 @@ def main():
                 seat = dict(seat, name=name)
                 bp, lap = seat_stance(long_skirt, seat.get("box"))
                 c = {"id": a.id, "position": [0, 0], "facing": [0, -1], "body_pose": bp}
-                c = seating.place(c, seat, seating.fit(cj0))
+                c = seating.place(c, dict(seat, box=seating.own_box(seat)), seating.fit(cj0))    # (on its own mesh)
                 c.pop("_seat", None)
                 pr = c["body_pose"]["params"]
                 if lap:
@@ -1500,7 +1500,7 @@ def main():
                     # a whole figure sits as it is: the pose on its own mesh. The settle is for clothes over a body
                     # (cloth pushed off the seat and off the body under it): on a whole figure it pushed the face
                     # off the hidden head and left a band across it (11-14)
-                    b = seat["box"]
+                    b = seating.own_box(seat)
                     ent = dict(cj0, id=lid, stance={"base": a.id, "pose": "seated", "seat_asset": seat["asset"],
                                                     "seat_z_m": b["seat_z_m"], "params": c["body_pose"]},
                                seat_asset=seat["asset"], seat_z_m=b["seat_z_m"],
@@ -1521,7 +1521,7 @@ def main():
                 if p.returncode:
                     raise RuntimeError(f"seat joints scene {name} failed: {p.stdout[-800:]}")
                 r = json.loads((W / "scenes" / sid / "result.json").read_text())
-                b = seat["box"]
+                b = seating.own_box(seat)
                 hip_y = b["back_y_m"] - seating.fit(cj0)["hip_back_m"]
                 sj = {"combo": str(combo), "joints": r["subjects"]["a"]["measured"]["joints"], "position": c["position"],
                       "facing": c["facing"], "mode": "drape", "iters": 0, "shoulder_ease_m": 0.0,
