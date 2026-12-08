@@ -1032,9 +1032,20 @@ def room(o, p):
     dd = p.get("dado") if isinstance(p.get("dado"), dict) else {}
     low = (dd["material"], min(float(dd.get("height_m") or 1.0), h)) if dd.get("material") else None
     open_ = p.get("open", "south")
+    # the side the place is seen through is built too, with a door in it where the plan gives it none (the user,
+    # 12-08: "default to putting a door in and a back wall"): a camera looking back across the room saw the stage's
+    # edge and the sky. Its pieces are filed by their side (layout.py), and a camera standing beyond a wall has that
+    # wall hidden for its picture (ue/set_server.py, scenes/ue/scene_job.py), so the place is still seen through it.
+    # "fourth_wall": false leaves it out, as before.
+    closed = p.get("fourth_wall", True) is not False
+    doors = [g for g in p.get("doors") or [] if isinstance(g, dict)]
+    if closed and open_ in ROOM_SIDES and not any(g.get("side") == open_ for g in doors):
+        ln_ = w if ROOM_SIDES[open_][1] else d
+        doors.append({"side": open_, "at_m": 0.0, "width_m": round(min(1.0, max(0.6, ln_ - 0.6)), 2),
+                      "height_m": round(min(2.0, h - 0.1), 2)})
     o.box(f"{n}_floor", [c[0], c[1], c[2] - 0.2], [w + 2 * t, d + 2 * t, 0.2], p.get("floor", "earth"), solid=False)
     gaps = {}
-    for g in p.get("doors") or []:
+    for g in doors:
         if isinstance(g, dict) and g.get("side") in ROOM_SIDES:
             gaps.setdefault(g["side"], []).append((float(g.get("at_m") or 0.0), float(g.get("width_m") or 1.2),
                                                    0.0, float(g.get("height_m") or 2.0)))
@@ -1043,7 +1054,7 @@ def room(o, p):
             gaps.setdefault(g["side"], []).append((float(g.get("at_m") or 0.0), float(g.get("width_m") or 0.6),
                                                    float(g.get("z_m") or 1.3), float(g.get("height_m") or 0.6)))
     for side, (nx, ny) in ROOM_SIDES.items():
-        if side == open_:
+        if side == open_ and not closed:
             continue
         # each window glazed: a pane of daylight (dark at night) in the wall's middle, its sash and bars over it
         # (12-04: a room's windows were holes in its walls, black, with nothing in them, and nobody saw a window)
@@ -1093,7 +1104,7 @@ def room(o, p):
                                  "kelvin": 6200, "shadows": True})
         # each doorway with its door in it, closed (unless "open"): a leaf set a little into the wall, in the plan's
         # door material or the wall's (12-04: the quarters' sealed door was a black hole in the wall)
-        for g in p.get("doors") or []:
+        for g in doors:
             if not isinstance(g, dict) or g.get("side") != side or g.get("open"):
                 continue
             a, gw, gh = float(g.get("at_m") or 0.0), float(g.get("width_m") or 1.2), float(g.get("height_m") or 2.0)
@@ -1130,8 +1141,10 @@ def room(o, p):
             um = (u0 + u1) / 2
             size = [u1 - u0, t, z1 - z0] if ny else [t, u1 - u0, z1 - z0]
             # (the shell shades nothing: the stage is lit through it, as a film set's is)
+            # (the wall the place is seen through is in no camera's way: one stands beyond it, as beyond the
+            # stage's edge before, and has it hidden for its picture)
             o.box(f"{n}_wall_{side}", [mid[0] + along[0] * um, mid[1] + along[1] * um, c[2] + z0], size,
-                  mat or (low[0] if low and z1 <= low[1] + 1e-6 else wall), shadow=False)
+                  mat or (low[0] if low and z1 <= low[1] + 1e-6 else wall), shadow=False, solid=side != open_)
         cuts = sorted((max(-ln / 2, a - gw / 2), min(ln / 2, a + gw / 2), z0, min(h, z0 + gh))
                       for a, gw, z0, gh in gaps.get(side, []))
         u = -ln / 2

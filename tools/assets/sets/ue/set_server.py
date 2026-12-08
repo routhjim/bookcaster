@@ -115,6 +115,11 @@ class Job:
             les.eject_pilot_level_actor()
         except Exception:
             pass
+        for a in getattr(self, "walls_off", []):       # (before the level is saved: a wall is not left hidden)
+            try:
+                a.set_actor_hidden_in_game(False)
+            except Exception:
+                pass
         for a in self.temp:
             try:
                 act.destroy_actor(a)
@@ -140,6 +145,22 @@ class Job:
         elif ph == "aim":
             for a in self.figs:
                 a.set_actor_hidden_in_game(self.shots[self.i][0] in self.bare)
+            # a wall this camera stands beyond is hidden for its picture: the room is seen through it (its fourth
+            # wall is built, 12-08; the set's middle is the room's)
+            for a in getattr(self, "walls_off", []):
+                a.set_actor_hidden_in_game(False)
+            self.walls_off = []
+            try:
+                cl = self.shots[self.i][1].get_actor_location()
+                for a in act.get_all_level_actors():
+                    if not str(a.get_folder_path()).startswith("Walls/"):
+                        continue
+                    o_ = a.get_actor_bounds(False)[0]
+                    if abs(o_.x) + abs(o_.y) > 50 and (cl.x - o_.x) * o_.x + (cl.y - o_.y) * o_.y > 0:
+                        a.set_actor_hidden_in_game(True)
+                        self.walls_off.append(a)
+            except Exception:
+                self.r.setdefault("walls_off_error", traceback.format_exc()[-300:])
             les.pilot_level_actor(self.shots[self.i][1])
             self.goto("settle")
         elif ph == "settle" and self.waited(j.get("settle_frames", 45)):
