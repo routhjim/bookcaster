@@ -2129,7 +2129,12 @@ def unit_name(book: Path) -> str:
 
 
 # `bookcaster video --flow 3d --rebuild [places|keys]`: the steps of the keys run asked for again
-REBUILD_REDO = {"places": ("spec",), "keys": ("redraw",), "sets": ("spec",), "sheet": ("spec", "sheet")}
+# `--rebuild staging`: the set is kept; the figures are checked (one found wrong is made again), everybody is placed
+# again in the engine and the keys drawn from that. For a change to how people sit, lie or stand: `keys` only
+# draws again over the staging as it stands, and `places` builds the whole set first (12-08: a `keys` run
+# after a seating fix redrew 61 pictures of people still inside a bed)
+REBUILD_REDO = {"places": ("spec",), "keys": ("redraw",), "sets": ("spec",), "sheet": ("spec", "sheet"),
+                "staging": ("cast",)}
 # `--rebuild sets`: the places built again as far as their sets and no further (no figures, staging or keys): a
 # sheet of each set's own wide pictures in out/, to judge a place's world in minutes. `--place` names which.
 # `--rebuild sheet`: as `sets`, and each place's drawing drawn again too (else a rebuilt place keeps the drawing its
@@ -2800,7 +2805,8 @@ def main(argv: list[str] | None = None) -> int:
                         "they were finished; the cast's figures and the library's pieces are kept. `--rebuild sets`: "
                         "only as far as the sets, with a sheet of their wide pictures in out/. `--rebuild keys`: "
                         "only the keys are drawn again from the staging as it stands (a picture whose words did not "
-                        "change is kept). A place's drawing (its world sheet) is kept through every rebuild; "
+                        "change is kept; nobody is moved). `--rebuild staging`: the set is kept, its people are placed "
+                        "again in it and their keys drawn again. A place's drawing is kept through every rebuild; "
                         "`--rebuild sheet` draws it again too")
     s.add_argument("--place", help="3d, with --rebuild: only the place whose name holds these words")
     s.add_argument("--guide", choices=["depth", "full", "pins"],
