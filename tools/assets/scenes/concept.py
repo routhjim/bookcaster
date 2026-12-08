@@ -917,8 +917,34 @@ WHICH_ASK = ("The numbered boxes drawn on this picture mark things in it: {list}
 SERVES_ASK = ("The numbered boxes drawn on this picture mark things in it: {list}. The people of the story use a "
               "{name} in this place, and the drawing was made to show one. Which numbered thing is the one they "
               "would use as the {name}: the same thing under another name or of another make (a cot drawn as a "
-              "padded bench, a chair drawn as a stool)? Answer with that number only, or 0 if none of the marked "
-              "things could serve as it.")
+              "padded bench, a chair drawn as a stool)? Only the numbered things are free: anything else in the "
+              "picture, also another {name}, is a different piece of the story and is not the answer. Answer "
+              "with that number only, or 0 if none of the numbered things could serve as it.")
+LIE_LEAST_M = 1.5          # a thing people sit or lie on, this long, can be lain on
+
+
+def served_by(p: dict, free: list, kinds: dict):
+    """The free drawn thing a piece people lie or sit on is, when no question found it one: a place whose drawing
+    was asked for room for its story has what the story lies and sits on, under whatever name. For a thing to lie
+    on, the longest free thing people sit or lie on that is long enough to lie on; for a seat, the free seat
+    nearest its kind's size. (The quarters' cot, listed a bench 1.8 m long, was twice judged no single bed.)"""
+    need = (kinds.get(p.get("kind")) or {}).get("needs")
+    if need not in ("lie", "seat"):
+        return None
+
+    def kind_of(t):
+        hs = thing_heads(t["name"])
+        return next((v for k, v in kinds.items() if k.replace("_", " ") in hs or
+                     hs & {w for sy in v.get("synonyms") or [] for w in [sy] if " " not in sy}), None)
+    cands = [(t, kind_of(t)) for t in free if not t.get("of")]
+    cands = [(t, k) for t, k in cands if k and k.get("needs") in ("lie", "seat")]
+    if need == "lie":
+        cands = [(t, k) for t, k in cands if float(t.get("said_m") or 0.0) >= LIE_LEAST_M]
+        return max(cands, key=lambda c: float(c[0].get("said_m") or 0.0))[0] if cands else None
+    want = max((kinds.get(p.get("kind")) or {}).get("size_m") or [0.5])
+    cands = [(t, k) for t, k in cands if k.get("needs") == "seat"]
+    return min(cands, key=lambda c: abs(float(c[0].get("said_m") or max(c[1].get("size_m") or [0.5])) - want))[0] \
+        if cands else None
 
 
 def marked(picture: Path, things: list, name: str = "_things") -> Path:
@@ -1255,6 +1281,15 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
         # drawing's things, read from the drawing, is found in it surer than the story's words for them)
         t = next((t for t in things if not t.get("of") and thing_heads(t["name"]) & piece_words(p, kinds)), None)
         if t:
+            t["of"] = p["id"]
+            boxes[p["id"]] = t["box"]
+    for p in pieces:                             # (and what people lie or sit on, by its use and size: served_by)
+        if any(t.get("of") == p["id"] for t in things):
+            continue
+        t = served_by(p, things, kinds)
+        if t:
+            print(f"{p['id']} ({p.get('kind')}): no drawn thing was found to be it; the drawn {t['name']} serves as it",
+                  file=sys.stderr)
             t["of"] = p["id"]
             boxes[p["id"]] = t["box"]
     # a piece no drawn thing is, whose own box (found by its name alone) is made of drawn things' boxes, is those
