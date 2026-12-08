@@ -3593,13 +3593,26 @@ def _head(look: str) -> str:
     return w[-1] if w else ""
 
 
+def not_shown(sp: dict, depth: dict | None) -> set:
+    """The ids of the pieces a place's drawing does not show: the ones its sheet's reading says (depth "unseen"),
+    and a piece the sheet was never looked through for (depth "asked": every piece it was; not a thing taken from the
+    drawing itself, nor the people and the ground, which it is not asked about). (12-07: the stable's plan "barrel"
+    was in no list of its sheet's reading, was neither measured nor unseen, and stood before the bench by the
+    plan's guess, hiding the stool.)"""
+    unseen, asked = set((depth or {}).get("unseen") or []), set((depth or {}).get("asked") or [])
+    if asked:
+        unseen |= {p["id"] for p in sp.get("pieces") or [] if p.get("id") not in asked and not p.get("_drawn")
+                   and not p.get("_measured") and p.get("kind") not in ("bystander", "terrain")}
+    return unseen
+
+
 def named_as_drawn(sp: dict, depth: dict | None) -> dict:
     """A piece the story names that its drawing was not found to show takes the place of an unnamed measured piece
     of its name (its look's head word in that one's look): the one the drawing shows is it, where the drawing
     has it, and the other is left out. (12-05: the stable's "manger" was asked for as a cradle, not found, and kept
     as the story names it; the plan's "left manger trough" was measured where the drawing has it, and the manger
     stood a huge crate at the back by the plan's guess.)"""
-    unseen = set((depth or {}).get("unseen") or [])
+    unseen = not_shown(sp, depth)
     if not unseen:
         return sp
     free = {p["id"] for p in L._unnamed(sp)}
@@ -3627,7 +3640,7 @@ def named_as_drawn(sp: dict, depth: dict | None) -> dict:
 def left_unseen(sp: dict, depth: dict | None) -> dict:
     """The place without the pieces its drawing does not show (depth "unseen", scenes/concept.py sheet_props) and
     the story's words do not name (place_layout._unnamed); the ones left out in "_unseen_left_out"."""
-    unseen = set((depth or {}).get("unseen") or [])
+    unseen = not_shown(sp, depth)
     free = {p["id"] for p in L._unnamed(sp)} if unseen else set()
     gone = [p["id"] for p in sp.get("pieces") or [] if p.get("id") in unseen and p.get("id") in free]
     if not gone:

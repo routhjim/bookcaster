@@ -286,3 +286,12 @@ assert _P.cut_mark(_d / "p2.png", "A forge fire of burning coals") == m_same
 CO.cut(_d / "sheet.png", desk, _d / "p2.png")
 assert not (_d / "p2.name.txt").exists() and _P.cut_mark(_d / "p2.png") == m_same
 print("ok a thing is drawn by the drawing's own name")
+
+# (12-07: a piece whose box went to a thing of another kind, with no drawn thing its own, is unseen: the stable's
+# "barrel" had its amphora's box, was neither measured nor unseen, and was built before the bench by the plan's guess.
+# One a drawn thing is, is not: it stands by the thing that kept the box.)
+_bj = {"unseen": ["w5"], "spec": {"p3": {"box": [0, 0, 1, 1]}, "s4": {"box": [0, 0, 1, 1]}},
+       "things": [{"id": "s9", "of": "p3"}, {"id": "s2", "of": "p6"}],
+       "_spec_kinds": {"p3": "work_piece", "w5": "work_piece", "w9": "work_piece", "p6": "bench", "s4": "work_piece"}}
+assert CO.unseen_in(_bj) == ["w5", "w9"], CO.unseen_in(_bj)
+print("ok a piece left without a box of its own is unseen")

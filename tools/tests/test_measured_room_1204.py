@@ -355,3 +355,16 @@ _pl7 = {"stage_m": [40, 28, 12], "parts": [{"kind": "room", "name": "hangar", "a
 _r7 = [p for p in PB.measured_room(_pl7, _s7, least=(36.0, 24.0))["parts"] if p["kind"] == "room"][0]["size_m"]
 assert abs(_r7[0] - 6.555) < 0.01 and abs(_r7[1] - 7.86) < 0.01, _r7
 print("ok scale by things")
+
+# (12-07: a piece the sheet was never looked through for is not shown by it either: the stable's plan "barrel" was in
+# no list of its sheet's reading and stood before the bench by the plan's guess. The people, the ground, a thing
+# taken from the drawing and a measured piece are not asked about; a sheet read before "asked" was kept says only
+# its unseen.)
+_sp9 = {"pieces": [{"id": "w8", "kind": "work_piece"}, {"id": "w9", "kind": "work_piece"}, {"id": "p3", "kind": "work_piece"},
+                   {"id": "x1", "kind": "bystander"}, {"id": "g1", "kind": "terrain"}, {"id": "s4", "kind": "work_piece", "_drawn": True},
+                   {"id": "p9", "kind": "bench", "phrases": ["on the bench"]}]}
+assert PB.not_shown(_sp9, {"unseen": ["w8"], "asked": ["w8", "p3"]}) == {"w8", "w9", "p9"}
+assert PB.not_shown(_sp9, {"unseen": ["w8"]}) == {"w8"} and PB.not_shown(_sp9, None) == set()
+_l9 = PB.left_unseen(_sp9, {"unseen": ["w8"], "asked": ["w8", "p3"]})
+assert _l9["_unseen_left_out"] == ["w8", "w9"], _l9["_unseen_left_out"]          # (the named bench stays)
+print("ok a piece never asked of the sheet is left out")
