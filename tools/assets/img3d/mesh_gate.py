@@ -9,7 +9,7 @@ slice is separated when the outermost run on that side is not the run that holds
   free   the highest slice, walking up from the hands, of the unbroken stretch of separated slices (a real armpit,
          with the arm out ~40-45 degrees, is at ~0.73 of the height);
   gap    the air between the body's run and the arm's run at elbow height (--elbow, the spread pose's elbow), / H.
-Passes when both sides have free >= --min-free and gap >= --min-gap. One JSON line per figure; exit 1 on any fail.
+Passes when both sides have free >= --min-free and gap >= --min-gap, and the figure has both its feet. One JSON line per figure; exit 1 on any fail.
 Plain numpy over the vertex list (milliseconds; no meshing).
 """
 from __future__ import annotations
@@ -86,6 +86,9 @@ def pocket(xn, zn, sg, cell):
     return float(k_ap * cell), float(w * cell)
 
 
+FEET_BAND, FEET_MIN = 0.06, 20      # (bl_combo.py's own band for the ankles)
+
+
 def gate(P2, min_free, min_gap, elbow, cell=0.004):
     x, z = P2[:, 0], P2[:, 1]
     H = z.max() - z.min()
@@ -151,7 +154,11 @@ def gate(P2, min_free, min_gap, elbow, cell=0.004):
         if by:
             out[side]["by"] = by
         allok &= p
-    out["pass"] = bool(allok)
+    # both feet: the lowest 6 % of the height holds vertices on each side of the body's middle (12-08: a woman's
+    # mesh came with one leg ending at the hem; the fitting, which finds an ankle on each side, stopped on it)
+    low = zn < FEET_BAND
+    out["feet"] = bool((low & (xn < 0)).sum() >= FEET_MIN and (low & (xn > 0)).sum() >= FEET_MIN)
+    out["pass"] = bool(allok and out["feet"])
     return out
 
 

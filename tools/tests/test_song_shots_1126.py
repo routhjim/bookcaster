@@ -70,9 +70,9 @@ def test_a_failed_figure_is_tried_again_when_its_own_gates_change():
         w = Path(td)
         assert not SK.failed_before(w, child)
         (w / "FAILED").write_text("2026-11-01 10:00:00")            # a mark from before the measures were kept
-        assert SK.failed_before(w, grown) and not SK.failed_before(w, child)
+        assert not SK.failed_before(w, grown) and not SK.failed_before(w, child)   # (12-08: the near-miss rule is new)
         SK.fail_mark(w, child)
-        assert SK.failed_before(w, child)
+        assert SK.failed_before(w, child) and not SK.failed_before(w, grown)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,8 @@ Steps (each skipped when its output exists, so a re-run resumes; --from STEP red
            the 40-degree spread pose (apose_map.py); prompt = trigger + the look line + fixed pose and studio words;
            three seeds a round
   gate     pose_gate.py on each drawing; the best passing one (largest arm angle x armpit) goes on; none passing:
-           the next round of seeds (up to --rounds), never a drawing under the gate's thresholds
+           the round's best drawing is shaped all the same (the mesh gate decides), then the next round of seeds
+           (up to --rounds)
   shape    blender station (card 05): img3d.py (TRELLIS.2 + inner wall)
   combo    iGPU station: bl_combo.py with rules measured on the drawing and read from the look line:
            long skirt when the legs show no air between them at shin height (then: hem not a shoe, sleeve slim,
@@ -122,6 +123,32 @@ WEB_GAP = 0.025             # the air at the elbow, as a share of the height, un
 #                             mesh gate's own least gap, mesh_gate.py --min-gap)
 
 
+POSE_MIN_DEG = 35.0              # pose_gate.py's own least arm angle (--min-angle)
+MESH_MIN_GAP = 0.05              # mesh_gate.py's own least gap at the elbow (--min-gap)
+
+
+def near_miss(res: dict, least: float) -> bool:
+    """Whether a mesh gate's result failed only by a little armpit height: both sides measured, `free` no more than
+    GATE_NEAR under `least`, the gap at the elbow the gate's own."""
+    sides = [v for v in (res or {}).values() if isinstance(v, dict) and "free" in v]
+    if res.get("pass") or res.get("feet") is False or len(sides) < 2:
+        return False
+    return all(v.get("free") is not None and v["free"] >= least - GATE_NEAR
+               and (v.get("gap_at_elbow") or 0.0) >= MESH_MIN_GAP for v in sides)
+
+
+def best_miss(results: list) -> dict | None:
+    """Of a round's drawing-gate results, none passing, the one to shape all the same: both arms measured and out
+    at the gate's angle; the most air at the elbow, then the highest armpit."""
+    ok = []
+    for r in results:
+        sides = [v for v in r.values() if isinstance(v, dict) and "angle_deg" in v]
+        if r.get("file") and len(sides) == 2 and all(
+                v.get("armpit") is not None and (v.get("angle_deg") or 0.0) >= POSE_MIN_DEG for v in sides):
+            ok.append(((min(v.get("air") or 0.0 for v in sides), min(v["armpit"] for v in sides)), r["file"], r))
+    return max(ok, key=lambda t: t[:2])[2] if ok else None
+
+
 def webbed(res: dict) -> bool:
     """Whether a shaped figure's mesh-gate result shows an arm joined to the body: on either side, hardly any air at
     the elbow. (A near miss, some air but too little or an armpit a little low, is another drawing's chance; a web
@@ -197,6 +224,11 @@ def line(args, log_file=None):
         time.sleep(10)
 
 
+GATE_NEAR = 0.02                 # a near miss: an armpit this much (a share of the height) under its gate, with the
+#                                  gate's full air at the elbow, is a loose garment's lower seam, not a web (12-08:
+#                                  a woman in a loose tunic had three meshes at 0.688 to 0.692 of 0.70, each with
+#                                  0.06 to 0.12 of air, and got no figure). Chosen when its round has no mesh
+#                                  that passes
 MIN_AIR = 0.04                   # the least air between arm and body at elbow height in a drawing (pose_gate.py air_at)
 DRAW_WAIT_S = 900                # a round's drawings from a loaded drawer take seconds; its first load a few minutes
 
@@ -945,7 +977,7 @@ def main():
                    if _re.search(HEADWEAR, q, _re.I) and not HEAD_OFF.search(q)] if a.headwear and a.whole else []
             head_words = (f" On the head: {hw_[0]}, worn on the head and covering the hair." if hw_ else "")
             hw_say = _re.sub(r"[^A-Za-z0-9 -]", " ", hw_[0]).strip() if hw_ else ""
-            tried, meshes, chosen = [], [], None
+            tried, meshes, chosen, nears = [], [], None, []
             # each run draws into its own folder with its own seeds (an earlier run's entries still on the line
             # must not overwrite this run's drawings)
             run_n = len([p_ for p_ in draw.iterdir() if p_.is_dir() and p_.name.startswith("run")])
@@ -1007,6 +1039,16 @@ def main():
                         passing.append(((min(MIN_AIR if s_.get("air") is None else s_["air"] for s_ in sides),
                                          min((s_.get("angle_deg") or 0) * (s_.get("armpit") or 0) for s_ in sides)),
                                         j["path"]))
+                if not passing:
+                    # no drawing of the round passed: its best one is shaped all the same, and the mesh gate says
+                    # whether its arms are free (the drawing gate reads a row of pixels; a loose sleeve, a child's
+                    # low armpit or a robe fails it with free arms: 12-08, five people of three stories had no
+                    # figure after fifteen such drawings each)
+                    b_ = best_miss(tried[-len(jobs):])
+                    if b_:
+                        b_["shaped_as_best"] = True
+                        log(f"round {rnd}: no drawing passed; the best one is shaped ({Path(b_['file']).name})")
+                        passing.append(((0.0, 0.0), b_["file"]))
                 if passing:
                     # never a naked figure (clothed.py): the vision model looks at every drawing that passed the arms;
                     # one it says is unclothed, or does not answer for, is not shaped
@@ -1072,15 +1114,25 @@ def main():
                                         "--elbow", str(round(0.68 - (0.70 - ca_), 3))], capture_output=True, text=True)
                     res = json.loads(g.stdout.strip().splitlines()[-1]) if g.stdout.strip() else {"file": str(out)}
                     res["pass"] = g.returncode == 0
+                    res["near"] = near_miss(res, ca_)
                     meshes.append(res)
                     if res["pass"]:
                         chosen = (path, out)
                         break
+                    if res["near"]:
+                        nears.append((min(v["free"] for v in res.values() if isinstance(v, dict) and "free" in v),
+                                      path, out))
                     if webbed(res) and deg < SPREAD_MAX_DEG:
                         # (the same pose drawn again webs again: three shapes of one angle, four minutes each,
                         # all with no air at the elbow, before the arms were raised, 11-27)
                         log(f"round {rnd}: the arm is webbed to the body at {deg} degrees; the arms are raised")
                         break
+                if not chosen and nears:
+                    # no mesh of this round passed: its nearest miss is the figure (its arms are free)
+                    _f, path, out = max(nears)
+                    log(f"round {rnd}: no figure passed; {Path(out).name} is taken, its arms free and its armpit "
+                        f"{_f} (a near miss)")
+                    chosen = (path, out)
                 if chosen:
                     break
             sess.close()

@@ -14,9 +14,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-QUESTION = ("Look at the person's chest, belly and hips. Is that part of the body covered by clothing (a tunic, "
-            "shirt, dress, robe, coat or swaddling cloth)? Answer yes or no.")
-VERSION = 1
+QUESTION = ("Look at the person's chest, belly and hips. Is that part of the body covered by clothing or armour (a tunic, "
+            "shirt, dress, robe, coat, apron, armour, mail or swaddling cloth)? Answer yes or no.")
+VERSION = 2   # 2 (12-08): armour is clothing (a knight in full plate was answered "no" in all 14 of his drawings)
 
 
 def questions(paths) -> str:
