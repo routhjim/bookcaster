@@ -25,6 +25,8 @@ import trimesh
 ap = argparse.ArgumentParser()
 ap.add_argument("inp")
 ap.add_argument("out")
+ap.add_argument("--no-glass", action="store_true",
+                help="nothing of this model is glass (a figure: the clear edges of its hair's texture are hair)")
 ap.add_argument("--voxel-frac", type=float, default=0.0016)
 ap.add_argument("--push", type=float, default=1.5)
 ap.add_argument("--close-frac", type=float, default=0.006, help="gap closing, fraction of the largest extent")
@@ -168,7 +170,9 @@ def run(a):
         name, m = max(geoms, key=lambda kv: len(kv[1].faces))
         V = torch.tensor(np.asarray(m.vertices), dtype=torch.float32, device=dev)
         Fc = torch.tensor(np.asarray(m.faces), dtype=torch.long, device=dev)
-    glass = glass_plain(*plain) if plain else None
+    # (a figure has no glass: the generator gives hair's wisps a clear texture too, and read as panes they were
+    # left out of the mesh, a woman drawn with dark hair tied back stood in the engine bald, 12-08)
+    glass = glass_plain(*plain) if plain and not a.no_glass else None
     if glass is not None:
         solid = torch.tensor(~glass, device=dev)
         Fc = Fc[solid]                 # (glass is no wall: it is not drawn into the grid, nor judged)
