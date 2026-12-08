@@ -109,3 +109,18 @@ def test_a_dais_with_nothing_drawn_on_it_stays_as_it_was_made():
                       "p2": T([2, 0], [0.5, 0.5, 0.9], _key=K([0.8, 0.5, 0.9, 0.8], "chair"))}}
     f2, plan2, gone = PB.fit_dais(fit, {"parts": []})
     assert gone == [] and f2 is fit and plan2 == {"parts": []}
+
+
+def test_a_dais_the_drawing_only_speaks_of_is_built_too():
+    fit = {"things": {
+        "p1": T([0.2, 4.9], [1.1, 1.0, 1.9], z=0.46, held="floor", at_wall="back",
+                held_said="FLOOR: it is a chair that stands on the floor (on the low stone platform/step at the back).",
+                _key=K([0.36, 0.2, 0.46, 0.5], "A high-backed wooden throne")),
+        "p4": T([2.0, 1.0], [1.2, 0.5, 0.6], z=0.3, held="floor", held_said="FLOOR: it stands on the floor.",
+                _key=K([0.7, 0.4, 0.9, 0.6], "A heavy oak coffer"))}}
+    plan = {"materials": {"timber": {}, "stone": {}}, "parts": []}
+    f2, plan2, gone = PB.fit_dais(PB.fit_held(fit), plan)
+    assert gone == [] and f2["dais"]["under"] == "p1" and f2["dais"]["steps"] == 2 and f2["things"]["p1"]["z"] == 0.46
+    blocks = [b for b in plan2["parts"] if b.get("_drawn_dais")]
+    assert len(blocks) == 2 and all(b["material"] == "stone" for b in blocks) and f2["things"]["p4"]["z"] == 0.0
+    assert abs(blocks[1]["at"][2] + blocks[1]["size_m"][2] - 0.46) < 0.002

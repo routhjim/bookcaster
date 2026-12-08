@@ -3443,6 +3443,7 @@ def fit_held(fit: dict | None) -> dict | None:
 
 DAIS_STEP_M = 0.30         # each step of a dais stands this far out past the one over it, in front and at its sides
 DAIS_HIGH_M = (0.15, 0.9)  # a dais is no lower and no higher than this
+DAIS_RISE_M = 0.25         # ... and one the drawing only speaks of has a step for each this much of its height
 
 
 def _fit_look(t: dict) -> str:
@@ -3473,12 +3474,23 @@ def fit_dais(fit: dict | None, plan: dict) -> tuple:
     steps = {k: _fit_box(t) for k, t in th.items()
              if set(re.findall(r"[a-z]+", _fit_look(t).split(";")[0].split(",")[0].lower())) & DAIS_WORDS}
     steps = {k: b for k, b in steps.items() if b}
+    said = None
     if not steps:
-        return fit, plan, []
-    y0, y1 = min(b[1] for b in steps.values()), max(b[3] for b in steps.values())
-    x0, x1 = min(b[0] for b in steps.values()), max(b[2] for b in steps.values())
-    on = None
-    for k, t in th.items():
+        # no dais among the drawing's things (it is the room's own, as its floor is), yet the drawing says of a
+        # thing fitted off the floor that it stands on one ("on the low stone platform/step at the back"): the
+        # king's hall drawn again, its throne was set on the bare floor before a dais the list did not hold (12-08)
+        for k, t in th.items():
+            w = set(re.findall(r"[a-z]+", str(t.get("held_said") or "").lower()))
+            was_ = float(((fit.get("set_down") or {}).get(k) or {}).get("from_z") or 0.0)
+            if t.get("held") == "floor" and was_ >= DAIS_HIGH_M[0] and w & (DAIS_WORDS | {"step", "steps"}) \
+                    and min(t["size_m"][:2]) >= APART_THIN_M and (said is None or was_ > said[0]):
+                said = (was_, k, "stone" in w)
+        if said is None:
+            return fit, plan, []
+    y0, y1 = min([b[1] for b in steps.values()] or [0.0]), max([b[3] for b in steps.values()] or [0.0])
+    x0, x1 = min([b[0] for b in steps.values()] or [0.0]), max([b[2] for b in steps.values()] or [0.0])
+    on = (0.0, said[1]) if said else None
+    for k, t in th.items() if steps else ():
         b = _fit_box(t)
         if k in steps or not b or t.get("held") in ("wall", "ceiling", "on") or min(t["size_m"][:2]) < APART_THIN_M:
             continue
@@ -3492,8 +3504,8 @@ def fit_dais(fit: dict | None, plan: dict) -> tuple:
     t = out[k]
     was = float(((fit.get("set_down") or {}).get(k) or {}).get("from_z") or t.get("z") or 0.0)
     high = min(DAIS_HIGH_M[1], max(DAIS_HIGH_M[0], was if was >= DAIS_HIGH_M[0]
-                                   else max(float(th[q]["size_m"][2]) for q in steps)))
-    n = len(steps)
+                                   else max([float(th[q]["size_m"][2]) for q in steps] or [DAIS_HIGH_M[0]])))
+    n = len(steps) or max(1, min(3, round(high / DAIS_RISE_M)))       # (said only: a step for each rise of it)
     # the steps lead into the room: away from the wall the thing stands at, else toward the room's middle from the
     # side it is farther out on (a model's own front is not to be trusted for it: the throne's faced its wall)
     w_ = t.get("at_wall")
@@ -3502,10 +3514,10 @@ def fit_dais(fit: dict | None, plan: dict) -> tuple:
         (-1.0 if (t["xy"][1] if along_y else t["xy"][0]) > 0 else 1.0)
     _, ax, h = _fit_rect(t)
     ex = [sum(abs(ax[i][j]) * h[i] for i in (0, 1)) for j in (0, 1)]      # (its footprint's half sizes, turned)
-    wide = max(max(float(th[q]["size_m"][0]), float(th[q]["size_m"][1])) for q in steps)
+    wide = max([max(float(th[q]["size_m"][0]), float(th[q]["size_m"][1])) for q in steps] or [0.0])
     old = [b for b in plan.get("parts") or [] if b.get("kind") == "block"
            and set(re.findall(r"[a-z]+", str(b.get("name") or "").lower())) & DAIS_WORDS]
-    look = " ".join(_fit_look(th[q]).lower() for q in steps)
+    look = " ".join(_fit_look(th[q]).lower() for q in steps) + (" stone" if said and said[2] else "")
     mats = plan.get("materials") or {}
     mat = next((b.get("material") for b in old if b.get("material")), None) or \
         next((m for m in (("stone",) if "stone" in look else ()) + ("timber", "stone") if m in mats), None) or \
