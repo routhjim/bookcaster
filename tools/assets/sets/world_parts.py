@@ -1012,6 +1012,7 @@ def stalls(o, p):
 
 
 ROOM_WALL_M = 0.35         # how thick a room's walls are
+PARTITION_WALL_M = 0.15    # ... and a wall inside it
 ROOM_BEAM_M = 1.6          # its roof's timbers lie this far apart
 WINDOW_DAY_LM = 2500          # the daylight one window lets into a room (lumens; the period kit's window 1300)
 ROOM_SIDES = {"north": (0, 1), "south": (0, -1), "east": (1, 0), "west": (-1, 0)}
@@ -1156,6 +1157,43 @@ def room(o, p):
             piece(u0, u1, z1, h)                           # over a doorway or a window
             u = u1
         piece(u, ln / 2, 0.0, h)
+    # a wall inside the room, along one of its sides and "inset_m" in from it, with its doorways open in it: the
+    # room narrows there and what lies beyond, out to that side's own wall, is the next room, seen through the
+    # doorway (the user, 12-08: the bedroom's drawing has its right wall come out, an open door in it and a room
+    # behind; "intermediate walls with a final wall further beyond")
+    for k_, q in enumerate(p.get("partitions") or []):
+        if not isinstance(q, dict) or q.get("side") not in ROOM_SIDES:
+            continue
+        nx, ny = ROOM_SIDES[q["side"]]
+        half = d / 2 if ny else w / 2
+        inset = max(0.3, min(2 * half - 0.3, float(q.get("inset_m") or 0.0)))
+        tp = PARTITION_WALL_M
+        ln = w if ny else d
+        mid = [c[0] + nx * (half - inset), c[1] + ny * (half - inset)]
+        along = (1, 0) if ny else (0, 1)
+
+        def part(u0, u1, z0, z1, mat=None, nm=f"{n}_wall_{q['side']}_partition{k_}"):
+            if u1 - u0 < 0.05 or z1 - z0 < 0.05:
+                return
+            if mat is None and low and z0 < low[1] < z1:
+                part(u0, u1, z0, low[1], low[0])
+                part(u0, u1, low[1], z1, wall)
+                return
+            um = (u0 + u1) / 2
+            size = [u1 - u0, tp, z1 - z0] if ny else [tp, u1 - u0, z1 - z0]
+            o.box(nm, [mid[0] + along[0] * um, mid[1] + along[1] * um, c[2] + z0], size,
+                  mat or (low[0] if low and z1 <= low[1] + 1e-6 else wall), shadow=False)
+        cuts = sorted((max(-ln / 2, float(g.get("at_m") or 0.0) - float(g.get("width_m") or 1.0) / 2),
+                       min(ln / 2, float(g.get("at_m") or 0.0) + float(g.get("width_m") or 1.0) / 2),
+                       min(h, float(g.get("height_m") or 2.0))) for g in q.get("doors") or [] if isinstance(g, dict))
+        u = -ln / 2
+        for u0, u1, z1 in cuts:
+            if u0 < u:
+                continue
+            part(u, u0, 0.0, h)
+            part(u0, u1, z1, h)                            # over the doorway
+            u = u1
+        part(u, ln / 2, 0.0, h)
     roof = p.get("roof", "beams")
     if roof != "none":
         across_x = w <= d                                  # the timbers span the room's short way
