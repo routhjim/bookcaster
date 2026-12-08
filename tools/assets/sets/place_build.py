@@ -3441,6 +3441,38 @@ def fit_held(fit: dict | None) -> dict | None:
     return dict(fit, things=out, **({"set_down": down} if down else {}))
 
 
+HEARTH_NEAR_M = 2.5        # a fire the plan put this near a fireplace is that fireplace's fire
+HEARTH_FIRE_K = 0.4        # ... and is this wide against the fireplace's width (its opening holds it)
+
+
+def fire_in_hearth(plan: dict, fit: dict | None) -> dict:
+    """The plan with each of its fires that belongs to a fitted fireplace burning in it: where the fireplace
+    stands by its drawing, as wide as its opening holds. The plan puts a fire by its own guess of the room and
+    builds it a camp fire 0.9 m across; the fireplace is stood by its drawing, and the sitting room's fire burned
+    on the floor boards a pace in front of its grate, a white cone as tall as the mantel (12-08)."""
+    th = (fit or {}).get("things") or {}
+    # (by what its look's first words name, as a plan part is named: a fire fender and a mantel clock are not it)
+    hearths = [t for t in th.values() if kind_word(_fit_look(t).split(";")[0].split(",")[0]) == "fireplace"]
+    if not hearths or not any(b.get("kind") == "fire" for b in plan.get("parts") or []):
+        return plan
+    parts = []
+    for b in plan.get("parts") or []:
+        at = b.get("at")
+        if b.get("kind") != "fire" or not isinstance(at, list) or len(at) < 2:
+            parts.append(b)
+            continue
+        d, t = min(((math.hypot(float(at[0]) - h["xy"][0], float(at[1]) - h["xy"][1]), h) for h in hearths),
+                   key=lambda q: q[0])
+        if d > HEARTH_NEAR_M:
+            parts.append(b)
+            continue
+        wide = max(float(t["size_m"][0]), float(t["size_m"][1]))
+        parts.append(dict(b, at=[round(float(t["xy"][0]), 3), round(float(t["xy"][1]), 3),
+                                 round(float(t.get("z") or 0.0) + 0.1, 3)],
+                          diameter_m=round(min(float(b.get("diameter_m") or 0.9), HEARTH_FIRE_K * wide), 3)))
+    return dict(plan, parts=parts)
+
+
 DAIS_STEP_M = 0.30         # each step of a dais stands this far out past the one over it, in front and at its sides
 DAIS_HIGH_M = (0.15, 0.9)  # a dais is no lower and no higher than this
 DAIS_RISE_M = 0.25         # ... and one the drawing only speaks of has a step for each this much of its height
@@ -3773,6 +3805,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
         print(f"fit: {k_} moved from {m_['from']} to {m_['to']}: it stood in {', '.join(m_['out_of'])}", file=sys.stderr)
     for a_, b_ in (fit or {}).get("stuck") or []:
         print(f"fit: {a_} and {b_} stand in each other and neither has room to move", file=sys.stderr)
+    plan = fire_in_hearth(plan, fit)         # (a fire of a fitted fireplace burns in it, where the drawing has it)
     sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
     was = {p.get("id") for p in sp["pieces"]}
     plan, sp["pieces"] = drawn_openings(plan, sp["pieces"], depth, fit, sp.get("_sheet_png"))
