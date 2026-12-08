@@ -1092,6 +1092,23 @@ VARY = [(0.0, 0.0), (40.0, 0.0), (-40.0, -8.0), (70.0, 5.0), (-70.0, 0.0)]   # (
 INSERT_CLEAR_M = 1.0      # an empty shot's camera stands this far clear of the standing things it is not on
 
 
+INSERT_SEEN = 0.6         # the share of a great thing's breadth an empty shot's picture holds
+
+
+def insert_reach(thing: dict | None, u: list, dd: float, d: float, kind: str) -> float:
+    """How far from its thing's middle an empty shot's camera stands, the way `u`: the framing's distance `dd`, and
+    for a great thing (a building, a long wall of shelves) no nearer than clear of its own side and far enough to
+    hold INSERT_SEEN of its breadth; a try nearer than the framing's own `d` comes nearer by as much. (12-08: three
+    shots of a forge stood 2.6 and 4 m from the middle of a building ten metres long: each key was its wall.)"""
+    hf = (thing or {}).get("half") or []
+    if len(hf) < 2:
+        return dd
+    side = abs(u[0]) * float(hf[0]) + abs(u[1]) * float(hf[1])            # the box's reach toward the camera
+    broad = abs(u[1]) * float(hf[0]) + abs(u[0]) * float(hf[1])           # ... and across its view
+    off = max(INSERT_CLEAR_M, INSERT_SEEN * broad / (18.0 / FOCAL.get(kind, 50)))
+    return max(dd, side + off * dd / d)
+
+
 def insert_camera(sh: dict, things: list, set_named: dict, room: list, name: str, sid: str,
                   walls: bool = True) -> dict:
     """A camera for a shot with nobody of the cast in it: on the set's thing the shot's words name (its own name,
@@ -1143,7 +1160,8 @@ def insert_camera(sh: dict, things: list, set_named: dict, room: list, name: str
             for da in (0, 20, -20, 40, -40, 60, -60, 90, -90):
                 ca, sa = math.cos(math.radians(da)), math.sin(math.radians(da))
                 u = [v[0] * ca - v[1] * sa, v[0] * sa + v[1] * ca]
-                q = [c[0] + u[0] * dd, c[1] + u[1] * dd]
+                rr = insert_reach(best[1] if best else None, u, dd, d, kind)
+                q = [c[0] + u[0] * rr, c[1] + u[1] * rr]
                 if abs(q[0]) > W or abs(q[1]) > D or not clear_of_fixtures(q, rest, gap):
                     continue
                 if gap > 0.05 and not all(clear_of_fixtures([q[0] + (c[0] - q[0]) * k / 8, q[1] + (c[1] - q[1]) * k / 8],
@@ -1155,7 +1173,8 @@ def insert_camera(sh: dict, things: list, set_named: dict, room: list, name: str
                 break
         if p:
             break
-    p = p or [max(-W, min(W, c[0] + v[0] * d)), max(-D, min(D, c[1] + v[1] * d)), 1.5]
+    rr = insert_reach(best[1] if best else None, v, d, d, kind)
+    p = p or [max(-W, min(W, c[0] + v[0] * rr)), max(-D, min(D, c[1] + v[1] * rr)), 1.5]
     return {"name": name, "plan_id": sid, "kind": kind, "subject": None, "speaker": None, "show": None,
             "listed": None, "shot_kind": sh.get("kind"), "insert": True, "position": [round(x, 3) for x in p],
             "target": [round(c[0], 3), round(c[1], 3), round(max(0.5, top * 0.7), 3)],
