@@ -2292,6 +2292,15 @@ def release_scene():
                        capture_output=True, text=True)
 
 
+def write_record(odir, master: dict) -> None:
+    """The scene's whole record (every camera of every round) written as its result.json, after the kept scene is
+    let go: the editor, letting it go, writes the last render's own record to that file, and written after the
+    whole one it left only the cameras of the last round. (12-08: 73 of 290 staged cameras were in no record, had no
+    guides and so no drawing: 65 shots of one story had no key and no reason.)"""
+    release_scene()
+    (Path(odir) / "result.json").write_text(json.dumps(master, indent=1))
+
+
 def run_scene(spec_path, cams=None):
     # the scene is kept posed in the editor between this run's rounds (ue/scene_job.py run): a round that only
     # tries other cameras renders them and nothing else. A round that moves or re-poses someone is run whole.
@@ -3005,7 +3014,7 @@ def main():
     for sh in master["shots"]:
         sh["staged_facts"] = {k: v for k, v in report["staged_facts"].items() if v}
     log(f"staged facts: {report['staged_facts']}")
-    (odir / "result.json").write_text(json.dumps(master, indent=1))
+    write_record(odir, master)
     import shutil
     shutil.rmtree(odir / "before_mark", ignore_errors=True)      # (the copies a tried mark was taken back from)
     last = {s_["name"]: s_ for s_ in master["shots"]}.get(spec["cameras"][-1]["name"]) or {}

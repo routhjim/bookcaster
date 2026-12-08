@@ -3112,7 +3112,8 @@ class Story:
                             continue
                         a = {"path": str(alt[0])}
                         flag["dark_replaced"] = f"the pick was nearly black ({lum:.1f}): {alt[0].name}"
-                rows.append({"shot": c["plan_id"], "key": bool(a), "why": (a or {}).get("fails") or "", **flag})
+                rows.append({"shot": c["plan_id"], "key": bool(a), "why": (a or {}).get("fails") or (
+                    "" if a else "staged, but no drawing of it was made"), **flag})
                 if not a:
                     continue
                 shutil.copy2(a["path"], self.keys / f"{c['plan_id']}_s0.png")
