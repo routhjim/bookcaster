@@ -3371,7 +3371,33 @@ def flat_on_wall(fit: dict | None, depth: dict | None) -> dict | None:
     out = {}
     for k, t in fit["things"].items():
         out[k] = t
-        if not (t.get("flat") and t.get("at_wall")) or float(t.get("iou") or 1.0) >= FLAT_FIT_LEAST or not t.get("_key"):
+        # ... and a doorway or a window its fit stood off every wall: it is in a wall whatever its model came out
+        # as (seen along its wall, the bedroom's doorway was fitted 1.3 m out in the room and built a frame
+        # standing on the floor boards, 12-08)
+        head_ = _fit_look(t).split(";")[0].split(",")[0].lower()
+        opening = not t.get("at_wall") and bool(OPENING_NAME.search(head_) or WINDOW_NAME.search(head_))
+        if not t.get("_key") or not (opening or (t.get("flat") and t.get("at_wall")
+                                                 and float(t.get("iou") or 1.0) < FLAT_FIT_LEAST)):
+            continue
+        if opening:
+            # an opening fitted out in the room is in the wall nearest where it was fitted, moved straight to it:
+            # there along the wall, that wide and tall, square to it. (Its box read onto a wall, as a flat thing's
+            # is, went wrong in a room drawn from a corner: the bedroom's doorway came out 2.8 m wide past the
+            # room's end)
+            if not W or not D:
+                continue
+            x_, y_ = float(t["xy"][0]), float(t["xy"][1])
+            side_ = min((("north", D / 2 - y_), ("west", x_ + W / 2), ("east", W / 2 - x_)), key=lambda q: q[1])[0]
+            sx, sy, sz = (float(v) for v in t["size_m"][:3])
+            wide, thin = max(sx, sy), min(sx, sy)
+            n = WALL_FACING[side_]
+            xy = [x_, D / 2 - thin / 2] if side_ == "north" else \
+                [(-W / 2 + thin / 2) if side_ == "west" else (W / 2 - thin / 2), y_]
+            thin_y = sy <= sx
+            facing = n if thin_y else [-n[1], n[0]]
+            out[k] = dict(t, xy=[round(v, 3) for v in xy], facing=facing,
+                          yaw_deg=round(math.degrees(math.atan2(facing[0], -facing[1])) % 360, 1),
+                          at_wall={"north": "back", "west": "left", "east": "right"}[side_], _on_wall=True)
             continue
         try:
             r = wall_rect(json.loads(t["_key"])[0], depth)
