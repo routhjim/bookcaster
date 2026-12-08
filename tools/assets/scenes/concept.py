@@ -909,6 +909,18 @@ WHICH_ASK = ("The numbered boxes drawn on this picture mark things in it: {list}
              "{name}? Answer with that number only, or 0 if none of the marked things is it.")
 
 
+# asked of a piece no thing was found to be, among the things no piece is yet: by its use, not its make. Its look's
+# words are the plan's and change with every writing of the place ("small cot with thin mattress", then "a
+# freestanding bed on short metal legs with a riveted steel frame"); asked by them twice, the quarters' cot, drawn
+# a low padded bench, was no bed's, and the bed was made from its words and stood in the middle of the floor: a
+# third bed, twice (the user, 12-07 and 12-08)
+SERVES_ASK = ("The numbered boxes drawn on this picture mark things in it: {list}. The people of the story use a "
+              "{name} in this place, and the drawing was made to show one. Which numbered thing is the one they "
+              "would use as the {name}: the same thing under another name or of another make (a cot drawn as a "
+              "padded bench, a chair drawn as a stool)? Answer with that number only, or 0 if none of the marked "
+              "things could serve as it.")
+
+
 def marked(picture: Path, things: list, name: str = "_things") -> Path:
     """The drawing with each of its things' boxes drawn on it and numbered (beside the drawing): what the judge is
     shown to say which thing a piece is."""
@@ -962,7 +974,7 @@ def held_by(picture, things: list, ask) -> dict:
     return out
 
 
-def which_things(picture: Path, ask, pieces: list, things: list) -> dict:
+def which_things(picture: Path, ask, pieces: list, things: list, serves: bool = False) -> dict:
     """{piece id: the number of the drawn thing it is, 0 for none}, asked of the drawing with its things numbered
     in it; a piece with no plain answer is not in it. (Found by its own name alone, a stable's "cradle" was given
     a box round its gate and its manger together and built a third thing there, its plan's "straw pile" the
@@ -976,8 +988,12 @@ def which_things(picture: Path, ask, pieces: list, things: list) -> dict:
         look = re.sub(r";.*$", "", str(p.get("look") or "")).strip()[:120]
         return look if p.get("kind") in ("work_piece", "landmark") and look else \
             f"{str(p.get('kind') or '').replace('_', ' ')} ({look})" if look else str(p.get("kind") or "").replace("_", " ")
+    # (serves: by what it is for, its kind alone; a piece with no kind of its own, a work piece, by its look still)
+    use = lambda p: str(p.get("kind") or "").replace("_", " ") \
+        if p.get("kind") not in ("work_piece", "landmark", None, "") else name(p)        # noqa: E731
     a = ask([{"id": f"_which_{p['id']}", "image": str(pic), "max_new_tokens": 6, "max_side": BOX_SIDE,
-              "ask": {"which": WHICH_ASK.format(list=lst, name=name(p))}} for p in pieces])
+              "ask": {"which": (SERVES_ASK.format(list=lst, name=use(p)) if serves else
+                                WHICH_ASK.format(list=lst, name=name(p)))}} for p in pieces])
     out = {}
     for p in pieces:
         m = re.fullmatch(r"\D{0,12}(\d{1,3})\D{0,3}", str((a.get(f"_which_{p['id']}") or {}).get("which") or "").strip())
@@ -1212,7 +1228,7 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     # stood in front of the bed (the user, 12-07). Asked of six rooms' unseen pieces, only that one found a thing
     left = [p for p in pieces if not any(t.get("of") == p["id"] for t in things)]
     free = [t for t in things if not t.get("of")]
-    again = which_things(picture, ask, left, free) if left and free else {}
+    again = which_things(picture, ask, left, free, serves=True) if left and free else {}
     for p in left:
         n = again.get(p["id"])
         if n and not free[n - 1].get("of"):
