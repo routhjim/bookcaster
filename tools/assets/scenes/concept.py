@@ -1231,6 +1231,13 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     return things
 
 
+def unseen_in(bj: dict) -> list:
+    """The pieces a sheet's boxes (boxes.json) do not show: the ones it says, and every piece asked for that has no
+    box of its own to be measured by and no drawn thing that is it (a sheet read before 12-07 said only the first)."""
+    spec, of = bj.get("spec") or {}, {t.get("of") for t in bj.get("things") or []}
+    return sorted(set(bj.get("unseen") or []) | {k for k in bj.get("_spec_kinds") or {} if k not in spec and k not in of})
+
+
 def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     """{piece id: file}: each piece of a place cut out of the place's own drawn sheet, where the sheet shows it:
     the picture its shape is made from (drawn anew from its words alone, a thing was some such thing, not the one
@@ -1330,7 +1337,12 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
          # (and one given the box of an earlier thing of its kind: drawn once, as that one. 12-05: the forge's plan
          # "stone hearth" had its forge fire's box, was neither measured nor unseen, and stood a second hearth
          # before the camera)
-         "unseen": sorted(p["id"] for p in pieces if not boxes.get(p["id"]) or p["id"] in twins),
+         # (and one whose box went to a thing of another kind, with no drawn thing its own: the stable's "barrel" was
+         # given its amphora's box, was neither measured nor unseen, and stood a barrel before the bench by the
+         # plan's guess, 12-07)
+         "unseen": unseen_in({"unseen": [p["id"] for p in pieces if not boxes.get(p["id"]) or p["id"] in twins],
+                              "spec": {k: 1 for k, b in boxes.items() if b and k not in shared},
+                              "things": things, "_spec_kinds": {p["id"]: 1 for p in pieces}}),
          "spec": {**{k: {"box": b} for k, b in boxes.items() if b and k not in shared},
                   **{t["id"]: {"box": t["box"]} for t in own}},
          "things": things,

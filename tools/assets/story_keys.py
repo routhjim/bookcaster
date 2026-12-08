@@ -1962,9 +1962,10 @@ class Story:
                 # (and the windows': a wall's bare patch is cut clear of them too)
                 dp["boxes"].update({f"_window{i}": w["box"] for i, w in enumerate(bj.get("seen") or []) if w.get("box")})
                 dp["facings"] = bj.get("facing") or {}        # (which way each seat faces, as the drawing has it)
-                dp["unseen"] = bj.get("unseen") or []         # (the pieces the drawing does not show)
-                dp["drawn"] = bj.get("things") or []          # (everything the drawing shows, thing by thing)
                 import concept as _CO_                        # (their sizes as the sheet's lines are read now)
+                dp["unseen"] = _CO_.unseen_in(bj)             # (the pieces the drawing does not show)
+                dp["asked"] = sorted(bj.get("_spec_kinds") or {})      # (every piece the drawing was looked through for)
+                dp["drawn"] = bj.get("things") or []          # (everything the drawing shows, thing by thing)
                 dp["drawn"] = _CO_.said_anew(dp["drawn"], _CO_.things_lines(d / "world_sheet.png"))
             except (OSError, ValueError):
                 pass
