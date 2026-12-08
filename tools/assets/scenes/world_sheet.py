@@ -30,6 +30,11 @@ What the story says of the place: {words}
 Write ONE paragraph of at most {most_words} words that names {least} to {most} separate things of the set, each with
 where it is (near, in the middle distance or far; to the left, in the centre or to the right), what it is made of
 and its colour. A set is BUILT and DRESSED: be generous, a place that is only its bare land is an empty stage.
+The set shows WHOSE place it is: the rank, the wealth and the work of the people it belongs to are seen in how
+large it is, how well it is built and what is hung, carved, laid out, lit and kept there, as such people of that
+period and country had it. The seat of a king or a lord is the grandest room its country and time could build and
+is dressed so (what hangs on its walls and from its timbers, what burns, what is set out for show); a poor
+family's room holds little, worn and mended. Name nothing the place "lacks": only what is there.
 {rules}
 {feel_rule}Everything of the period, nothing later. {middle} No people.
 Reply with the paragraph only.
@@ -76,6 +81,8 @@ def prompt(spec: dict, time: str = "", mood: str = "", period: str = "") -> str:
     if looks:
         words += " Things of the place: " + "; ".join(looks) + "."
     inside = str(s.get("kind") or "") not in ("", "outdoors")
+    if inside and str(s.get("size") or "").strip():          # (a hall told "large" was drawn a room four metres wide)
+        words += f" Its size: {str(s['size']).strip()}."
     return ASK.format(place=s.get("place") or "", words=words, least=LEAST, most=MOST,
                       rules=INSIDE_RULES if inside else OPEN_RULES,
                       middle="The middle of the floor clear, where the people will stand." if inside else
