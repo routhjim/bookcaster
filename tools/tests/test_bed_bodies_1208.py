@@ -128,3 +128,23 @@ def test_the_engine_traces_every_limb_against_the_sets_meshes():
     src = (A / "scenes" / "ue" / "scene_job.py").read_text()
     assert "line_trace_single(world, p, q, unreal.TraceTypeQuery.TRACE_TYPE_QUERY1, True, ignore" in src   # triangles
     assert src.count('["crossings"] = crossings(body, set_pieces()[1])') == 2        # measured, and measured again
+
+
+def test_a_seat_that_stands_off_the_floor_is_that_much_higher():
+    import tempfile
+    from pathlib import Path
+    import seating
+    with tempfile.TemporaryDirectory() as td:
+        lib, sd = Path(td) / "lib", Path(td) / "set"
+        (lib / "prop" / "throne").mkdir(parents=True)
+        sd.mkdir()
+        (lib / "prop" / "throne" / "asset.json").write_text(json.dumps({"seat": {
+            "seat_z_m": 0.544, "arm_z_m": 0.889, "front_y_m": -0.4, "back_y_m": 0.4, "inner_x_m": [-0.45, 0.45]}}))
+        for z in (0.0, 0.633):
+            (sd / "spec.json").write_text(json.dumps({"fixtures": [
+                {"asset": "throne", "name": "chair_p1", "position": [0.0, 4.0, z], "facing": [0, -1]}]}))
+            s = seating.seats(lib, sd)["chair_p1"]
+            assert abs(s["box"]["seat_z_m"] - (0.544 + z)) < 1e-6 and abs(s["box"]["arm_z_m"] - (0.889 + z)) < 1e-6
+            assert seating.own_box(s)["seat_z_m"] == 0.544          # (its figure's seated form: the mesh's own)
+            c = seating.place({"scale": 1.0}, s, seating.fit(None))
+            assert abs(c["body_pose"]["params"]["seat_z_m"] - (0.544 + z)) < 1e-6
