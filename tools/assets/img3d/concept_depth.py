@@ -123,6 +123,51 @@ def frame(n: np.ndarray, d: float):
     return r, fwd, up
 
 
+YAW_MOST_DEG = 40.0        # a drawing's eye is found turned at most this far from square to the room
+YAW_STEP_DEG = 0.5
+YAW_CELL_M = 0.05
+YAW_LEAST_DEG = 2.0        # a turn smaller than this is none
+YAW_GAIN = 1.03            # ... and one is taken only where the room's points line up this much better by it
+
+
+def room_yaw(xy: np.ndarray) -> float:
+    """How far the eye is turned from square to the room (degrees, about the upright): the turn of the floor's
+    frame at which the standing points (x right, y forward on the floor: walls, and the faces of what stands at
+    them) pile up most sharply along both of its axes. A room's walls and nearly all that stands in it run two ways,
+    square to each other; seen from an eye turned by a, they run a off the picture's own right and forward. 0 where
+    there are too few points or no turn lines them up better. (The eye was taken to look straight at the back
+    wall: the sitting room, its eye 11 degrees round, was laid out that much askew, its things off their walls
+    and turned to fill their outlines: the user, 12-08.)"""
+    xy = np.asarray(xy, dtype=float)
+    xy = xy[np.isfinite(xy).all(1)]
+    if len(xy) < 500:
+        return 0.0
+    if len(xy) > 30000:
+        xy = xy[np.random.default_rng(5).choice(len(xy), 30000, replace=False)]
+    x, y = xy[:, 0] - np.median(xy[:, 0]), xy[:, 1] - np.median(xy[:, 1])
+    r = float(np.percentile(np.hypot(x, y), 99)) + YAW_CELL_M
+    edges = np.arange(-r, r + YAW_CELL_M, YAW_CELL_M)
+
+    def lined(a):
+        c, s_ = math.cos(math.radians(a)), math.sin(math.radians(a))
+        hx = np.histogram(x * c + y * s_, bins=edges)[0].astype(float)
+        hy = np.histogram(-x * s_ + y * c, bins=edges)[0].astype(float)
+        return float((hx ** 2).sum() + (hy ** 2).sum())
+    angles = np.arange(-YAW_MOST_DEG, YAW_MOST_DEG + YAW_STEP_DEG / 2, YAW_STEP_DEG)
+    scores = [lined(a) for a in angles]
+    best = float(angles[int(np.argmax(scores))])
+    if abs(best) < YAW_LEAST_DEG or max(scores) < YAW_GAIN * lined(0.0):
+        return 0.0
+    return best
+
+
+def yawed(axes, deg: float):
+    """The room frame's axes turned about the upright by deg: right and forward as the room's own walls run."""
+    r, f, u = axes
+    c, s_ = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return r * c + f * s_, -r * s_ + f * c, u
+
+
 def to_room(p: np.ndarray, axes, d: float) -> np.ndarray:
     r, f, u = axes
     return np.stack([p @ r, p @ f, p @ u + d], -1)
@@ -688,6 +733,12 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
     (things_scale; real_m: {key: how tall the judge says the thing really is})."""
     n, d, fit = fit_floor(pts, mask)
     axes = frame(n, d)
+    # where the eye stands and how it is turned: the frame is the room's own, its walls along its axes
+    q0 = to_room(pts[mask], axes, d)
+    q0 = q0[np.isfinite(q0).all(1)]
+    eye_yaw = 0.0 if open_top else room_yaw(q0[(q0[:, 2] > STAND[0]) & (q0[:, 2] < STAND[1])][:, :2])
+    if eye_yaw:
+        axes = yawed(axes, eye_yaw)
     q = to_room(pts[mask], axes, d)
     q = q[np.isfinite(q).all(1)]
     h_, w_ = pts.shape[:2]
@@ -697,7 +748,7 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
     back = back_wall(cols[:, 1])
     # the back wall's turn from square to the eye: the line its far points make across the floor (12-04: the study's
     # sheet looked into its corner, and a vision question could not tell it from one seen straight on)
-    back_yaw = wall_yaw(cols)
+    back_yaw = wall_yaw(cols) + eye_yaw          # (the eye's whole turn: what is left over after its own is small)
     left, right = float(np.percentile(stand[:, 0], 3)), float(np.percentile(stand[:, 0], 97))
     ceil = float(np.clip(np.percentile(q[:, 2], 97), 2.2, 9.0))
     things, hung, raised = {}, {}, {}
@@ -795,6 +846,7 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
     if keep is not None:
         keep.update(axes=axes, d=d, cx=cx, cy=cy, scale=scale, W=W, D=D, H=H)
     return {"room_m": [round(W, 2), round(D, 2), round(H, 2)], "back_yaw_deg": round(back_yaw, 1),
+            "eye_yaw_deg": round(eye_yaw, 1),
             "eye": [round(-cx * scale, 3), round(-cy * scale, 3), round(d * scale, 3)],
             "things": out, "off_floor": hung, "scale": round(scale, 3), "floor_fit": round(fit, 3)}
 
