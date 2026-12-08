@@ -259,6 +259,25 @@ def _words(s) -> list:
     return [t for t in re.sub(r"[^a-z0-9 ]+", " ", str(s or "").lower().replace("-", " ")).split() if t]
 
 
+def own_name(p: dict) -> str:
+    """What a piece is called in a picture's words: what the story or the picture's judge calls it; else, of a kind
+    that holds any thing (a work piece, a landmark), the name its look begins with; of any other kind, the name its
+    look gives before a colon, when that is not the kind's own ("Oil lamp: small, open clay dish" of a lantern).
+    "" with none. (12-07: every thing a room took from its drawing was "the work piece" in its keys' words, the
+    stable's clay oil lamp "the lantern", and its keys were drawn with a glass lantern.)"""
+    if p.get("called"):
+        return str(p["called"])
+    look, kind = str(p.get("look") or "").strip(), str(p.get("kind") or "").replace("_", " ")
+    m = re.match(r"[^,:;.]+", look)
+    head = re.sub(r"^(?:a|an|the) ", "", " ".join(_words(m.group(0))) if m else "")
+    if not head or len(head.split()) > 5:
+        return ""
+    if kind in ("work piece", "landmark"):
+        return head
+    colon = look[m.end():m.end() + 1] == ":"
+    return head if colon and not set(kind.split()) & set(head.split()) else ""
+
+
 def _name_of(p: dict) -> list:
     """The words a piece is called by: what the story or the picture's judge calls it, else the first clause of its
     look (with_concept writes a picture piece's look as "<its name>; <material, colour>")."""
@@ -1777,8 +1796,8 @@ def export(ctx: Ctx, placed: dict, unmet: list, how: str = "", pks: list | None 
              "yaw_deg": round(math.degrees(math.atan2(q["facing"][1], q["facing"][0])) + 90.0, 2),
              "size_m": q["size_m"], "rect": r3(q["rect"]), "flat": q["flat"], "seat": q["seat"],
              "look": (ctx.pieces.get(pid) or {}).get("look"), "generate": not (q.get("asset") or rec.get("asset"))}
-        if (ctx.pieces.get(pid) or {}).get("called"):
-            d["called"] = ctx.pieces[pid]["called"]
+        if own_name(ctx.pieces.get(pid) or {}):
+            d["called"] = own_name(ctx.pieces[pid])
         if (ctx.pieces.get(pid) or {}).get("_copy_of"):
             d["copy_of"] = ctx.pieces[pid]["_copy_of"]         # (another of a picture piece: its one mesh)
         if pid in ctx.work:
