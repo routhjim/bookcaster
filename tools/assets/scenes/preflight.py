@@ -73,7 +73,7 @@ def spec_why(spec: dict, things: list, people: set) -> list:
         if pr.get("work_fwd_cm") and float(pr["work_fwd_cm"]) > WORK_FAR_CM:
             out.append(f"{gid}: {k} works at {c.get('work_at') or 'a piece'} from {float(pr['work_fwd_cm']):.0f} cm "
                        f"off (past {WORK_FAR_CM:.0f} cm the body folds to reach)")
-        if c.get("position") and not c.get("work_at") and not str((c.get("body_pose") or {}).get("pose") or "").startswith(("sit", "ly")):
+        if c.get("position") and not c.get("work_at") and not str((c.get("body_pose") or {}).get("pose") or "").startswith(("sit", "seat", "ly")):
             inside = next((t for t in solid if _in_box(c["position"], t, -0.05)), None)
             if inside:
                 out.append(f"{gid}: {k} stands inside {str(inside['name']).replace('_', ' ')}")
