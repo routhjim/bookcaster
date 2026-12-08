@@ -243,6 +243,14 @@ AGAINST = {"north": "back", "west": "left", "east": "right"}   # the measure's w
 SQUARE_TO_WALL = False
 
 
+# A thing lying along a wall has its back to that wall and its front to the room: the turn that stands a model's
+# front (its file's -y) away from each wall. Tried all four ways round, a study's cabinet, a thin slice of it at the
+# picture's edge, filled that slice best squashed to under half its width and facing the eye: its shelves faced
+# along the wall it stood on, and it stood out over the armchair beside it (the user, 12-07). An outline cannot
+# tell a thing's front from its back, and its looks seldom can; a wall can.
+INTO_ROOM = {"back": 0.0, "left": math.pi / 2, "right": 3 * math.pi / 2}
+
+
 def yaws_for(ext, pts, walls: dict, against: str | None = None) -> tuple:
     """(the turns tried, the wall a flat thing lies along or None, how deep a thing on a wall may be against its
     span along it or None): all round; a flat thing at a wall, its two faces along that wall. A thing whose seen
@@ -254,14 +262,16 @@ def yaws_for(ext, pts, walls: dict, against: str | None = None) -> tuple:
     w, g = min(gaps.items(), key=lambda t: t[1])
     thin = int(np.argmin(ext[:2]))
     if ext[thin] < FLAT_K * max(ext[1 - thin], ext[2]) and g < FLAT_NEAR_M:
-        base = (0.0 if w == "back" else math.pi / 2) + (math.pi / 2 if thin == 0 else 0.0)
+        if thin == 1:                             # (thin from its front to its back: its front is known)
+            return [INTO_ROOM[w], (INTO_ROOM[w] + math.pi) % (2 * math.pi)], w, None
+        base = (0.0 if w == "back" else math.pi / 2) + math.pi / 2
         return [base % (2 * math.pi), (base + math.pi) % (2 * math.pi)], w, None
     n = 1 if w == "back" else 0                   # (the wall's normal: the room's y for its back, x for a side)
     lo, hi = np.percentile(pts, [5, 95], axis=0)
     span = float(max(hi[1 - n] - lo[1 - n], hi[2] - lo[2]))
     if g < FLAT_NEAR_M and span > 0 and hi[n] - lo[n] < FLAT_K * span:
         deep = max(max(g, 0.0) + 0.5 * float(hi[n] - lo[n]), ON_WALL_K * span) / span
-        return [math.pi / 2 * i for i in range(4)], w, deep
+        return [(INTO_ROOM[w] + math.pi / 2 * i) % (2 * math.pi) for i in range(4)], w, deep
     if against and SQUARE_TO_WALL:
         # a thing the room's measure has against a wall stands square to that wall, its back, front or a side to
         # it: turned to fill an outline half hidden by another thing, a forge's bench stood at 55 degrees to its
@@ -345,6 +355,13 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None, agai
                 k = kh if not (cut["t"] or cut["b"]) else max(kw, kh)
             elif cut["t"] or cut["b"]:
                 k = kw
+                if cut["t"] and not cut["b"] and kh > kw:
+                    # (a thing the picture's top cuts reaches the picture's top: sized by its width alone, a study's
+                    # curtains, their models flared wider than they hang, stood 1.7 and 1.9 m tall under a 2.5 m
+                    # ceiling, their tops in plain view where the drawing has them run out of it (the user, 12-07).
+                    # Made taller as far as a made thing may be, then larger)
+                    zs2 = float(np.clip(zs * kh / kw, 1.0, STRETCH))
+                    k, zs = kw * (zs * kh / kw) / zs2, zs2
             else:
                 # (a made thing's proportions are near the drawn one's, not the same: made a little taller or lower
                 # it fills its box both ways; what is left over tells against this turn)
@@ -386,8 +403,13 @@ def fit(V: View, mk: np.ndarray, glb, walls: dict, zdraw=None, others=None, agai
         if best is None or score > best["score"]:
             best = rec
 
+    # (a thing along a wall, its front known: the turn that faces the room, INTO_ROOM, comes first and is the one
+    # taken; the others only where that one cannot be stood in the picture at all)
+    faced = bool(flat_at) and abs(yaws[0] - INTO_ROOM[flat_at]) < 1e-6
     for yaw in yaws:
         one(yaw)
+        if faced and best is not None:
+            break
     if best is None:
         return None
     if not flat_at and not square:                # (the best turn, then a little either side of it)
