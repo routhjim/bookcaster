@@ -260,6 +260,14 @@ def yaws_for(ext, pts, walls: dict, against: str | None = None) -> tuple:
     c = np.median(pts, 0)
     gaps = {"back": walls["back"] - c[1], "left": c[0] - walls["left"], "right": walls["right"] - c[0]}
     w, g = min(gaps.items(), key=lambda t: t[1])
+    near = [k for k, v in gaps.items() if v < FLAT_NEAR_M]
+    if len(near) > 1:
+        # in a corner two walls are near: the thing is on the one its seen face lies along, the one its points
+        # stand least off. By the nearer alone, a locker's door in a back wall beside the corner was laid along the
+        # side wall, 1.6 m of it into the room across the cot that stands there (12-08)
+        lo_, hi_ = np.percentile(pts, [5, 95], axis=0)
+        w = min(near, key=lambda k: float(hi_[1] - lo_[1]) if k == "back" else float(hi_[0] - lo_[0]))
+        g = gaps[w]
     thin = int(np.argmin(ext[:2]))
     if ext[thin] < FLAT_K * max(ext[1 - thin], ext[2]) and g < FLAT_NEAR_M:
         if thin == 1:                             # (thin from its front to its back: its front is known)
