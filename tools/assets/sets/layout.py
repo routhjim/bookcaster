@@ -13,6 +13,7 @@ into tiles of at most TILE_M so Lumen's surface cache keeps its resolution. Outp
 """
 
 import math
+import re
 
 TILE_M = 8.0
 SIDES = ("north", "south", "east", "west")
@@ -673,7 +674,11 @@ def expand(spec, assets):
         elif k == "box":
             b = el["base"]
             sz = el["size_m"]
-            S.box([b[0], b[1], b[2] + sz[2] / 2], sz, el["material"], f"Boxes/{el.get('name', 'box')}",
+            # (a room shell's wall, door or window piece is filed by its side: a camera beyond that wall has it
+            # hidden for its picture, ue/set_server.py and scenes/ue/scene_job.py)
+            m_ = re.search(r"_(?:wall|door|window)_(north|south|east|west)(?:_|$)", str(el.get("name") or ""))
+            S.box([b[0], b[1], b[2] + sz[2] / 2], sz, el["material"],
+                  f"Walls/{m_.group(1)}/{el['name']}" if m_ else f"Boxes/{el.get('name', 'box')}",
                   yaw=el.get("yaw_deg", 0.0), tile=el.get("tile", True), shadow=el.get("shadow", True))
         elif k == "ground":
             # (a world's far ground or water: its top at z_m, round `center`, out to the horizon)

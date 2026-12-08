@@ -27,12 +27,13 @@ PLAN = {"schema": "world/1", "stage_m": [8, 6, 2.8], "ground": [{"name": "earth"
         "spots": {"p1": {"at": [1.5, 0.5]}}, "night": True}
 
 
-def test_a_room_is_three_walls_its_doorway_its_timbers_and_a_roof_that_shades_nobody():
+def test_a_room_is_its_walls_its_doorway_its_timbers_and_a_roof_that_shades_nobody():
     w = WP.build(PLAN)
     by = {}
     for e in w["structure"]:
         by.setdefault(e["name"], []).append(e)
-    assert "byre_wall_south" not in by and {"byre_wall_north", "byre_wall_east", "byre_wall_west", "byre_floor"} <= set(by)
+    # (12-08: the side it is seen through is a wall too, with a door: tests/test_fourth_wall_1208.py)
+    assert {"byre_wall_south", "byre_wall_north", "byre_wall_east", "byre_wall_west", "byre_floor"} <= set(by)
     north = by["byre_wall_north"]                           # a doorway: wall to each side and over it
     assert len(north) == 3 and any(abs(e["base"][2] - 2.0) < 1e-6 for e in north)
     assert not any(abs(e["base"][0] - 1.0) < 0.6 and e["base"][2] == 0 for e in north)
