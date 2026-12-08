@@ -161,3 +161,19 @@ def test_windows_of_a_room_are_one_height_and_size_and_a_curtain_hangs_at_its_wi
     assert abs(c["size_m"][2] - (top("s12") + PB.DRAPE_OVER_M)) < 0.002 and c["xy"][1] > 0.51 + t["s12"]["size_m"][0] / 2
     assert c["xy"][0] < 2.31                                   # (on the room's side of the window)
     assert fit["things"]["s12"]["z"] == 0.771
+
+
+def test_a_doorway_or_window_fitted_off_every_wall_is_moved_into_the_nearest():
+    depth = {"room_m": [5.86, 7.55, 2.9], "camera": {}}
+    fit = {"things": {
+        "s11": T([1.659, 1.271], [0.966, 0.26, 1.732], z=0.243, yaw=95.0, _key=K([0.8, 0.1, 0.93, 0.7], "doorway, wood trim, brown; Victorian")),
+        "s10": T([1.102, 3.381], [0.84, 0.165, 1.249], z=0.965, _key=K([0.62, 0.1, 0.72, 0.42], "window, wood frame, brown with glass")),
+        "p6": T([0.99, 2.25], [0.53, 0.52, 0.93], _key=K([0.63, 0.43, 0.74, 0.7], "Wooden chair with upholstered seat")),
+        "s12": T([2.8, 3.0], [0.11, 0.49, 1.68], yaw=270.0, at_wall="right", _key=K([0.85, 0.2, 0.9, 0.6], "door, wood, dark brown"))}}
+    r = PB.flat_on_wall(fit, depth)["things"]
+    d = r["s11"]
+    assert d["at_wall"] == "right" and d["_on_wall"] and d["xy"][1] == 1.271 and abs(d["xy"][0] - (2.93 - 0.13)) < 1e-6
+    assert d["size_m"] == [0.966, 0.26, 1.732] and d["facing"] == [-1.0, 0.0] and d["z"] == 0.243      # (its thin way through the wall)
+    w = r["s10"]
+    assert w["at_wall"] == "back" and w["xy"][0] == 1.102 and abs(w["xy"][1] - (3.775 - 0.0825)) < 1e-6 and w["z"] == 0.965
+    assert r["p6"] is fit["things"]["p6"] and r["s12"] is fit["things"]["s12"]      # (a chair; a door already at its wall)
