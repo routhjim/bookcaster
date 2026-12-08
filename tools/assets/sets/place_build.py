@@ -3615,8 +3615,9 @@ def fit_dais(fit: dict | None, plan: dict) -> tuple:
     all as the thing was fitted off the floor, each step out past the one over it toward the room and at its
     sides. The plan's own dais block, guessed from words, gives way to it."""
     th = (fit or {}).get("things") or {}
-    steps = {k: _fit_box(t) for k, t in th.items()
-             if set(re.findall(r"[a-z]+", _fit_look(t).split(";")[0].split(",")[0].lower())) & DAIS_WORDS}
+    # (by what its look's first words name: a "bench near dais east" is a bench. Taken for the dais, it kept the
+    # throne its drawing says stands on a step from getting one, 12-08)
+    steps = {k: _fit_box(t) for k, t in th.items() if _fit_name(t) in DAIS_WORDS}
     steps = {k: b for k, b in steps.items() if b}
     said = None
     if not steps:

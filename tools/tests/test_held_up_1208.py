@@ -177,3 +177,14 @@ def test_a_doorway_or_window_fitted_off_every_wall_is_moved_into_the_nearest():
     w = r["s10"]
     assert w["at_wall"] == "back" and w["xy"][0] == 1.102 and abs(w["xy"][1] - (3.775 - 0.0825)) < 0.001 and w["z"] == 0.965
     assert r["p6"] is fit["things"]["p6"] and r["s12"] is fit["things"]["s12"]      # (a chair; a door already at its wall)
+
+
+def test_a_bench_near_the_dais_is_no_dais():
+    fit = {"things": {
+        "p1": T([-0.63, 4.42], [0.67, 0.86, 1.49], z=0.46, held="floor",
+                held_said="FLOOR: it stands on the floor (on a low stone step/platform of the floor).",
+                _key=K([0.362, 0.201, 0.452, 0.492], "A high-backed wooden throne, dark oak")),
+        "w8": T([1.46, -0.24], [0.29, 0.62, 0.5], _key=K([0.706, 0.626, 0.786, 0.84], "bench near dais east, wood, brown."))}}
+    f2, plan2, gone = PB.fit_dais(PB.fit_held(fit), {"materials": {"stone": {}}, "parts": []})
+    assert gone == [] and f2["dais"]["under"] == "p1" and "w8" in f2["things"] and f2["things"]["p1"]["z"] == 0.46
+    assert len([b for b in plan2["parts"] if b.get("_drawn_dais")]) == 2
