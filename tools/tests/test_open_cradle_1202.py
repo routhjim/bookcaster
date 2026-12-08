@@ -35,7 +35,7 @@ def test_a_roofed_cradle_in_the_library_is_made_again(tmp_path, monkeypatch):
     monkeypatch.setattr(G, "roofed", lambda aid, lib: True)
     monkeypatch.setattr(G, "tiered", lambda aid, lib: False)
     monkeypatch.setattr(G, "_clear", lambda *a: calls.append("clear"))
-    monkeypatch.setattr(G, "_try", lambda req, lib, seed, run, unsourced=False:
+    monkeypatch.setattr(G, "_try", lambda req, lib, seed, run, unsourced=False, last=False:
                         calls.append(("try", seed, unsourced)) or {"asset_id": req["asset_id"], "ok": True})
     monkeypatch.setattr(G, "stale_world", lambda *a: None)
     monkeypatch.setattr(G, "shell_too_big", lambda *a: None)
