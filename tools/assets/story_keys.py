@@ -877,6 +877,14 @@ FLAT_FROM_CUT = False
 FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
 DEPTH_REV = 1              # 1: the back wall where the far points pile up, not past an open doorway
+
+
+def fits_changed(had: dict, have: dict, todo: dict) -> bool:
+    """Whether a room's kept fits (world_sheet_fit.json) are other than they were: a thing fitted now, or one kept
+    before that the drawing has no more (Story.sheet_fit)."""
+    return bool(todo) or set(had) != set(have)
+
+
 SHEET_FIT_REV = 11          # raised when the fitting changes, so each sheet's things are fitted again by it (10: a model is seen by its faces, not its corners alone; 9: a thing against a wall turns freely again; 8: turned end for end where that looks more like the drawing; 7: a thing over another's top stands on it; 6: square as its own footprint lies; 5: a thing against a wall stands square to it; 4: a model in the way of other drawn things loses and is left out; 3: a thing on a wall pressed as deep as its face stands off it)
 SHEET_CUT_REV = 37         # 37: a thing is drawn again in a three-quarter view from a little above, not at the drawing's own angle; 36: a piece left without a drawn thing is asked for again among the things no piece is yet; 35: a cut holds the thing itself (its outline, closed, and what lies under its own arch) and nothing else; 34: a cut's other things are covered where their outlines lie, not their boxes; 33: a piece whose own box is made of drawn things' boxes is those things; 32: every thing boxed five times and its boxes voted on, kept beside the sheet; 31: a cut's mark is its picture alone again; 30: a thing is drawn again by the drawing's own name for it; 29: a thing is drawn without the other things in its cut, said by name, and one up to half of it is covered; 28: one thing asked for with its place; 27: a thing a fifth inside a cut is covered in it; 26: the drawing's things listed anew for building them (concept THINGS_ASK); 25: a cut's other things covered with grey; 24: which drawn thing each piece is, asked of the drawing with its things numbered; 22: a cut holding another thing is used (drawn alone from it); 21: a work piece called a door or hatch measures as a door; 20: of two kinds in one box the bigger keeps it; 19: a thing given an earlier one of its kind's box is unseen (drawn as it); 18: unseen = no box found; 17: the pieces the sheet does not show kept (unseen); 16: a thing above the horizon measured hung (depth); 15: label digits not read as numbers, small boxes kept, whole-picture boxes dropped; 14: 13 reverted (asked by kind again); 12: short group answers asked again; 11: seats' facing asked; 10: 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
 #                            4: every box kept, for the sheet to be measured (12-04)
@@ -1883,8 +1891,12 @@ class Story:
         """Each made thing of a room stood where the room's drawing has it (img3d/sheet_fit.py at the image station:
         its model turned, sized and placed on its own outline in the drawing and on the drawing's points), into
         world_sheet_fit.json, which the set builder stands the things by (sets/place_build.py fitted_pieces,
-        as_fitted). A thing is fitted once for its box in the sheet and its look. -> whether any was fitted now
-        (its size is then its fit's: the pieces are looked through again, and one made at another size made at it)."""
+        as_fitted). A thing is fitted once for its box in the sheet and its look. -> whether the fits changed: any
+        was fitted now, or one fitted before is no thing of the drawing's any more (the things' sizes are their
+        fits' and the room's scale is its things': the pieces are looked through again, and one made at another
+        size made at it. 12-08: the hangar's drawing was read to show its crate no more, the fit kept for it went,
+        the room's scale moved by a sixth with nothing fitted anew, and its set asked for fourteen models at sizes
+        nothing had been made at)."""
         d = self.d(place)
         fitk = getattr(self, "_fit_kept", {}).get(place)
         dep, out, models = d / "world_sheet_depth.json", d / "world_sheet_fit.json", d / "world_sheet_models.json"
@@ -1895,11 +1907,11 @@ class Story:
             return False
         want = json.loads(models.read_text()).get("things") or {}
         try:
-            have = json.loads(fitk.read_text()).get("things") or {}
+            had = json.loads(fitk.read_text()).get("things") or {}
         except (OSError, ValueError):
-            have = {}
+            had = {}
         key = lambda t: json.dumps([t.get("box"), t.get("look")])   # noqa: E731
-        have = {k: t for k, t in have.items() if k in want and t.get("_key") == key(want[k])}
+        have = {k: t for k, t in had.items() if k in want and t.get("_key") == key(want[k])}
         todo = {k: t for k, t in want.items() if k not in have}
         if todo:
             part, tj = d / "world_sheet_fit.part.json", d / "world_sheet_fit.todo.json"
@@ -1916,7 +1928,7 @@ class Story:
             log(f"{place}: {len(got)} of {len(todo)} thing(s) stood on the drawing by their models (world_sheet_fit.log)")
         fitk.write_text(json.dumps({"things": have, "frame": "set"}, indent=1))
         shutil.copy2(fitk, out)
-        return bool(todo)
+        return fits_changed(had, have, todo)
 
     def sheet_yaw(self, place, png):
         """How far a room's sheet turns its back wall from square to the eye (degrees, img3d/concept_depth.py on the
