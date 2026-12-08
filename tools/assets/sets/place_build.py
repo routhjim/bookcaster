@@ -3394,6 +3394,113 @@ def flat_on_wall(fit: dict | None, depth: dict | None) -> dict | None:
     return dict(fit, things=out)
 
 
+APART_TOL_M = 0.10         # fitted things may stand this far into each other's boxes (a chair's seat under a table's edge)
+APART_THIN_M = 0.20        # a thing thinner than this lies on a wall (a curtain, a window): it is in nothing's way
+APART_ROUNDS = 12
+APART_MOVES = 2            # one thing is moved at most this often
+APART_FAR_M = 1.2          # ... and no farther than this
+FIT_APART_FLOOR_M = 0.2    # what is fitted this near the floor stands on it
+
+
+def _fit_rect(t: dict):
+    a = math.radians(float(t.get("yaw_deg") or 0.0))
+    c, s_ = math.cos(a), math.sin(a)
+    return ([float(t["xy"][0]), float(t["xy"][1])], [(c, s_), (-s_, c)], [float(t["size_m"][0]) / 2, float(t["size_m"][1]) / 2])
+
+
+def _fit_into(A, B):
+    """How far two turned rectangles stand into each other, and the way out for the first: (metres, [dx, dy])."""
+    (ca, ax, ha), (cb, bx, hb) = A, B
+    d = (cb[0] - ca[0], cb[1] - ca[1])
+    best = None
+    for u in list(ax) + list(bx):
+        ra = sum(abs(u[0] * ax[i][0] + u[1] * ax[i][1]) * ha[i] for i in (0, 1))
+        rb = sum(abs(u[0] * bx[i][0] + u[1] * bx[i][1]) * hb[i] for i in (0, 1))
+        along = d[0] * u[0] + d[1] * u[1]
+        p = ra + rb - abs(along)
+        if p <= 0:
+            return 0.0, [0.0, 0.0]
+        if best is None or p < best[0]:
+            sg = -1.0 if along >= 0 else 1.0
+            best = (p, [sg * u[0], sg * u[1]])
+    return best
+
+
+def fit_apart(fit: dict | None, room=None) -> dict | None:
+    """The fit with no two standing things in the same space. Each thing is fitted to the drawing by itself
+    (img3d/sheet_fit.py), and nothing kept two of them out of each other: the quarters' cot stood 0.34 m into its
+    locker and the child lying on it lay through the locker's side (the engine's own check named it, 12-08). Two
+    things whose boxes share more than APART_TOL_M, at heights that meet, are moved apart by the shortest way: the
+    smaller one moves, one at a wall along that wall, neither out of the room. Thin things on walls and things
+    that stand on another are left. Each move is said in "moved"."""
+    th = (fit or {}).get("things") or {}
+    if len(th) < 2:
+        return fit
+    out = {k: dict(t) for k, t in th.items()}
+    # what stands on the floor and is no thin thing on a wall; a flat thing along a wall (a locker, a bookcase) is
+    # in the way of others and is not itself moved
+    solid = [k for k, t in out.items() if not t.get("_on_wall") and float(t.get("z") or 0.0) < FIT_APART_FLOOR_M
+             and min(float(v) for v in t["size_m"][:2]) >= APART_THIN_M]
+    area = lambda k: float(out[k]["size_m"][0]) * float(out[k]["size_m"][1])        # noqa: E731
+    moved, stuck = {}, set()
+
+    def inside(t, xy):
+        if not room:
+            return True
+        _, ax, h = _fit_rect(t)
+        ex = [sum(abs(ax[i][j]) * h[i] for i in (0, 1)) for j in (0, 1)]
+        return all(abs(xy[j]) + ex[j] <= float(room[j]) / 2 + 0.02 for j in (0, 1))
+
+    def into(k, m, xy=None):
+        t, u = out[k], out[m]
+        if min(t["z"] + t["size_m"][2], u["z"] + u["size_m"][2]) - max(t["z"], u["z"]) <= APART_TOL_M:
+            return 0.0, [0.0, 0.0]
+        return _fit_into(_fit_rect(dict(t, xy=xy) if xy else t), _fit_rect(u))
+
+    def clear_at(mv, xy):                        # (a move that puts it into a third thing is no way out)
+        return inside(out[mv], xy) and all(into(mv, o, xy)[0] <= APART_TOL_M for o in solid if o != mv)
+
+    for _ in range(APART_ROUNDS):
+        pairs = [(into(k, m), k, m) for i, k in enumerate(solid) for m in solid[i + 1:]
+                 if (k, m) not in stuck and not (out[k].get("flat") and out[m].get("flat"))]
+        pairs = [(p, way, k, m) for (p, way), k, m in pairs if p > APART_TOL_M]
+        if not pairs:
+            break
+        p, way, k, m = max(pairs, key=lambda q: q[0])
+        done = False
+        for mv, sg in sorted(((k, 1.0), (m, -1.0)), key=lambda q: area(q[0])):     # (the smaller one first)
+            t = out[mv]
+            if t.get("flat") or len((moved.get(mv) or {}).get("out_of") or []) >= APART_MOVES:
+                continue
+            w0 = [sg * way[0], sg * way[1]]
+            if t.get("at_wall"):                 # (at a wall: along it, the nearer way out first)
+                al = [1.0, 0.0] if t["at_wall"] == "back" else [0.0, 1.0]
+                first = 1.0 if w0[0] * al[0] + w0[1] * al[1] >= 0 else -1.0
+                ways = [[al[0] * first, al[1] * first], [-al[0] * first, -al[1] * first]]
+            else:
+                ways = [w0, [-w0[1], w0[0]], [w0[1], -w0[0]]]
+            best = None
+            for w in ways:
+                for n in range(1, int(APART_FAR_M / 0.02) + 1):
+                    xy = [round(t["xy"][0] + 0.02 * n * w[0], 3), round(t["xy"][1] + 0.02 * n * w[1], 3)]
+                    if not inside(t, xy):
+                        break
+                    if clear_at(mv, xy):
+                        if best is None or n < best[0]:
+                            best = (n, xy)
+                        break
+            if best:
+                rec = moved.setdefault(mv, {"from": list(t["xy"]), "out_of": []})
+                rec["out_of"].append(m if mv == k else k)
+                rec["to"] = t["xy"] = best[1]
+                done = True
+                break
+        if not done:
+            stuck.add((k, m))
+    return dict(fit, things=out, **({"moved": moved} if moved else {}),
+                **({"stuck": sorted([list(q) for q in stuck])} if stuck else {}))
+
+
 def fitted_pieces(pieces: list, fit: dict | None) -> list:
     """Each piece its fit has (img3d/sheet_fit.py: its made model stood on its outline in the drawing) where that
     stands it, turned so and that big; up off the floor, it hangs at that height."""
@@ -3503,6 +3610,11 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
     sp["pieces"] = not_in_the_way(sp["pieces"] + drawn_pieces(sp, depth, sources), fit)
+    fit = fit_apart(fit, (depth or {}).get("room_m"))      # (no two standing things in the same space)
+    for k_, m_ in ((fit or {}).get("moved") or {}).items():
+        print(f"fit: {k_} moved from {m_['from']} to {m_['to']}: it stood in {', '.join(m_['out_of'])}", file=sys.stderr)
+    for a_, b_ in (fit or {}).get("stuck") or []:
+        print(f"fit: {a_} and {b_} stand in each other and neither has room to move", file=sys.stderr)
     sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
     was = {p.get("id") for p in sp["pieces"]}
     plan, sp["pieces"] = drawn_openings(plan, sp["pieces"], depth, fit, sp.get("_sheet_png"))
