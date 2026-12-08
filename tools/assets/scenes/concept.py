@@ -969,20 +969,21 @@ def marked(picture: Path, things: list, name: str = "_things") -> Path:
     return out
 
 
-HELD_REV = 1
+HELD_REV = 2               # 2: BUILT, a thing built into a wall and reaching the floor
 HELD_ASK = ("The picture is a drawing of a place with some of its things in numbered yellow boxes. Box {n} marks "
             "the {name}. What holds it up? Answer with one of these words first, then a few words of why. "
-            "FLOOR: it stands on the floor (also when its foot is hidden behind another thing, or it stands on a "
-            "low step or platform of the floor). ON: it stands or lies on top of another piece of furniture or "
-            "thing (say which). WALL: it is fixed to a wall or set into it and its bottom is clear of the floor, with "
-            "wall under it (a window, a shelf, a wall lamp). A thing built into a wall that reaches down to the "
-            "floor (a fireplace, a door, a cupboard) is FLOOR. CEILING: it hangs from the ceiling or from a beam.")
-HELD_WORDS = ("floor", "on", "wall", "ceiling")
+            "BUILT: it is built into a wall and reaches down to the floor, a part of that wall (a fireplace, a "
+            "built-in cupboard, a door in its frame). FLOOR: it stands on the floor as a thing of its own (also "
+            "when its foot is hidden behind another thing, or it stands on a low step or platform of the floor). "
+            "ON: it stands or lies on top of another piece of furniture or thing (say which). WALL: it is fixed to "
+            "a wall or set into it and its bottom is clear of the floor, with wall under it (a window, a shelf, a "
+            "wall lamp). CEILING: it hangs from the ceiling or from a beam.")
+HELD_WORDS = ("built", "floor", "on", "wall", "ceiling")
 
 
 def held_by(picture, things: list, ask) -> dict:
     """What holds each of a drawing's things up, asked of the drawing with their boxes numbered on it: -> {id:
-    {"held": "floor" | "on" | "wall" | "ceiling" | None, "a": the answer}}. A thing is fitted to the drawing by
+    {"held": "built" | "floor" | "on" | "wall" | "ceiling" | None, "a": the answer}}. A thing is fitted to the drawing by
     itself and comes out at a height: a bookcase whose foot a desk hides came out 0.7 m up, a throne whose dais
     was made a thin plank 0.6 m up, and the same height is right for a window (12-08). Only the drawing says
     which. An answer that names none of the four says nothing (None), and nothing is moved by it."""
@@ -995,7 +996,7 @@ def held_by(picture, things: list, ask) -> dict:
     out = {}
     for t in things:
         txt = str(a.get(t["id"]) or "").strip()
-        m = re.match(r"\W*(floor|on|wall|ceiling)\b", txt, re.I)
+        m = re.match(r"\W*(built|floor|on|wall|ceiling)\b", txt, re.I)
         out[t["id"]] = {"held": m.group(1).lower() if m else None, "a": txt[:200]}
     return out
 

@@ -53,3 +53,9 @@ if __name__ == "__main__":
     test_the_generators_report_says_which_kinds_were_not_made()
     test_only_those_kinds_are_planned_as_solids()
     print("ok")
+
+
+def test_a_thing_askew_at_a_wall_is_asked_about_too():
+    assert SK.askew({"at_wall": "left", "yaw_deg": 45.0}) and SK.askew({"at_wall": "back", "yaw_deg": 250.0})
+    assert not SK.askew({"at_wall": "left", "yaw_deg": 95.0}) and not SK.askew({"yaw_deg": 45.0})
+    assert not SK.askew({"at_wall": "left", "yaw_deg": 45.0, "flat": True})
