@@ -3431,6 +3431,8 @@ def as_fitted(lay: dict, spec: dict, rec: dict, fit: dict | None) -> list:
         if q is None:
             q = {"id": p["id"], "name": f"{p['kind']}_{p['id']}", "kind": p["kind"], "asset": r["asset"],
                  "size_m": [sx, sy, sz], "flat": False, "seat": False, "look": p.get("look"), "generate": False}
+            if L.own_name(p):                # (called by its own name as any piece is, place_layout.export: a thing
+                q["called"] = L.own_name(p)  # stood by its fit was still "the work piece s2" in its keys' words, 12-08)
             lay["pieces"].append(q)
         for k in ("post_m", "post_at", "on", "on_z_m", "hang", "z_m", "wall"):
             q.pop(k, None)
