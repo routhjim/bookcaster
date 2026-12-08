@@ -201,3 +201,32 @@ def test_a_doorway_far_in_from_its_wall_keeps_its_place_for_a_wall_of_its_own():
     assert d["xy"] == [1.659, 1.271] and d["at_wall"] == "right" and abs(d["_inset_m"] - 1.271) < 0.001 and d["facing"] == [-1.0, 0.0]
     assert "_inset_m" not in r["s9"] and abs(r["s9"]["xy"][0] - (2.93 - 0.1)) < 0.001       # (0.33 m in: its wall's own)
     assert "_inset_m" not in r["s10"] and r["s10"]["at_wall"] == "back"                     # (a window: the room's wall)
+
+
+def test_a_thing_built_into_a_wall_stands_in_it_square_to_it():
+    fit = {"things": {
+        "w2": T([-2.185, 1.867], [1.129, 0.486, 1.041], z=0.234, yaw=45.0, held="built", at_wall="left",
+                _key=K([0.0, 0.25, 0.27, 0.8], "fireplace; Victorian England")),
+        "p1": T([-1.27, 1.53], [1.6, 0.8, 0.85], _key=K([0.22, 0.47, 0.47, 0.83], "large dark mahogany writing desk")),
+        "p3": T([-0.5, 3.6], [1.27, 0.39, 1.68], z=0.7, held="floor", at_wall="back", _key=K([0.27, 0.1, 0.43, 0.47], "bookcase"))}}
+    r = PB.fit_held(fit, [5.58, 7.83, 2.9])
+    f = r["things"]["w2"]
+    assert f["z"] == 0.0 and f["at_wall"] == "left" and f["yaw_deg"] in (90.0, 270.0) and f["facing"] == [1.0, 0.0]
+    assert abs(f["xy"][0] - (-2.79 + 0.243)) < 0.001 and f["xy"][1] == 1.867          # (its back in the wall)
+    assert r["set_down"]["w2"]["into"] == "west" and r["things"]["p3"]["xy"] == [-0.5, 3.6] and r["things"]["p3"]["z"] == 0.0
+    moved = PB.fit_apart(r, [5.58, 7.83, 2.9])
+    assert moved["things"]["w2"]["xy"] == f["xy"]                                      # (and nothing pushes it from there)
+    assert PB.fit_held(fit)["things"]["w2"]["yaw_deg"] == 45.0                          # (no room known: only set down)
+
+
+def test_built_is_one_of_the_answers():
+    import concept as CO
+    import tempfile
+    from pathlib import Path as P_
+    from PIL import Image
+    with tempfile.TemporaryDirectory() as td:
+        pic = P_(td) / "s.png"
+        Image.new("RGB", (32, 24), (50, 50, 50)).save(pic)
+        got = CO.held_by(pic, [{"id": "w2", "name": "fireplace", "box": [0, 0.2, 0.3, 0.8]}],
+                         lambda jobs: {"held": {"w2": "BUILT: it is part of the left wall and reaches the floor."}})
+    assert got["w2"]["held"] == "built" and "BUILT:" in CO.HELD_ASK and CO.HELD_REV == 2

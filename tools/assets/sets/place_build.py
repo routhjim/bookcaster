@@ -3447,20 +3447,40 @@ HELD_ON_M = 0.6            # a thing that stands on another: the other's top is 
 HELD_NEAR_M = 0.15         # ... and it rests on a part of one it is over, or this near
 
 
-def fit_held(fit: dict | None) -> dict | None:
+def fit_held(fit: dict | None, room=None) -> dict | None:
     """The fit with each raised thing held up by what its drawing says holds it (story_keys sheet_held: "held"):
     on the floor, it stands on the floor; on another thing, on the top of the fitted thing under it (the one its
     middle is over, else the nearest whose top is near its foot); on a wall or the ceiling, where it was fitted.
     Unasked or unanswered, where it was fitted. Each move is said in "set_down"."""
     th = (fit or {}).get("things") or {}
-    if not any(t.get("held") in ("floor", "on") for t in th.values()):
+    if not any(t.get("held") in ("floor", "on", "built") for t in th.values()):
         return fit
     out = {k: dict(t) for k, t in th.items()}
     down = {}
     for k, t in out.items():                     # (the floor first: what stands on a thing stands on it where it is)
         z = float(t.get("z") or 0.0)
-        if t.get("held") == "floor" and z > 0.0:
+        if t.get("held") in ("floor", "built") and z > 0.0:
             t["z"], down[k] = 0.0, {"from_z": z, "on": "floor"}
+        if t.get("held") == "built" and room and len(room) >= 2:
+            # built into a wall: its back in that wall, square to it, where it was fitted along it (turned freely
+            # to fill its outline, the sitting room's fireplace stood at 45 degrees out from its wall, a thing of
+            # its own on the floor boards, with the desk against it: the user, 12-08)
+            W_, D_ = float(room[0]), float(room[1])
+            x_, y_ = float(t["xy"][0]), float(t["xy"][1])
+            side = {"back": "north", "left": "west", "right": "east"}.get(t.get("at_wall")) or \
+                min((("north", D_ / 2 - y_), ("west", x_ + W_ / 2), ("east", W_ / 2 - x_)), key=lambda q: q[1])[0]
+            sx, sy = float(t["size_m"][0]), float(t["size_m"][1])
+            deep = min(sx, sy)
+            n = WALL_FACING[side]
+            xy = [x_, D_ / 2 - deep / 2] if side == "north" else \
+                [(-W_ / 2 + deep / 2) if side == "west" else (W_ / 2 - deep / 2), y_]
+            facing = n if sy <= sx else [-n[1], n[0]]
+            new = dict(xy=[round(v, 3) for v in xy], facing=facing,
+                       yaw_deg=round(math.degrees(math.atan2(facing[0], -facing[1])) % 360, 1),
+                       at_wall={"north": "back", "west": "left", "east": "right"}[side])
+            if any(t.get(a_) != v_ for a_, v_ in new.items()):
+                down.setdefault(k, {"from_z": z, "on": "floor"}).update(into=side, from_xy=list(t["xy"]))
+                t.update(new)
     for k, t in out.items():
         if t.get("held") != "on":
             continue
@@ -3661,7 +3681,7 @@ def fit_dais(fit: dict | None, plan: dict) -> tuple:
     on = (0.0, said[1]) if said else None
     for k, t in th.items() if steps else ():
         b = _fit_box(t)
-        if k in steps or not b or t.get("held") in ("wall", "ceiling", "on") or min(t["size_m"][:2]) < APART_THIN_M:
+        if k in steps or not b or t.get("held") in ("wall", "ceiling", "on", "built") or min(t["size_m"][:2]) < APART_THIN_M:
             continue
         over = (min(b[2], x1) - max(b[0], x0)) / max(1e-6, b[2] - b[0])
         if over >= 0.5 and y0 - 0.06 <= b[3] <= y1 and b[1] < y0 and (on is None or b[3] - b[1] > on[0]):
@@ -3789,7 +3809,8 @@ def fit_apart(fit: dict | None, room=None) -> dict | None:
         # (what stands free before what stands at a wall, then the smaller one)
         for mv, sg in sorted(((k, 1.0), (m, -1.0)), key=lambda q: (bool(out[q[0]].get("at_wall")), area(q[0]))):
             t = out[mv]
-            if (t.get("flat") and t.get("at_wall")) or len((moved.get(mv) or {}).get("out_of") or []) >= APART_MOVES:
+            if (t.get("flat") and t.get("at_wall")) or t.get("held") == "built" \
+                    or len((moved.get(mv) or {}).get("out_of") or []) >= APART_MOVES:
                 continue
             w0 = [sg * way[0], sg * way[1]]
             if t.get("at_wall"):                 # (at a wall: along it, the nearer way out first)
@@ -3929,9 +3950,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
     sp["pieces"] = not_in_the_way(sp["pieces"] + drawn_pieces(sp, depth, sources), fit)
-    fit = fit_held(fit)                      # (each raised thing held by what its drawing says holds it)
+    fit = fit_held(fit, (depth or {}).get("room_m"))     # (each raised thing held by what its drawing says holds it)
     for k_, m_ in ((fit or {}).get("set_down") or {}).items():
-        print(f"fit: {k_} was {m_['from_z']} m up with nothing under it: set on {m_['on']}", file=sys.stderr)
+        print(f"fit: {k_} was {m_['from_z']} m up with nothing under it: set on {m_['on']}"
+              + (f", built into the {m_['into']} wall" if m_.get("into") else ""), file=sys.stderr)
     fit = fit_level(fit)                     # (what hangs in a room hangs at one height; a curtain at its window)
     for k_, m_ in ((fit or {}).get("levelled") or {}).items():
         print(f"fit: {k_} hung level with {m_['with']}: {m_['z'][0]} -> {m_['z'][1]} m", file=sys.stderr)

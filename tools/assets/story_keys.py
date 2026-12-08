@@ -57,6 +57,15 @@ sys.path.insert(0, str(HERE / "scenes"))
 import creature as CRE  # noqa: E402
 import wardrobe as WD  # noqa: E402
 
+def askew(t: dict) -> bool:
+    """A fitted thing at a wall that stands out of square with it (by more than 15 degrees) and is no flat thing
+    on it: its drawing is asked whether it is built into that wall (a fireplace turned to fill its outline)."""
+    if not t.get("at_wall") or t.get("flat") or t.get("_on_wall"):
+        return False
+    a = float(t.get("yaw_deg") or 0.0) % 90.0
+    return min(a, 90.0 - a) > 15.0
+
+
 def not_made(gen_log) -> set | None:
     """The kinds of the pieces a place's piece generator could not make, from the report that ends its log (a list
     of {"kind", "ok", "why"}); None when the log holds none to read (then every piece is asked, as before)."""
@@ -2004,8 +2013,8 @@ class Story:
         import concept as _CO_
         d = self.d(place)
         ask = [{"id": k, "name": str(want[k].get("look") or "thing").split(";")[0].split(",")[0][:60], "box": want[k]["box"]}
-               for k, t in have.items() if k in want and want[k].get("box") and float(t.get("z") or 0.0) >= HELD_FROM_M
-               and t.get("held_rev") != _CO_.HELD_REV]
+               for k, t in have.items() if k in want and want[k].get("box") and t.get("held_rev") != _CO_.HELD_REV
+               and (float(t.get("z") or 0.0) >= HELD_FROM_M or askew(t))]
         if not ask:
             return
         tj, out = d / "world_sheet_held.todo.json", d / "world_sheet_held.json"
