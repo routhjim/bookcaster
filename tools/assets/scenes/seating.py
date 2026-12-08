@@ -335,6 +335,15 @@ def seated_variant(library: Path, base: str, seat: dict) -> str | None:
     return best[1]
 
 
+def whole_stance(library: Path, cid: str | None) -> bool:
+    """Whether a seated form is a whole figure posed as it is (img3d/cast_char.py: no clothes settled on a body)."""
+    p = library / "character" / (cid or "") / "character.json"
+    if not cid or not p.exists():
+        return False
+    cj = json.loads(p.read_text())
+    return bool(cj.get("stance")) and (bool(cj.get("whole")) or "the whole figure posed" in str(cj.get("note") or ""))
+
+
 def lap_steps(seat_z_m: float) -> list:
     """Hands resting in the lap, from the character tools' poses_extra.hands_in_lap (SCENES_CHAR_TOOLS)."""
     import importlib.util
@@ -402,7 +411,9 @@ def plan(spec: dict, library: Path) -> dict:
                 # a stance settled for this seat keeps the arms its clothes were settled in (hands on the thighs,
                 # forearms on the arm rests): moved to the lap afterwards, a bulky suit's sleeves sank into its
                 # torso and the redraw drew a man with one arm (11-14). The lap is for a figure with no stance.
-                if not pr.get("action") and not base:     # a start action has the hands (the lap steps ran after it, 11-12)
+                # ... a whole figure's seated form is the figure itself, posed: nothing was settled and nobody else
+                # lays its hands down (the quarters' woman sat on the bunk's edge with both arms held out, 12-08)
+                if not pr.get("action") and (not base or whole_stance(library, spec["characters"][k].get("id"))):
                     pr["steps"] = lap_steps(pr["seat_z_m"]) + list(pr.get("steps") or [])
                 pr.pop("hands")
             spec["characters"][k]["_seat"]["fit"] = fitd

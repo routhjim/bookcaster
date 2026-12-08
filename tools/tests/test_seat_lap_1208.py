@@ -56,3 +56,44 @@ def test_hanging_feet_pass_the_seat_check_lifted_feet_do_not():
     assert not [w for w in SE.check(m(0.74, 0.25), seat, fitd, 0.0)["why"] if "feet" in w]     # they hang
     assert [w for w in SE.check(m(0.95, 0.25), seat, fitd, 0.0)["why"] if "feet" in w]         # knees drawn up
     assert [w for w in SE.check(m(0.74, -0.10), seat, fitd, 0.0)["why"] if "feet" in w]        # under the floor
+
+
+def test_a_whole_figure_seated_has_its_hands_laid_in_its_lap_by_the_scene():
+    import json
+    import sys
+    import tempfile
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets" / "scenes"))
+    import os
+    import seating
+    was = os.environ.get("SCENES_CHAR_TOOLS")
+    os.environ["SCENES_CHAR_TOOLS"] = str(Path(__file__).resolve().parents[1] / "assets" / "characters")
+    try:
+        _whole_lap(seating, json, tempfile)
+    finally:
+        os.environ.pop("SCENES_CHAR_TOOLS") if was is None else os.environ.__setitem__("SCENES_CHAR_TOOLS", was)
+
+
+def _whole_lap(seating, json, tempfile):
+    with tempfile.TemporaryDirectory() as td:
+        lib = Path(td)
+        (lib / "prop" / "bench").mkdir(parents=True)
+        (lib / "prop" / "bench" / "asset.json").write_text(json.dumps({"size_m": [1.2, 0.5, 0.45], "seat": {
+            "seat_z_m": 0.45, "front_y_m": -0.25, "back_y_m": 0.25, "inner_x_m": [-0.6, 0.6], "places": [0.0]}}))
+        (lib / "set" / "room").mkdir(parents=True)
+        (lib / "set" / "room" / "spec.json").write_text(json.dumps({"size_m": [5, 5, 3], "fixtures": [
+            {"asset": "bench", "name": "bench", "position": [0.0, 1.0], "facing": [0, -1]}]}))
+        for cid, extra in (("w", {}), ("w_seated_bench", {"stance": {"base": "w", "seat_asset": "bench"},
+                                                          "seat_asset": "bench", "seat_z_m": 0.45}),
+                           ("m", {}), ("m_seated_bench", {"stance": {"base": "m", "seat_asset": "bench"}, "whole": True,
+                                                          "seat_asset": "bench", "seat_z_m": 0.45})):
+            (lib / "character" / cid).mkdir(parents=True)
+            (lib / "character" / cid / "character.json").write_text(json.dumps(dict({"id": cid}, **extra)))
+        assert seating.whole_stance(lib, "m_seated_bench") and not seating.whole_stance(lib, "w_seated_bench")
+        for base, want in (("m", True), ("w", False)):       # (clothes settled on a body keep the arms they were settled in)
+            spec = {"set": "room", "characters": {"a": {
+                "id": base, "seated_from": base, "seat": "bench", "position": [0, 0], "facing": [0, -1],
+                "body_pose": {"pose": "seated", "params": {"hands": "lap"}}}}}
+            seating.plan(spec, lib)
+            pr = spec["characters"]["a"]["body_pose"]["params"]
+            assert spec["characters"]["a"]["id"] == f"{base}_seated_bench" and "hands" not in pr
+            assert bool(pr.get("steps")) == want

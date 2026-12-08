@@ -1501,7 +1501,7 @@ def main():
                     # (cloth pushed off the seat and off the body under it): on a whole figure it pushed the face
                     # off the hidden head and left a band across it (11-14)
                     b = seating.own_box(seat)
-                    ent = dict(cj0, id=lid, stance={"base": a.id, "pose": "seated", "seat_asset": seat["asset"],
+                    ent = dict(cj0, id=lid, whole=True, stance={"base": a.id, "pose": "seated", "seat_asset": seat["asset"],
                                                     "seat_z_m": b["seat_z_m"], "params": c["body_pose"]},
                                seat_asset=seat["asset"], seat_z_m=b["seat_z_m"],
                                note=f"Seated only, in the set's {name} ({seat['asset']}, seat {b['seat_z_m']} m): "
