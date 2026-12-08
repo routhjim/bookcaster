@@ -376,9 +376,14 @@ def pose_gesture_point(s, p):
     _turn(s, 0.0, p.get("head_deg", 10.0), 0.0)
 
 
+SEAT_THIGH_DROP_CM = 6.0   # a sitter's knee lies at most this far under the hip's own height over the seat
+
+
 def pose_seated(s, p):
     """Hips at seat_z + clearance, knees forward, shins vertical with the feet on the floor at their standing
-    height, the back leaning into the chair back (lean_deg)."""
+    height, the back leaning into the chair back (lean_deg). On a seat higher than the sitter's knee the thighs
+    lie on it and the feet hang clear of the floor (12-08: on a bunk 0.69 m high a woman's feet were kept on the
+    floor, her knees 22 cm under the mattress's top and her thighs down through it)."""
     seat_z = p.get("seat_z_m", 0.45) * 100
     clear = p.get("thigh_clearance_m", 0.10) * 100
     hip = (s.ref_pos["thigh_l"][2] + s.ref_pos["thigh_r"][2]) / 2
@@ -388,7 +393,7 @@ def pose_seated(s, p):
         thigh = s.length(f"thigh_{side}", f"calf_{side}")
         shin = s.length(f"calf_{side}", f"foot_{side}")
         ankle_z = s.ref_pos[f"foot_{side}"][2]
-        knee_z = ankle_z + shin
+        knee_z = max(ankle_z + shin, seat_z + clear - SEAT_THIGH_DROP_CM)
         hz = s.pos[f"thigh_{side}"][2]
         dz = knee_z - hz
         dy = math.sqrt(max(thigh * thigh - dz * dz, 1.0))

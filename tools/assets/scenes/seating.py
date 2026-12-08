@@ -27,6 +27,7 @@ HIP_HALF_M = 0.20        # half the width a seated adult's hips and clothes take
 HIP_BACK_M = 0.16        # hip joint to the chair back when sitting back against it
 TOL_M = 0.03             # how far clothes may press into an arm or the back
 FEET_TOL_M = 0.03
+KNEE_AT_SEAT_M = 0.12         # knees no higher than this over the seat lie on it: feet that hang under them are right
 SEAT_WORDS = ("chair", "sofa", "settee", "stool", "bench", "seat")
 
 
@@ -195,7 +196,11 @@ def check(measured: dict, seat: dict, fitd: dict, place_x: float) -> dict:
     if hy < b["front_y_m"] + 0.12:
         why.append(f"hips {hy:+.2f} m, off the front edge ({b['front_y_m']:+.2f})")
     feet = measured.get("feet_above_floor_m")
-    if feet is not None and abs(feet) > FEET_TOL_M:
+    # (feet that hang over a high seat's edge are as they should be: the knees lie at the seat, ue/pose.py
+    # pose_seated; feet lifted with the knees up, or under the floor, are not)
+    knees = [j[k][2] for k in ("calf_l", "calf_r") if k in j]
+    hang = bool(knees) and feet is not None and feet > 0 and max(knees) <= b["seat_z_m"] + KNEE_AT_SEAT_M
+    if feet is not None and abs(feet) > FEET_TOL_M and not hang:
         why.append(f"feet {feet:+.2f} m off the floor")
     err = [place_x - hx, (b["back_y_m"] - fitd["hip_back_m"]) - hy]
     return {"ok": not why, "why": why, "hips_seat_frame": [round(hx, 3), round(hy, 3), round(hz, 3)],

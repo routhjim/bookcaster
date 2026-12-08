@@ -1486,16 +1486,12 @@ def main():
             made = {}
             for name, seat in S.items():
                 seat = dict(seat, name=name)
-                if long_skirt:      # a dress: upright, hands in the lap
-                    c = {"id": a.id, "position": [0, 0], "facing": [0, -1], "body_pose": {"pose": "seated", "params": {
-                        "lean_deg": 4, "chin_deg": 2, "knee_spread_m": 0.03, "shin_fwd": 0.12}}}
-                else:               # back in the chair, forearms along its arms
-                    c = {"id": a.id, "position": [0, 0], "facing": [0, -1], "body_pose": {"pose": "sit_armchair_relaxed",
-                         "params": {"thigh_clearance_m": 0.1, "lean_deg": 10, "hand_fwd_m": 0.34, "head_deg": -6}}}
+                bp, lap = seat_stance(long_skirt, seat.get("box"))
+                c = {"id": a.id, "position": [0, 0], "facing": [0, -1], "body_pose": bp}
                 c = seating.place(c, seat, seating.fit(cj0))
                 c.pop("_seat", None)
                 pr = c["body_pose"]["params"]
-                if long_skirt:
+                if lap:
                     pr.pop("arm_z_m", None)
                     pr.pop("arm_x_m", None)
                     pr["steps"] = PX.hands_in_lap(pr["seat_z_m"])
@@ -2115,6 +2111,19 @@ def spread_look(look, outer_words=None, headwear=False):
         # (the outer layer with them) rather than none.
         out += ", wearing " + ", ".join(q for q in items if not held.search(q) and not head.search(q))
     return out
+
+
+def seat_stance(long_skirt: bool, box: dict | None) -> tuple:
+    """How a figure sits on a seat, as its body pose, and whether its hands rest in its lap: back in the seat with
+    the forearms along its arm rests where it has them; upright with the hands in the lap in a dress, and on a seat
+    with no arm rests. (A bed's edge, a bench or a stool has nowhere to lay a forearm: the armchair's stance held
+    both arms out over the air, and every key of the quarters drew a woman sitting with her arms spread, 12-08.)"""
+    lap = bool(long_skirt) or not (box or {}).get("arm_z_m")
+    if lap:
+        return {"pose": "seated", "params": {"lean_deg": 4, "chin_deg": 2, "shin_fwd": 0.12,
+                                             "knee_spread_m": 0.03 if long_skirt else 0.07}}, True
+    return {"pose": "sit_armchair_relaxed", "params": {"thigh_clearance_m": 0.1, "lean_deg": 10, "hand_fwd_m": 0.34,
+                                                       "head_deg": -6}}, False
 
 
 def arm_steps(deg):
