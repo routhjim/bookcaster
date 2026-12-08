@@ -3394,8 +3394,56 @@ def flat_on_wall(fit: dict | None, depth: dict | None) -> dict | None:
     return dict(fit, things=out)
 
 
+HELD_ON_M = 0.6            # a thing that stands on another: the other's top is within this of where it was fitted
+HELD_NEAR_M = 0.15         # ... and it rests on a part of one it is over, or this near
+
+
+def fit_held(fit: dict | None) -> dict | None:
+    """The fit with each raised thing held up by what its drawing says holds it (story_keys sheet_held: "held"):
+    on the floor, it stands on the floor; on another thing, on the top of the fitted thing under it (the one its
+    middle is over, else the nearest whose top is near its foot); on a wall or the ceiling, where it was fitted.
+    Unasked or unanswered, where it was fitted. Each move is said in "set_down"."""
+    th = (fit or {}).get("things") or {}
+    if not any(t.get("held") in ("floor", "on") for t in th.values()):
+        return fit
+    out = {k: dict(t) for k, t in th.items()}
+    down = {}
+    for k, t in out.items():                     # (the floor first: what stands on a thing stands on it where it is)
+        z = float(t.get("z") or 0.0)
+        if t.get("held") == "floor" and z > 0.0:
+            t["z"], down[k] = 0.0, {"from_z": z, "on": "floor"}
+    for k, t in out.items():
+        if t.get("held") != "on":
+            continue
+        z = float(t.get("z") or 0.0)
+        best, rests = None, False
+        for m, u in out.items():
+            if m == k or float(u["size_m"][0]) * float(u["size_m"][1]) <= float(t["size_m"][0]) * float(t["size_m"][1]):
+                continue
+            uz = float(u.get("z") or 0.0)
+            top = uz + float(u["size_m"][2])
+            (c, ax, h) = _fit_rect(u)
+            dx, dy = t["xy"][0] - c[0], t["xy"][1] - c[1]
+            lx, ly = dx * ax[0][0] + dy * ax[0][1], dx * ax[1][0] + dy * ax[1][1]
+            off = math.hypot(max(0.0, abs(lx) - h[0]), max(0.0, abs(ly) - h[1]))      # (0: its middle is over it)
+            if off <= HELD_NEAR_M and uz + 0.1 < z < top - 0.03:
+                rests = True                     # (on a part of it under its top: a chair's seat, a shelf's board)
+                break
+            if off <= HELD_ON_M and abs(top - z) <= HELD_ON_M and (best is None or abs(top - z) + off < best[0]):
+                best = (abs(top - z) + off, m, top, c, ax, h, lx, ly)      # (the nearest top, up and across)
+        if best and not rests:
+            _, m, top, c, ax, h, lx, ly = best
+            lx, ly = max(-h[0], min(h[0], lx)), max(-h[1], min(h[1], ly))          # (and over it: not past its edge)
+            xy = [round(c[0] + lx * ax[0][0] + ly * ax[1][0], 3), round(c[1] + lx * ax[0][1] + ly * ax[1][1], 3)]
+            if abs(top - z) > 0.005 or xy != [round(v, 3) for v in t["xy"]]:
+                down[k] = {"from_z": z, "on": m, **({"from_xy": list(t["xy"])} if xy != list(t["xy"]) else {})}
+                t["z"], t["xy"] = round(top, 3), xy
+    return dict(fit, things=out, **({"set_down": down} if down else {}))
+
+
 APART_TOL_M = 0.10         # fitted things may stand this far into each other's boxes (a chair's seat under a table's edge)
 APART_THIN_M = 0.20        # a thing thinner than this lies on a wall (a curtain, a window): it is in nothing's way
+APART_LOW_M = 0.25         # ... and one lower than this lies on the floor (a rug, a fender, a hearth stone)
 APART_ROUNDS = 12
 APART_MOVES = 2            # one thing is moved at most this often
 APART_FAR_M = 1.2          # ... and no farther than this
@@ -3440,7 +3488,7 @@ def fit_apart(fit: dict | None, room=None) -> dict | None:
     # what stands on the floor and is no thin thing on a wall; a flat thing along a wall (a locker, a bookcase) is
     # in the way of others and is not itself moved
     solid = [k for k, t in out.items() if not t.get("_on_wall") and float(t.get("z") or 0.0) < FIT_APART_FLOOR_M
-             and min(float(v) for v in t["size_m"][:2]) >= APART_THIN_M]
+             and min(float(v) for v in t["size_m"][:2]) >= APART_THIN_M and float(t["size_m"][2]) >= APART_LOW_M]
     area = lambda k: float(out[k]["size_m"][0]) * float(out[k]["size_m"][1])        # noqa: E731
     moved, stuck = {}, set()
 
@@ -3462,15 +3510,17 @@ def fit_apart(fit: dict | None, room=None) -> dict | None:
 
     for _ in range(APART_ROUNDS):
         pairs = [(into(k, m), k, m) for i, k in enumerate(solid) for m in solid[i + 1:]
-                 if (k, m) not in stuck and not (out[k].get("flat") and out[m].get("flat"))]
+                 if (k, m) not in stuck and not (out[k].get("flat") and out[k].get("at_wall")
+                                                 and out[m].get("flat") and out[m].get("at_wall"))]
         pairs = [(p, way, k, m) for (p, way), k, m in pairs if p > APART_TOL_M]
         if not pairs:
             break
         p, way, k, m = max(pairs, key=lambda q: q[0])
         done = False
-        for mv, sg in sorted(((k, 1.0), (m, -1.0)), key=lambda q: area(q[0])):     # (the smaller one first)
+        # (what stands free before what stands at a wall, then the smaller one)
+        for mv, sg in sorted(((k, 1.0), (m, -1.0)), key=lambda q: (bool(out[q[0]].get("at_wall")), area(q[0]))):
             t = out[mv]
-            if t.get("flat") or len((moved.get(mv) or {}).get("out_of") or []) >= APART_MOVES:
+            if (t.get("flat") and t.get("at_wall")) or len((moved.get(mv) or {}).get("out_of") or []) >= APART_MOVES:
                 continue
             w0 = [sg * way[0], sg * way[1]]
             if t.get("at_wall"):                 # (at a wall: along it, the nearer way out first)
@@ -3610,6 +3660,9 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     sp["pieces"] = [dict(p, source=str(sources[p["id"]])) if (sources or {}).get(p.get("id")) and not p.get("source")
                     and Path(str(sources[p["id"]])).exists() else p for p in sp["pieces"]]
     sp["pieces"] = not_in_the_way(sp["pieces"] + drawn_pieces(sp, depth, sources), fit)
+    fit = fit_held(fit)                      # (each raised thing held by what its drawing says holds it)
+    for k_, m_ in ((fit or {}).get("set_down") or {}).items():
+        print(f"fit: {k_} was {m_['from_z']} m up with nothing under it: set on {m_['on']}", file=sys.stderr)
     fit = fit_apart(fit, (depth or {}).get("room_m"))      # (no two standing things in the same space)
     for k_, m_ in ((fit or {}).get("moved") or {}).items():
         print(f"fit: {k_} moved from {m_['from']} to {m_['to']}: it stood in {', '.join(m_['out_of'])}", file=sys.stderr)

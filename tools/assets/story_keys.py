@@ -57,6 +57,7 @@ sys.path.insert(0, str(HERE / "scenes"))
 import creature as CRE  # noqa: E402
 import wardrobe as WD  # noqa: E402
 
+HELD_FROM_M = 0.2          # a thing fitted this far off the floor: its drawing is asked what holds it up
 STEPS = ["shots", "spec", "concept", "pieces", "set", "cast", "pass", "stage", "redraw", "keys", "drawn"]
 # a step's rule number, raised when what the step writes changes (done(): an unfinished place runs it again)
 STEP_RULE = {"spec": 5}
@@ -1948,9 +1949,37 @@ class Story:
                 got = {}
             have.update({k: dict(t, _key=key(todo[k])) for k, t in got.items() if k in todo})
             log(f"{place}: {len(got)} of {len(todo)} thing(s) stood on the drawing by their models (world_sheet_fit.log)")
+        self.sheet_held(place, d / "world_sheet.png", want, have)
         fitk.write_text(json.dumps({"things": have, "frame": "set"}, indent=1))
         shutil.copy2(fitk, out)
         return fits_changed(had, have, todo)
+
+    def sheet_held(self, place, png, want: dict, have: dict) -> None:
+        """What holds up each thing its fit stood off the floor, asked of the drawing once for each (scenes/concept.py
+        held_by) and kept with its fit ("held"): the set builder stands it by that (sets/place_build.py fit_held).
+        A question that cannot be asked moves nothing."""
+        import concept as _CO_
+        d = self.d(place)
+        ask = [{"id": k, "name": str(want[k].get("look") or "thing").split(";")[0].split(",")[0][:60], "box": want[k]["box"]}
+               for k, t in have.items() if k in want and want[k].get("box") and float(t.get("z") or 0.0) >= HELD_FROM_M
+               and t.get("held_rev") != _CO_.HELD_REV]
+        if not ask:
+            return
+        tj, out = d / "world_sheet_held.todo.json", d / "world_sheet_held.json"
+        tj.write_text(json.dumps(ask, indent=1))
+        out.unlink(missing_ok=True)
+        seeing("choose", f"held_{self.places[place]['slug']}", d / "world_sheet.log",
+               [VENV_PY, HERE / "scenes" / "concept.py", "--held", png, tj, out])
+        try:
+            got = json.loads(out.read_text())
+        except (OSError, ValueError):
+            log(f"{place}: its drawing was not asked what holds {len(ask)} raised thing(s) up (world_sheet.log)")
+            return
+        for k, r in got.items():
+            if k in have:
+                have[k].update(held=r.get("held"), held_said=r.get("a"), held_rev=_CO_.HELD_REV)
+        log(f"{place}: what holds its raised things up, by its drawing: "
+            + ", ".join(f"{a_['name']} {got.get(a_['id'], {}).get('held')}" for a_ in ask))
 
     def sheet_yaw(self, place, png):
         """How far a room's sheet turns its back wall from square to the eye (degrees, img3d/concept_depth.py on the
