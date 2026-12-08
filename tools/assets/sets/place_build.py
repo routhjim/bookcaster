@@ -3068,6 +3068,7 @@ WINDOW_NAME = re.compile(r"\bwindows?\b")
 FIT_SIDE = {"left": "west", "back": "north", "right": "east"}
 DOORWAY_M = ((0.6, 3.0), (1.6, 3.2))     # a drawn doorway's width and height kept within these
 DOORWAY_DARK = "doorway_dark"            # what stands in it: the dark beyond, set a little into the wall
+DOORWAY_NITS = (8.0, 120.0)              # ... as its drawing shows it, this dim where the drawing has it black .. white
 
 
 WINDOW_M = (0.3, 0.3)                    # a drawn window's width and height, at least
@@ -3269,8 +3270,18 @@ def drawn_openings(plan: dict, pieces: list, depth: dict | None, fit: dict | Non
                       "material": DOORWAY_DARK, "_drawn": p["id"]})
         gone.add(p["id"])
     # (what the drawing shows through a doorway is beyond the room)
-    for d in doors:
+    for i, d in enumerate(doors):
         b = boxes.get(d["_drawn"])
+        # the dark beyond is the drawing's own picture of it, straightened as a window's is: a passage, a door
+        # ajar, the next room's wall (12-07: every doorway was one flat black board in its keys)
+        r = wall_rect(b, depth) if b and sheet else None
+        if r and r["side"] == d["side"]:
+            dest = Path(str(sheet)).parent / "windows" / f"doorway_{i}.png"
+            others = [c_ for k_, c_ in boxes.items() if c_ and k_ != d["_drawn"] and c_ != b
+                      and not str(k_).startswith("_window")]
+            lum = window_picture(sheet, r, dest, b, others)
+            if lum is not None:
+                d["picture"], d["nits"] = str(dest), round(DOORWAY_NITS[0] + (DOORWAY_NITS[1] - DOORWAY_NITS[0]) * lum, 1)
         for p in pieces:
             c = boxes.get(p.get("id"))
             if b and c and p["id"] not in gone and p.get("_drawn") and \

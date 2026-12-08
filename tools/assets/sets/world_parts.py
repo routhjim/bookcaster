@@ -1103,8 +1103,17 @@ def room(o, p):
             else:
                 dy += a
             sz = [gw, DOOR_LEAF_M, min(gh, h)] if ny else [DOOR_LEAF_M, gw, min(gh, h)]
-            o.box(f"{n}_door_{side}", [dx, dy, c[2]], sz, g.get("material") or p.get("door_material") or wall,
-                  shadow=False, solid=False)
+            mat = g.get("material") or p.get("door_material") or wall
+            if g.get("picture"):
+                # a doorway its drawing shows: what lies beyond it is the drawing's own picture of it, dim
+                # (place_build.py drawn_openings), laid on the leaf as a drawn window's is on its pane
+                mat = f"pane_{n}_door_{side}_{len(o.own)}"
+                o.own[mat] = {"preset": "pane", "texture": str(g["picture"]), "nits": float(g.get("nits") or 30.0),
+                              "u_axis": [1.0, 0.0, 0.0] if ny else [0.0, -float(nx), 0.0],
+                              "u0": round(dx - gw / 2 if ny else -(dy + gw / 2) if nx > 0 else dy - gw / 2, 4),
+                              "width_m": round(gw, 4), "top_m": round(c[2] + min(gh, h), 4),
+                              "height_m": round(min(gh, h), 4)}
+            o.box(f"{n}_door_{side}", [dx, dy, c[2]], sz, mat, shadow=False, solid=False)
         ln = (w if ny else d) + 2 * t                       # the wall's length, its corners with it
         mid = [c[0] + nx * (w / 2 + t / 2), c[1] + ny * (d / 2 + t / 2)]
         along = (1, 0) if ny else (0, 1)
