@@ -57,6 +57,17 @@ sys.path.insert(0, str(HERE / "scenes"))
 import creature as CRE  # noqa: E402
 import wardrobe as WD  # noqa: E402
 
+def not_made(gen_log) -> set | None:
+    """The kinds of the pieces a place's piece generator could not make, from the report that ends its log (a list
+    of {"kind", "ok", "why"}); None when the log holds none to read (then every piece is asked, as before)."""
+    try:
+        t = Path(gen_log).read_text()
+        rep = json.loads(t[t.rindex("\n[\n"):])
+        return {str(r.get("kind")) for r in rep if isinstance(r, dict) and not r.get("ok")}
+    except (OSError, ValueError):
+        return None
+
+
 HELD_FROM_M = 0.2          # a thing fitted this far off the floor: its drawing is asked what holds it up
 STEPS = ["shots", "spec", "concept", "pieces", "set", "cast", "pass", "stage", "redraw", "keys", "drawn"]
 # a step's rule number, raised when what the step writes changes (done(): an unfinished place runs it again)
@@ -1785,7 +1796,7 @@ class Story:
         return sh([PY, HERE / "sets" / "place_build.py", d / "place_spec.json", self.places[place]["set"]] + con
                   + drs + sty + sol + srp + list(extra), d / "place_build.log")
 
-    def solid_pieces(self, place) -> int:
+    def solid_pieces(self, place, kinds=None) -> int:
         """The things that stand in a place are built from plain solids by default, indoors and out: each one's
         parts (boxes, bars, balls at real size) are named by the directing model and its shape written from them
         (places/piece_parts.py), so nothing is drawn and no shape model is run for it. -> how many are. A piece
@@ -1802,6 +1813,21 @@ class Story:
         if not tmp.exists():
             log(f"{place}: no piece could be planned as solids (solid_pieces.log); made from their pictures")
             return 0
+        if kinds is not None:
+            # only the pieces that could not be made from their pictures (kinds: theirs). One cot refused, the
+            # quarters' bunk, locker, shelf and table, all made from their pictures, were built from blocks with
+            # it: a red locker and a rail bed in a room drawn grey (12-08)
+            try:
+                kd = {p.get("id"): p.get("kind") for p in
+                      (json.loads((d / "place_spec_c.json").read_text()).get("pieces") or [])}
+                got = {k: v for k, v in json.loads(tmp.read_text()).items() if kd.get(k) in kinds}
+            except (OSError, ValueError, AttributeError):
+                got = None
+            if got is not None:
+                if not got:
+                    tmp.unlink(missing_ok=True)
+                    return 0
+                tmp.write_text(json.dumps(got, indent=1))
         tmp.replace(sp)
         return len(json.loads(sp.read_text()))
 
@@ -2056,7 +2082,7 @@ class Story:
             if not rc:
                 return True
             log(f"{place}: some pieces were not made from their pictures (generate.log); those are built from plain solids")
-        n = self.solid_pieces(place)
+        n = self.solid_pieces(place, not_made(d / "generate.log") if REAL_PROPS else None)
         self._build(place, "--emit", d / "place_spec_c.json")
         rc = sh([PY, HERE / "places" / "generate.py", d / "place_spec_c.json"], d / "generate.log")
         if n:
