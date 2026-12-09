@@ -77,6 +77,7 @@ def not_made(gen_log) -> set | None:
         return None
 
 
+STAGE_SCENE_CHARS = 3000   # how much of a place's shots' own words the director reads to lay its room out
 HELD_FROM_M = 0.2          # a thing fitted this far off the floor: its drawing is asked what holds it up
 STEPS = ["shots", "spec", "concept", "pieces", "set", "cast", "pass", "stage", "redraw", "keys", "drawn"]
 # a step's rule number, raised when what the step writes changes (done(): an unfinished place runs it again)
@@ -2011,9 +2012,53 @@ class Story:
             have.update({k: dict(t, _key=key(todo[k])) for k, t in got.items() if k in todo})
             log(f"{place}: {len(got)} of {len(todo)} thing(s) stood on the drawing by their models (world_sheet_fit.log)")
         self.sheet_held(place, d / "world_sheet.png", want, have)
-        fitk.write_text(json.dumps({"things": have, "frame": "set"}, indent=1))
+        stage = self.sheet_stage(place, want, have)
+        fitk.write_text(json.dumps({"things": have, "frame": "set", **({"stage": stage} if stage else {})}, indent=1))
         shutil.copy2(fitk, out)
         return fits_changed(had, have, todo)
+
+    def sheet_stage(self, place, want: dict, have: dict) -> dict:
+        """Where the director wants the room's loose furniture for the scene played in it (scenes/blocking.py: one
+        closed question a thing, of the directing model, from the room as its drawing has it and the place's shots'
+        own words). -> {thing: {"to", "said"}}, kept with the fit; the set builder moves them (place_build
+        fit_staged). Nothing where it cannot be asked."""
+        d = self.d(place)
+        try:
+            room = json.loads((d / "world_sheet_depth.json").read_text())["room_m"]
+        except (OSError, ValueError, KeyError):
+            return {}
+        name = lambda k: str(want[k].get("look") or "thing").split(";")[0].split(",")[0][:60]      # noqa: E731
+        fixed = lambda t: bool(t.get("held") in ("built", "wall", "ceiling", "on") or t.get("_on_wall")   # noqa: E731
+                               or (t.get("flat") and t.get("at_wall")) or float(t.get("z") or 0.0) >= HELD_FROM_M
+                               or float(t["size_m"][2]) < 0.25)
+        things = [{"id": k, "name": name(k), "xy": t["xy"], "size_m": t["size_m"], "fixed": fixed(t)}
+                  for k, t in have.items() if k in want]
+        said, seen = [], set()
+        for i in self.shots_of(place):
+            s0 = self.plan[i][0]
+            for w in (s0.get("action"), s0.get("moment")):
+                w = " ".join(str(w or "").split())
+                if w and w not in seen:
+                    seen.add(w)
+                    said.append(w)
+        scene = " ".join(said)[:STAGE_SCENE_CHARS]
+        if not scene or not any(not t["fixed"] for t in things):
+            return {}
+        jf, out = d / "world_sheet_stage.todo.json", d / "world_sheet_stage.json"
+        jf.write_text(json.dumps({"room_m": room, "things": things, "scene": scene}, indent=1))
+        out.unlink(missing_ok=True)
+        llm(f"stage_{self.places[place]['slug']}", d / "world_sheet_stage.log", [[
+            PY, HERE / "scenes" / "blocking.py", jf, out, "--cache", d / "cache_blocking"]])
+        try:
+            got = json.loads(out.read_text())
+        except (OSError, ValueError):
+            log(f"{place}: the director was not asked where its furniture should stand (world_sheet_stage.log)")
+            return {}
+        moves = got.get("moves") or {}
+        log(f"{place}: the director, of its furniture for the scene: "
+            + (", ".join(f"{name(k)} {m['said']}" for k, m in moves.items() if k in want) or "all as its drawing has it")
+            + f" ({len(got.get('asked') or {})} asked)")
+        return moves
 
     def sheet_held(self, place, png, want: dict, have: dict) -> None:
         """What holds up each thing its fit stood off the floor, asked of the drawing once for each (scenes/concept.py
