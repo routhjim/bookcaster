@@ -1003,8 +1003,9 @@ def held_by(picture, things: list, ask) -> dict:
 
 FACE_ASK = ("This is a close view of a 3D figure's face. Look at its two eyes, one at a time. Does EACH eye show a "
             "dark iris or pupil? Answer 'both' when both do, 'one' when one eye is blank, white or missing, 'none' "
-            "when neither does, or 'hidden' when the eyes cannot be seen (closed, covered, turned away).")
-FACE_REV = 1
+            "when neither does, or 'hidden' when the eyes cannot be seen (closed, covered, turned away). End your "
+            "reply with the line 'ANSWER: ' and that one word.")
+FACE_REV = 2      # 2 (12-09): a model that reasons aloud was cut off at twelve tokens before its answer: no verdict
 
 
 def face_seen(picture, ask) -> dict:
@@ -1012,11 +1013,13 @@ def face_seen(picture, ask) -> dict:
     none) | None (hidden, or no plain answer), "a": the answer}. The generator that shapes a figure from its
     drawing paints its texture too, and a small girl drawn with two brown eyes came out with one of them blank
     white (the user's figure, 12-09). Nothing checked a made face."""
-    a = ask([{"id": "face", "image": str(picture), "max_new_tokens": 12, "ask": {"eyes": FACE_ASK}}]).get("face") or {}
+    a = ask([{"id": "face", "image": str(picture), "max_new_tokens": 400, "ask": {"eyes": FACE_ASK}}]).get("face") or {}
     txt = str(a.get("eyes") or "").strip()
-    m = re.match(r"\W*(both|one|none|hidden)\b", txt, re.I)
-    w = m.group(1).lower() if m else None
-    return {"eyes": {"both": True, "one": False, "none": False}.get(w), "a": txt[:120], "rev": FACE_REV}
+    # the answer line where there is one (the last), else a reply that is the one word itself
+    ms = re.findall(r"answer\W{0,6}(both|one|none|hidden)\b", txt, re.I)
+    m = re.match(r"\W*(both|one|none|hidden)\W*$", txt, re.I)
+    w = ms[-1].lower() if ms else m.group(1).lower() if m else None
+    return {"eyes": {"both": True, "one": False, "none": False}.get(w), "a": txt[-160:], "rev": FACE_REV}
 
 
 def which_things(picture: Path, ask, pieces: list, things: list, serves: bool = False) -> dict:
