@@ -1,0 +1,42 @@
+"""A made figure's face is looked at: a blank eye has it made again, once (the user's girl, 12-09)."""
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+A = Path(__file__).resolve().parents[1] / "assets"
+sys.path[:0] = [str(A), str(A / "scenes")]
+
+
+def test_the_answer_is_read_plainly():
+    import concept as CO
+    f = lambda txt: CO.face_seen("x.png", lambda rows: {"face": {"eyes": txt}})        # noqa: E731
+    assert f("Both.")["eyes"] is True and f("one - the left eye is white")["eyes"] is False
+    assert f("none")["eyes"] is False and f("hidden")["eyes"] is None and f("I cannot tell")["eyes"] is None
+    assert "one at a time" in CO.FACE_ASK and f("both")["rev"] == CO.FACE_REV
+
+
+def test_a_blank_eye_remakes_the_figure_once_and_then_it_stays():
+    import story_keys as SK
+    w = Path(tempfile.mkdtemp())
+    close = w / "w" / "scenes" / "check_X" / "close.png"
+    close.parent.mkdir(parents=True)
+    close.write_bytes(b"png")
+    asked = []
+
+    def seeing(kind, jid, logf, cmd):
+        asked.append(jid)
+        Path(cmd[-1]).write_text(json.dumps({"eyes": False, "a": "one", "rev": 1}))
+        return 0
+    old, SK.seeing = SK.seeing, seeing
+    try:
+        me = type("K", (), {"whole": True, "FACE_REMAKES": 1})()
+        blank = lambda: SK.Story._face_blank(me, "Lio", w)                     # noqa: E731
+        assert blank() is True and len(asked) == 1 and (w / "face_remakes").read_text() == "1"
+        assert blank() is False and len(asked) == 1                       # (the same view: not asked again; made once)
+        (w / "face_remakes").unlink()
+        Path(close.with_name("face.json")).write_text(json.dumps({"eyes": True, "rev": 1, "of": close.stat().st_mtime_ns}))
+        assert blank() is False and not (w / "face_remakes").exists()     # (both eyes: nothing)
+        assert SK.Story._face_blank(me, "Lio", Path(tempfile.mkdtemp())) is False   # (no close view)
+    finally:
+        SK.seeing = old
