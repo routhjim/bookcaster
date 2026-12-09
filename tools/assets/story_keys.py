@@ -2575,7 +2575,7 @@ class Story:
         if sh(cmd + ["--from", "combo", "--until", "seats"], w / "run.log"):
             log(f"{who}: the fitting again FAILED; see {w / 'run.log'}")
 
-    FACE_REMAKES = 1                 # how often a figure is made again for a blank eye (then it stays, and is said)
+    FACE_REMAKES = 2                 # how often a figure is made again for a blank eye (then it stays, and is said)
 
     def _face_blank(self, name, w) -> bool:
         """Whether a whole figure's face, as the engine shows it close, has an eye blank (scenes/concept.py
@@ -2846,7 +2846,9 @@ class Story:
                 log(f"{name}: {remake}")
                 self._fit_mark(w)
                 # (in place of a figure known to be faulty, the best of a failed run is taken: cast_char --least-webbed)
-                if "glass" in remake:
+                # (a blank eye too: the girl's remake for hers failed its arm gate in all five rounds, as her remake
+                # for her hair had before that flag, and she kept the eye, 12-09)
+                if "glass" in remake or "blank eye" in remake:
                     base = base + ["--least-webbed"]
                 if phased is not None:
                     phased.append({"name": name, "w": w, "base": base, "kind": "sheet"})

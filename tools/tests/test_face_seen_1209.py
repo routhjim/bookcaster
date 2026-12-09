@@ -40,3 +40,8 @@ def test_a_blank_eye_remakes_the_figure_once_and_then_it_stays():
         assert SK.Story._face_blank(me, "Lio", Path(tempfile.mkdtemp())) is False   # (no close view)
     finally:
         SK.seeing = old
+
+
+def test_a_remake_for_a_blank_eye_takes_the_best_of_a_run_that_fails_its_gates():
+    sk = (A / "story_keys.py").read_text()
+    assert 'if "glass" in remake or "blank eye" in remake:' in sk and "FACE_REMAKES = 2" in sk
