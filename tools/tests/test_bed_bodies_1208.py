@@ -212,3 +212,26 @@ def test_a_thick_mattress_is_no_tier_above_a_lower_one():
     assert len(LB.tiers(bed([0.41, 0.79]))) == 1             # (a base and the top of thick bedding 0.38 m over it)
     assert len(LB.tiers(bed([0.47, 1.01]))) == 2             # (a bunk: 0.54 m between its tiers)
     assert len(LB.tiers(bed([0.35, 1.31]))) == 2
+
+
+def test_a_backless_bench_faces_the_side_with_floor_for_the_legs():
+    import tempfile
+    from pathlib import Path
+    import seating
+    seat = {"seat_z_m": 0.52, "front_y_m": -0.18, "back_y_m": 0.22, "inner_x_m": [-0.6, 0.6], "arm_z_m": None,
+            "places": [-0.3, 0.3], "front_asset": [0.0, -1.0]}
+    with tempfile.TemporaryDirectory() as td:
+        lib, sd = Path(td) / "lib", Path(td) / "set"
+        for n, aj in (("bench", {"size_m": [1.2, 0.44, 0.52], "seat": seat}),
+                      ("settle", {"size_m": [1.2, 0.44, 1.1], "seat": seat})):
+            (lib / "prop" / n).mkdir(parents=True)
+            (lib / "prop" / n / "asset.json").write_text(json.dumps(aj))
+        sd.mkdir()
+
+        def front(asset, x, facing):
+            (sd / "spec.json").write_text(json.dumps({"size_m": [4.0, 6.0, 3.0], "fixtures": [
+                {"asset": asset, "name": "s", "position": [x, 0.0], "facing": facing}]}))
+            return [round(v, 2) for v in seating.seats(lib, sd)["s"]["front"]]
+        assert front("bench", -1.75, [-1.0, 0.0]) == [1.0, 0.0]      # (made front to the wall it stands at: turned round)
+        assert front("bench", 0.0, [-1.0, 0.0]) == [-1.0, 0.0]       # (floor on both sides: as it was made)
+        assert front("settle", -1.75, [-1.0, 0.0]) == [-1.0, 0.0]    # (a seat with a back has its own front)
