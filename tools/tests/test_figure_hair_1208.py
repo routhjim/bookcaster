@@ -91,3 +91,14 @@ def test_a_remake_in_place_of_a_faulty_figure_asks_for_the_least_webbed():
     assert '"--least-webbed"' in cc and "if not chosen and a.least_webbed:" in cc
     # ... and it is taken before the run gives up
     assert cc.index("if not chosen and a.least_webbed:") < cc.index('raise RuntimeError(f"no figure passed both gates')
+
+
+def test_a_loose_sleeve_follows_the_arm_and_built_figures_are_fitted_again():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "assets"
+    bc = (root / "img3d" / "bl_combo.py").read_text()
+    # the rule stands after the sleeve tube and before the coat's weights are taken from the torso
+    assert bc.index("sleeve &= ~below | tube") < bc.index('REP["loose_sleeve_verts"]') < bc.index('mask = fig.vertex_groups.new(name="_coat")')
+    assert "d3.object = armo" in bc and "sleeve |= loose" in bc and bc.index("sleeve |= loose") < bc.index("bpy.data.objects.remove(armo)")
+    sk = (root / "story_keys.py").read_text()
+    assert '"sleeve_again")' in sk
