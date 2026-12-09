@@ -2575,6 +2575,43 @@ class Story:
         if sh(cmd + ["--from", "combo", "--until", "seats"], w / "run.log"):
             log(f"{who}: the fitting again FAILED; see {w / 'run.log'}")
 
+    FACE_REMAKES = 1                 # how often a figure is made again for a blank eye (then it stays, and is said)
+
+    def _face_blank(self, name, w) -> bool:
+        """Whether a whole figure's face, as the engine shows it close, has an eye blank (scenes/concept.py
+        face_seen, asked once of each close view and kept beside it), and it has not been made again for that
+        FACE_REMAKES times already. No close view, no plain answer or a question that cannot be asked: no."""
+        if not getattr(self, "whole", True):
+            return False
+        w = Path(w)
+        close = next(iter(sorted((w / "w" / "scenes").glob("check_*/close.png")) or sorted((w / "scenes").glob("check_*/close.png"))), None)
+        if close is None:
+            return False
+        import concept as _CO_
+        fj = close.with_name("face.json")
+        try:
+            got = json.loads(fj.read_text())
+        except (OSError, ValueError):
+            got = {}
+        if got.get("rev") != _CO_.FACE_REV or got.get("of") != close.stat().st_mtime_ns:
+            fj.unlink(missing_ok=True)
+            seeing("choose", f"face_{w.name}", w / "face.log", [VENV_PY, HERE / "scenes" / "concept.py", "--face", close, fj])
+            try:
+                got = dict(json.loads(fj.read_text()), of=close.stat().st_mtime_ns)
+            except (OSError, ValueError):
+                log(f"{name}: its figure's face was not looked at ({w / 'face.log'})")
+                return False
+            fj.write_text(json.dumps(got, indent=1))
+        if got.get("eyes") is not False:
+            return False
+        n = w / "face_remakes"
+        done = int(n.read_text() or 0) if n.exists() else 0
+        if done >= self.FACE_REMAKES:
+            log(f"{name}: its figure's face still has a blank eye after {done} remake(s) ({got.get('a')}); it stays")
+            return False
+        n.write_text(str(done + 1))
+        return True
+
     def _fit_mark(self, w) -> None:
         for f in self.FITS:
             if not (w / f).exists():
@@ -2803,6 +2840,8 @@ class Story:
                 remake = "the look changed after the figure was made; the figure is drawn and shaped again"
             elif self._built(name) and hair_lost(w):
                 remake = "its hair was left out of its figure as panes of glass; the figure is drawn and shaped again"
+            elif self._built(name) and self._face_blank(name, w):
+                remake = "its figure's face has a blank eye; the figure is drawn and shaped again"
             if remake:
                 log(f"{name}: {remake}")
                 self._fit_mark(w)
