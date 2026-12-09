@@ -84,7 +84,10 @@ JOB_ENV = ("BOOKCASTER_LLM_URL", "BOOKCASTER_LLM_MODEL", "BOOKCASTER_DIRECTOR_UR
            # VL_FALLBACK_URL the one asked when it does not answer: the box's own model with pictures on, 12-05)
            "VL_URL", "VL_FALLBACK_URL", "VL_THINK", "VL_THINK_TOKENS", "VL_SEES_S",
            # (settings of a set's light to try on one build: sets/place_build.py room_post)
-           "SET_POST")
+           "SET_POST",
+           # (the director another way for one job, its shots in a folder of their own: tools/shot_flow.py SHOTS_AS)
+           "BOOKCASTER_SHOTS_AS", "BOOKCASTER_DIRECT_SCENE_PLAN", "BOOKCASTER_DIRECT_WHOLE_SCENE",
+           "BOOKCASTER_DIRECT_EFFORT", "BOOKCASTER_DIRECTOR_CONTEXT")
 # tokens the director's server holds, the answer's included (BOOKCASTER_DIRECTOR_CONTEXT: a server that holds more)
 DIRECTOR_CONTEXT = int(os.environ.get("BOOKCASTER_DIRECTOR_CONTEXT", "") or 64000)
 DIRECTOR_CHARS_PER_TOKEN = 3.0   # a prompt's size in tokens, taken on the safe side
