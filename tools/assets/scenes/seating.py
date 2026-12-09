@@ -78,6 +78,15 @@ def _into(A, B) -> float:
     return best or 0.0
 
 
+BACKLESS_M = 0.12          # a seat whose mesh stands no higher than this over its seat has no back
+
+
+def backless(aj: dict, sb: dict) -> bool:
+    sz = aj.get("size_m") or []
+    return len(sz) >= 3 and not sb.get("arm_z_m") and not sb.get("edge") \
+        and float(sz[2]) - float(sb.get("seat_z_m") or 0.0) <= BACKLESS_M
+
+
 def leg_room(pos, rot: float, sb: dict, others: list, room=None, x: float | None = None) -> float:
     """How far the nearest other standing thing is into the floor a sitter's legs take in front of this seat block
     (seat frame: front -y; x: at that place along it, else its whole width): 0 when it is free."""
@@ -152,6 +161,20 @@ def seats(library: Path, set_dir: Path) -> dict:
                             sb = dict(sb, places=free[id(sb)])
                         fa = sb["front_asset"]
                         phi = _ang(fa) + 90.0
+                    elif backless(aj, sb):
+                        # a seat with no back (a bench, a stool) has no front of its own: its sitters face the side
+                        # that has floor for their legs. (The stable's bench was made with its "front" to the wall
+                        # it stands at: a boy sat on it facing the wall, his shins in a post, in 12 scenes, 12-08)
+                        oth = [o for n_, o in stand.items() if n_ != f["name"]]
+                        rm = spec.get("size_m") if isinstance(spec.get("size_m"), list) else None
+                        so = dict(sb, front_y_m=round(-sb["back_y_m"], 3), back_y_m=round(-sb["front_y_m"], 3),
+                                  front_asset=[-fa[0], -fa[1]],
+                                  **({"rim_y_m": round(-sb["back_y_m"], 3)} if "rim_y_m" in sb else {}))
+                        free = lambda q, r_: [x for x in (q.get("places") or [0.0])                 # noqa: E731
+                                              if leg_room(f["position"][:2], r_, q, oth, rm, x) <= LEG_BLOCK_M]
+                        if not free(sb, yaw + phi) and free(so, yaw + phi + 180.0):
+                            sb, fa = so, so["front_asset"]
+                            phi = _ang(fa) + 90.0
                     # a seat that stands off the floor (on a dais, a step, a deck) is that much higher: its block's
                     # heights are its mesh's own, from its foot (the hall's throne stood 0.63 m up and its king was
                     # seated at the block's height, under the seat board, his arms out through its sides, 12-08)
