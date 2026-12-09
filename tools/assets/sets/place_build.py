@@ -3663,6 +3663,15 @@ def fit_staged(fit: dict | None, room=None) -> dict | None:
             continue
         xy = [round(max(-W / 2 + ex[0], min(W / 2 - ex[0], xy[0])), 3), round(max(-D / 2 + ex[1], min(D / 2 - ex[1], xy[1])), 3)]
         said[k] = {"to": to, "said": (m or {}).get("said"), "from": [x, y], "at": xy}
+        # what stands or lies on it goes with it (a bag drawn on a chair's seat stayed in the air where the chair
+        # had been, 12-09): things held "on" something, off the floor, over its footprint as it stood
+        r0 = _fit_rect(t)
+        for k2, u2 in out.items():
+            if k2 != k and u2.get("held") == "on" and float(u2.get("z") or 0.0) > 0.05 and not u2.get("_on_wall"):
+                d2 = [float(u2["xy"][0]) - r0[0][0], float(u2["xy"][1]) - r0[0][1]]
+                if all(abs(d2[0] * r0[1][i][0] + d2[1] * r0[1][i][1]) <= r0[2][i] + 0.05 for i in (0, 1)):
+                    u2["xy"] = [round(float(u2["xy"][0]) + xy[0] - x, 3), round(float(u2["xy"][1]) + xy[1] - y, 3)]
+                    said[k].setdefault("with", []).append(k2)
         t["xy"] = xy
         t.pop("at_wall", None)
         if wall:

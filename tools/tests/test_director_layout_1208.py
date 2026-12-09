@@ -77,3 +77,17 @@ if __name__ == "__main__":
         if n_.startswith("test_"):
             f_()
     print("ok")
+
+
+def test_what_lies_on_a_moved_chair_goes_with_it():
+    import place_build as PB
+    fit = {"stage": {"chair": {"to": "beside:wardrobe", "said": "beside the wardrobe"}}, "things": {
+        "chair": {"xy": [0.7, 1.6], "z": 0.0, "yaw_deg": 275.0, "size_m": [0.53, 0.52, 0.93]},
+        "bag": {"xy": [0.72, 1.54], "z": 0.42, "yaw_deg": 305.0, "size_m": [0.41, 0.18, 0.21], "held": "on"},
+        "clock": {"xy": [-1.09, 3.38], "z": 1.39, "yaw_deg": 0.0, "size_m": [0.4, 0.17, 0.65], "held": "on", "at_wall": "back"},
+        "wardrobe": {"xy": [0.37, 3.31], "z": 0.0, "yaw_deg": 0.0, "size_m": [1.31, 0.3, 1.93], "at_wall": "back"}}}
+    r = PB.fit_staged(fit, [6.06, 6.92, 2.38])
+    c0, c1, b1 = fit["things"]["chair"]["xy"], r["things"]["chair"]["xy"], r["things"]["bag"]["xy"]
+    assert c1 != c0 and r["staged"]["chair"]["with"] == ["bag"]
+    assert abs((b1[0] - 0.72) - (c1[0] - c0[0])) < 0.002 and abs((b1[1] - 1.54) - (c1[1] - c0[1])) < 0.002
+    assert r["things"]["clock"]["xy"] == [-1.09, 3.38]                       # (on the mantel, not on the chair)
