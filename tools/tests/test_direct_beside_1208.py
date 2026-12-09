@@ -52,3 +52,15 @@ def test_a_plan_reads_as_lines():
     rows = SF.shot_rows([{"id": "m1", "t": 65.0}], {"m1": [{"t": 65.0, "dur": 3.2, "kind": "action", "framing": "wide",
                                                            "who": ["Holmes"], "picture": "Holmes  at the\nwindow"}]})
     assert rows == ["1:05.0  3.2s  action wide    [Holmes]  Holmes at the window"]
+
+
+def test_who_is_only_spoken_of_is_not_in_the_room():
+    SF = _sf()
+    names = ["Doctor Watson", "Sherlock Holmes", "Helen Stoner", "Doctor Grimesby Roylott"]
+    r = ('{"blocking": "x", "enters": {"Doctor Watson": 1, "Sherlock Holmes": 1, "Helen Stoner": 1, '
+         '"Roylott": null, "A Stranger": 2}, "passages": []}')
+    e = SF._scene_enters(r, names)
+    assert e == {"Doctor Watson": 1, "Sherlock Holmes": 1, "Helen Stoner": 1, "Doctor Grimesby Roylott": None}
+    assert SF._scene_enters('{"enters": {"Helen Stoner": 3}}', names) == {"Helen Stoner": 3}
+    assert SF._scene_enters("no json", names) == {} and SF._scene_enters('{"blocking": "x"}', names) == {}
+    assert '"enters"' in SF.SCENE_BOARD_ASK and "SPOKEN OF" in SF.SCENE_BOARD_ASK
