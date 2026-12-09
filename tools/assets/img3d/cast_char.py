@@ -544,6 +544,9 @@ def main():
                     help="where the bed stands in the set for the lab measure: x y (metres), and its yaw: 0 = foot "
                          "toward -Y")
     ap.add_argument("--rounds", type=int, default=5)
+    ap.add_argument("--least-webbed", action="store_true",
+                    help="made again in place of a figure known to be faulty: where no mesh passes, the one whose "
+                         "arms come freest is taken")
     ap.add_argument("--pose-deg", type=float, default=None, help="the first round's arm angle (default 42, 48 for a dress)")
     ap.add_argument("--metahuman", dest="whole", action="store_false",
                     help="the MetaHuman route: its body and face, wearing the generated outfit (the default since 11-15 "
@@ -1141,6 +1144,23 @@ def main():
             CH["gate"] = {"drawings": tried, "meshes": meshes, "chosen": chosen[0] if chosen else None,
                           "rounds": rnd + 1}
             gate_p.write_text(json.dumps(CH["gate"], indent=1))
+            if not chosen and a.least_webbed:
+                # the figure this is made in place of is known to be faulty (its hair cut out as glass): the best of
+                # these is better than it. A girl in a loose shift, her sleeves joined to her body in every shape but
+                # one, kept her hairless figure through three rebuilds of five rounds each (12-08)
+                ok_ = [m for m in meshes if m.get("feet") is not False and not m.get("error")
+                       and all(isinstance(m.get(k_), dict) for k_ in ("left_of_picture", "right_of_picture"))]
+                side_ = lambda m, k_: min(float(m[q_].get(k_) or 0.0) for q_ in ("left_of_picture", "right_of_picture"))  # noqa: E731
+                if ok_:
+                    best_ = max(ok_, key=lambda m: (side_(m, "gap_at_elbow"), side_(m, "free")))
+                    out_ = Path(best_["file"])
+                    if out_.exists() and out_.with_suffix(".png").exists():
+                        log(f"no figure passed in {a.rounds} rounds; {out_.name} is taken, its arms the freest of "
+                            f"{len(ok_)} (gap {side_(best_, 'gap_at_elbow')}, armpit {side_(best_, 'free')}): the "
+                            f"figure it replaces is faulty")
+                        chosen = (str(out_.with_suffix(".png")), out_)
+                        CH["gate"]["chosen"], CH["gate"]["least_webbed"] = chosen[0], True
+                        gate_p.write_text(json.dumps(CH["gate"], indent=1))
             if not chosen:
                 raise RuntimeError(f"no figure passed both gates in {a.rounds} rounds ({len(tried)} drawings, "
                                    f"{len(meshes)} meshes)")
