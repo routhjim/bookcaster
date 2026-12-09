@@ -2469,6 +2469,10 @@ First the BLOCKING: for each person, where they are when the scene opens (at or 
 in the words used above; sitting, standing or lying), which way they face (towards whom or what), and every move
 they make in the scene, with the passage it happens in. People who talk face each other, never the camera. Nobody
 moves unless the story moves them.
+One of the scene's people who is only SPOKEN OF in these passages, or who comes in later than they reach, is NOT in
+the room: they stand nowhere and are in no beat before the passage whose narration brings them in. Say under
+"enters", for each of the people, the number of the passage in which they are first in the room: 1 for those there
+as the scene opens, null for one who is never in the room in these passages.
 Then every passage's shots as short "beats", exactly as many as it asks for. One beat is one sentence: the VIEW
 (wide on the room; two people together; over one person's shoulder at another; close on a face; close on hands or a
 thing), WHO is in it, WHERE they are as the blocking has them, and the ONE thing they are seen doing: what the
@@ -2481,7 +2485,7 @@ while someone speaks, the speaker speaking or a listener's reaction to it.
   nobody only stands and waits.
 - WHERE is always at or by one of the place's fixed things listed above, or beside another person. No other spot,
   piece of furniture or thing exists.
-Answer with JSON only: {{"blocking": "...", "passages": [{{"n": 1, "beats": ["...", "..."]}}, {{"n": 2, "beats": ["..."]}}]}}"""
+Answer with JSON only: {{"blocking": "...", "enters": {{"<name>": 1, "<name>": null}}, "passages": [{{"n": 1, "beats": ["...", "..."]}}, {{"n": 2, "beats": ["..."]}}]}}"""
 SCENE_BEAT_S = 3.5           # a passage's beats in a scene's plan: one per so many seconds (shots are 2-5 s)
 
 
@@ -2502,6 +2506,25 @@ def _scene_blocking(reply: str) -> str:
     except (ValueError, AttributeError):
         return ""
     return " ".join((json.dumps(b) if not isinstance(b, str) else b).split())[:2500] if b else ""
+
+
+def _scene_enters(reply: str, names: list) -> dict:
+    """{person: the passage (1..) in which they are first in the room, or None for never} from a scene's plan, for
+    the names it answers for; a name it leaves out is not in it (and stays in the scene from its start). The
+    breakdown's people of a scene are everyone who is ever in it: a man who bursts in twenty minutes on, spoken of
+    until then, was stood behind the woman's chair from the scene's first shot (the user's key sheet, 12-09)."""
+    m = re.search(r"\{.*\}", reply or "", re.S)
+    try:
+        e = json.loads(m.group(0)).get("enters") if m else None
+    except (ValueError, AttributeError):
+        e = None
+    out = {}
+    for k, v in (e.items() if isinstance(e, dict) else []):
+        w = next((n for n in names if n.lower() == str(k).strip().lower()), None) or \
+            next((n for n in names if str(k).strip().lower() in n.lower() or n.lower() in str(k).strip().lower()), None)
+        if w:
+            out[w] = int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and v >= 1 else None
+    return out
 
 
 def _scene_note(beats: list, blocking: str) -> str:
@@ -2747,7 +2770,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
     state, prev_shot, people_here = "(the start of the chapter)" if t_a < 1 else "", None, []
     new_es, by, new_sheets = [], {}, {}
     system, talk_, turns_ = SHOT_RULES.format(maxp=MAX_PEOPLE, closemax=CLOSE_MAX), [], []
-    blocking_ = ""
+    blocking_, enters_ = "", ({}, [])
     if song:
         system += SONG_RULES.format(singer=RGB.person(song["singer"]["name"]) or song["singer"]["name"],
                                     beat=SONG_BEAT if BEAT_DRIVE else "")
@@ -2833,7 +2856,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             if sc_.get("opens"):
                 state = (f"{state} Now, as this scene opens: {sc_['opens']}" if state and not state.startswith("(")
                          else sc_["opens"])[-700:]
-            blocking_ = ""
+            blocking_, enters_ = "", ({}, [])
             if SCENE_PLAN and not song and scenes:
                 # the scene planned whole before its passages are written (12-08 user: the director through the whole
                 # scene; a song has had its plan since 11-28): the blocking and each passage's beats
@@ -2858,6 +2881,11 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 beats_ = _board_parse(got_s["reply"], len(mine_),
                                       want=[max(1, round((b_ - a_) / SCENE_BEAT_S)) for a_, b_ in mine_])
                 blocking_ = _scene_blocking(got_s["reply"])
+                enters_ = (_scene_enters(got_s["reply"], list(sc_.get("who") or [])), [a_ for a_, _ in mine_])
+                if any(v != 1 for v in enters_[0].values()):
+                    log(f"scene {si + 1}: not in the room from its start: "
+                        + ", ".join(f"{w} (" + (f"from passage {v}" if v else "never in these passages") + ")"
+                                    for w, v in enters_[0].items() if v != 1))
                 board.update({round(a_ * 10): bs for (a_, _), bs in zip(mine_, beats_)})
                 log(f"scene {si + 1}'s plan: {sum(len(b) for b in beats_)} beats over {len(mine_)} passages"
                     + ("" if blocking_ else " (no blocking given)") if beats_ else
@@ -2943,6 +2971,11 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                                   [w for _, _, w in quotes if w] +
                                   [w for e in ms for w in (sheets.get(e["id"]) or {}).get("present", [])]))
         cast = [w for w in cast if w in chars] or cast
+        if enters_[0]:                  # (the scene's plan: who is not in the room yet; who speaks here is)
+            n_ = 1 + max([i for i, a_ in enumerate(enters_[1]) if a_ <= pa + 0.05] or [0])
+            away = [w for w in cast if w in enters_[0] and (enters_[0][w] is None or enters_[0][w] > n_)
+                    and w not in [q for _, _, q in quotes if q] and w not in people_here]
+            cast = [w for w in cast if w not in away] or cast
         crs = [w for e in ms for w in _cast(book, stem, e)[1]]
         mid_t = round(pa * 10)
         dress = MF._dress(book, stem, shot_mid("quiet", mid_t / 10), cast)
