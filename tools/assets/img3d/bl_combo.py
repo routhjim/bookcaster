@@ -327,9 +327,30 @@ if match == "neck":
         sl = co[np.abs(co[:, 2] - z_) < 0.004 * Hf]
         wid.append(np.ptp(sl[:, 0]) if len(sl) > 10 else 9.0)
     zn = zs_[int(np.argmin(wid))]
+    by_ = "window"
+    if int(np.argmin(wid)) in (0, len(zs_) - 1):
+        # the narrowest slice is the window's own edge: the neck is not in it. A child is drawn with a child's
+        # proportions whatever the pose map says: a small girl's neck was at 0.78 of her height, the window's
+        # narrowest slice a spot inside her head at 0.89, and she was scaled to put that at the body's neck: the
+        # skeleton sat 20 cm too high in her, its shoulder joints at her cheeks, and her arms turned about them and
+        # came out of the middle of her dress (the user, 12-08). The neck is then found by the figure's own outline:
+        # going up from its widest slice (the shoulders, or the arms held out), the first slice that is narrower
+        # than those just above it, the head.
+        zp = np.linspace(zmin + 0.55 * Hf, zmin + 0.93 * Hf, 77)
+        wp = []
+        for z_ in zp:
+            sl = co[np.abs(co[:, 2] - z_) < 0.004 * Hf]
+            wp.append(float(np.ptp(sl[:, 0])) if len(sl) > 10 else 9.0 * Hf)
+        wp = np.convolve(np.array(wp), np.ones(3) / 3, mode="same")
+        i0 = int(np.argmax(wp[:-2]))
+        alt = next((i for i in range(i0 + 1, len(zp) - 13)
+                    if wp[i] <= wp[i - 1] and wp[i] < 0.5 * wp[i0] and wp[i] <= min(wp[i + 1:i + 4])
+                    and max(wp[i + 1:i + 13]) >= 1.15 * wp[i]), None)
+        if alt is not None:
+            zn, by_ = zp[alt], "outline"
     s = 0.5 * (J("neck_01").z + J("neck_02").z) / (zn - zmin)        # the narrowest slice is mid-neck
     REP["neck_match"] = {"figure_neck_frac": round(float((zn - zmin) / Hf), 3), "width_frac": round(float(min(wid) / Hf), 3),
-                         "expected_frac": round(float(exp_), 3), "window": [round(lo_, 3), round(hi_, 3)]}
+                         "expected_frac": round(float(exp_), 3), "window": [round(lo_, 3), round(hi_, 3)], "by": by_}
 elif white.sum() > 20 and match == "collar":
     cz = np.quantile(co[white, 2], 0.98)
     s = (J("neck_02").z + float(JOB.get("collar_above_neck02_m", 0.0))) / (cz - zmin)
@@ -386,6 +407,9 @@ if _kw < 1.0:
     REP["waist_width_m"].update(narrowed_by=round(float(_kw), 3), figure_after=round(float(_fw * _kw), 3))
 REP["scale"] = round(float(s), 4)
 REP["height_m"] = round(float(top_z), 3)
+# (how tall the figure itself stands on that body: a child's head tops the body's own, matched at the neck. The scene
+# sizes a person by the body; a figure taller than it is made that much smaller there: scenes/from_plan.py)
+REP["figure_top_m"] = round(float(co[:, 2].max()), 3)
 
 # ------------------------------------------------------------------ 2. landmarks
 sh = {"l": J("upperarm_l"), "r": J("upperarm_r")}

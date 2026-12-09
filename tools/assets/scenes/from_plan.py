@@ -185,6 +185,20 @@ PERSON_GAP_M = 1.1        # standing people keep this between them (at 0.7 m, no
                           # show a face past the other's head; at 1.1 m, four in six: measured on a failed pair)
 
 
+def tall_k(library: Path, cid: str | None) -> float:
+    """How much taller than its body a figure stands (its record's "figure_tall_k", or its base figure's): 1.0 where
+    it is not said, and never under 1 or over 1.3."""
+    for i_ in ([cid] + [cid[:j] for j in range(len(cid or "") - 1, 0, -1) if cid[j] == "_"]) if cid else []:
+        f = library / "character" / i_ / "character.json"
+        try:
+            k = json.loads(f.read_text()).get("figure_tall_k")
+        except (OSError, ValueError):
+            continue
+        if k:
+            return min(1.3, max(1.0, float(k)))
+    return 1.0
+
+
 def too_near(p: list, others: list, own_r: float = 0.0) -> bool:
     """Closer to another person than PERSON_GAP_M; an other given as [x, y, r] (a creature) keeps r more clear of
     its middle, and a placed creature (own_r) its own reach more."""
@@ -1983,6 +1997,9 @@ def main():
                     mk = [prev] if prev and any(math.dist(prev, m) < 0.05 for m in v["marks"]) else []
                     c["marks"] = mk + [m for m in v["marks"] if not mk or math.dist(m, mk[0]) >= 0.05]
             sc_ = stature.scale(look_txt.get(next((n for n, c_ in cast.items() if c_["key"] == k), "")))
+            # (the height is the figure's own top, not its body's: a child's figure, matched to the body at the neck,
+            # stands a head's share taller than the body it is sized by)
+            sc_ = round(sc_ / tall_k(library, c.get("id")), 3)
             if abs(sc_ - 1.0) > 0.01:        # a child at their age's height, a grown person at their own (stature.py)
                 c["scale"] = sc_
             lk = (cam0.get("_looks") or {}).get(k)

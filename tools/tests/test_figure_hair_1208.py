@@ -101,4 +101,25 @@ def test_a_loose_sleeve_follows_the_arm_and_built_figures_are_fitted_again():
     assert bc.index("sleeve &= ~below | tube") < bc.index('REP["loose_sleeve_verts"]') < bc.index('mask = fig.vertex_groups.new(name="_coat")')
     assert "d3.object = armo" in bc and "sleeve |= loose" in bc and bc.index("sleeve |= loose") < bc.index("bpy.data.objects.remove(armo)")
     sk = (root / "story_keys.py").read_text()
-    assert '"sleeve_again")' in sk
+    assert '"sleeve_again"' in sk
+
+
+def test_a_childs_figure_is_matched_at_its_own_neck_and_sized_by_its_own_top(tmp_path=None):
+    import json, sys, tempfile
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "assets"
+    bc = (root / "img3d" / "bl_combo.py").read_text()
+    assert 'by_ = "outline"' in bc.replace("zn, by_ = zp[alt], \"outline\"", 'by_ = "outline"') and 'REP["figure_top_m"]' in bc
+    assert '"neck_again")' in (root / "story_keys.py").read_text()
+    sys.path.insert(0, str(root / "scenes"))
+    sys.path.insert(0, str(root))
+    import from_plan as FP
+    lib = Path(tempfile.mkdtemp())
+    d = lib / "character" / "girl_x_01"
+    d.mkdir(parents=True)
+    (d / "character.json").write_text(json.dumps({"figure_tall_k": 1.108}))
+    assert FP.tall_k(lib, "girl_x_01") == 1.108
+    assert FP.tall_k(lib, "girl_x_01_nightdress") == 1.108          # an outfit of hers: her base figure's
+    assert FP.tall_k(lib, "man_y_01") == 1.0 and FP.tall_k(lib, None) == 1.0
+    (d / "character.json").write_text(json.dumps({"figure_tall_k": 2.0}))
+    assert FP.tall_k(lib, "girl_x_01") == 1.3

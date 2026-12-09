@@ -1440,6 +1440,10 @@ def main():
                 # what a thing worn on the head must be fitted to (it is sized from the hidden head's bones)
                 **({"statue_head_box": ((json.loads((combo / "report.json").read_text()).get("statue_head") or {})
                                         .get("box"))} if a.whole else {}),
+                # how much taller than its body the figure stands (bl_combo: a child's head over the body's own top)
+                **({"figure_tall_k": round(float(_rep_["figure_top_m"]) / float(_rep_["height_m"]), 4)}
+                   if a.whole and (_rep_ := json.loads((combo / "report.json").read_text())).get("figure_top_m")
+                   and _rep_.get("height_m") else {}),
                 **variant_rec(a.variant_of)},
                 indent=1))
     # ---------------------------------------------------------------- arms: abduction by measurement
