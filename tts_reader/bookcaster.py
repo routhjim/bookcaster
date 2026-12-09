@@ -2757,6 +2757,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--from", dest="t0", help="only from this time (mm:ss)")
     s.add_argument("--to", dest="t1", help="only up to this time (mm:ss)")
     s.add_argument("--clear", action="store_true", help="take back what was put (all of it, or this person's)")
+    s = sub.add_parser("dress", help="3d: say how a place is laid out and dressed (the desk on the other side, a chair "
+                                     "by the fire); its drawing and set are made again by it. No words = show")
+    s.add_argument("book")
+    s.add_argument("place", nargs="?", help="words of the place's name, as the keys list it: 'Sitting Room'")
+    s.add_argument("words", nargs="?", help="what you want there, in plain words")
+    s.add_argument("--clear", action="store_true", help="take back what was asked (all of it, or this place's)")
     s = sub.add_parser("shot", help="3d: direct one shot by hand: what is seen in the shot on screen at a time, and "
                                     "how it is framed; no words = show the shots directed")
     s.add_argument("book")
@@ -3052,6 +3058,25 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {p['who']}: {p.get('pose', 'standing')} {p['at']}" + (f" (in {p['place']})" if p.get("place") else "") + when)
         if a.clear or (a.who and a.where):
             print("  used when the places are next built: `bookcaster video <book> --flow 3d --rebuild places`")
+    elif a.cmd == "dress":
+        d = book_dir(a.book)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "assets" / "scenes"))
+        import dress as DRESS
+        places = DRESS.read(d)
+        if a.clear:
+            places = [p for p in places if a.place and p["place"].lower() != a.place.lower()]
+            DRESS.write(d, places)
+        elif a.place and a.words:
+            places = [p for p in places if p["place"].lower() != a.place.lower()] + [
+                {"place": a.place.strip(), "words": " ".join(a.words.split())}]
+            DRESS.write(d, places)
+        elif a.place:
+            sys.exit('say what you want there: bookcaster dress <book> "<place>" "<words>"')
+        for p in places:
+            print(f"  {p['place']}: {p['words']}")
+        print("  the place's drawing and set are made again by it when the place is next built: "
+              f"`bookcaster video {d.name} --flow 3d --rebuild places --place \"<place>\"`" if places
+              else "  nothing is asked of any place")
     elif a.cmd == "shot":
         d = book_dir(a.book)
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "assets" / "scenes"))

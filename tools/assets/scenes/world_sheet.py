@@ -73,7 +73,11 @@ word for a feeling, and nothing about the air or the mood.
 """
 
 
-def prompt(spec: dict, time: str = "", mood: str = "", period: str = "") -> str:
+ASKED = ("What the film's maker asks of this place, done exactly so, whatever the story's words say of where things "
+         "stand: {asked} Say each of these things where the maker has it, early in the paragraph.\n")
+
+
+def prompt(spec: dict, time: str = "", mood: str = "", period: str = "", asked: str = "") -> str:
     s = spec.get("sheet", spec)
     words = " ".join(dict.fromkeys(x for x in (str(s.get(k) or "").strip() for k in
                                                ("_director_room", "whole", "room", "outside")) if x))
@@ -91,7 +95,8 @@ def prompt(spec: dict, time: str = "", mood: str = "", period: str = "") -> str:
                       period=(f"The period: {period.strip()}. Where the story's words name a thing that time and "
                               f"country did not have, name what it had in its place for the same use, never "
                               f"that thing.\n") if period.strip() else "",
-                      time=f"The hour: {time.strip()}.\n" if time.strip() else "",
+                      time=(f"The hour: {time.strip()}.\n" if time.strip() else "")
+                      + (ASKED.format(asked=asked.strip()) if asked.strip() else ""),
                       mood=f"The feeling the film's maker asks for: {mood.strip()}.\n" if mood.strip() else "")
 
 
@@ -151,7 +156,7 @@ def main():
     a = sys.argv[1:]
     opt = lambda k: a[a.index(k) + 1] if k in a else ""          # noqa: E731
     spec = json.loads(Path(a[0]).read_text())
-    text = prompt(spec, opt("--time"), opt("--mood"), opt("--period"))
+    text = prompt(spec, opt("--time"), opt("--mood"), opt("--period"), opt("--asked"))
     got = clean(ask(opt("--url") or "http://127.0.0.1:18100/v1/chat/completions", text,
                     Path(opt("--cache")) if opt("--cache") else None))
     if not got:

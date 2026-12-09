@@ -1434,7 +1434,14 @@ class Story:
         # from and measured against. Drawn again only when asked (`--rebuild sheet`: redo "sheet"). Its spec's words,
         # asked of the LLM again on every rebuild, drew a new drawing each time, and the set was judged against a
         # target that had moved (the quarters' drawing changed in 2 of 6 rebuilds, 12-05)
-        if sheet_kept(png, js, "sheet" in self._redo(place, getattr(self, "redo_asked", ()))):
+        # (... and when the film's maker asks something new of the place: `bookcaster dress`, scenes/dress.py)
+        import dress as _DR_
+        asked = _DR_.for_place(self.book, place)
+        asked_f = d / "world_sheet.asked.txt"
+        asked_was = asked_f.read_text() if asked_f.exists() else ""
+        if asked != asked_was:
+            log(f"{place}: the maker asks of it: {asked or '(nothing now)'}; its drawing is drawn again")
+        if asked == asked_was and sheet_kept(png, js, "sheet" in self._redo(place, getattr(self, "redo_asked", ()))):
             lacks = self.sheet_room(place, png) if inside else []
             if lacks:                    # (a kept drawing is said, not drawn again: `--rebuild sheet` draws it)
                 log(f"{place}: its world sheet lacks {'; '.join(lacks)} (kept as it is: --rebuild sheet draws it again)")
@@ -1444,8 +1451,10 @@ class Story:
         llm(f"sheet_{self.places[place]['slug']}", d / "world_sheet_said.log", [[
             PY, HERE / "scenes" / "world_sheet.py", d / "place_spec.json", said_f, "--cache", d / "cache"]
             + (["--time", tod] if tod else []) + (["--mood", self.mood()] if self.mood() else [])
+            + (["--asked", asked] if asked else [])
             + (["--period", book_per or per] if (book_per or (per and per != "not stated")) else [])])
         said = said_f.read_text().strip() if said_f.exists() else ""
+        asked_f.write_text(asked) if asked else asked_f.unlink(missing_ok=True)
         if said:
             words = (SHEET_SAID_INSIDE if inside else SHEET_SAID).format(hour=hour, said=said, style=sty,
                                       period=f"in {book_per}, " if book_per else "")
