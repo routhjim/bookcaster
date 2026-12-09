@@ -107,6 +107,10 @@ DIRECT_EFFORT = os.environ.get("BOOKCASTER_DIRECT_EFFORT", "")
 # shot director persist through all shots in the scene"): its shots go to a folder of their own (shots_as_<name>),
 # nothing of the book's plan, its LoRAs, drawings or staging is read back or written
 SHOTS_AS = re.sub(r"[^a-z0-9_]", "", os.environ.get("BOOKCASTER_SHOTS_AS", "").lower())
+# how much of a director's answer may be thinking, on top of the answer's own room (the user, 12-09: "I think you
+# should increase those": 12,000 before, and the answer's room half of what it is now; a request that ran out was
+# cut off unseen and asked again). BOOKCASTER_DIRECT_THINK_TOKENS sets it.
+THINK_TOKENS = int(os.environ.get("BOOKCASTER_DIRECT_THINK_TOKENS", "") or 32000)
 SCENE_PLAN = os.environ.get("BOOKCASTER_DIRECT_SCENE_PLAN", "") == "1"     # a book's scene planned whole first
 WHOLE_SCENE = os.environ.get("BOOKCASTER_DIRECT_WHOLE_SCENE", "") == "1"   # the scene's whole conversation kept
 BREAKDOWN_EFFORT = os.environ.get("BOOKCASTER_BREAKDOWN_EFFORT", "medium")
@@ -1040,9 +1044,14 @@ def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effo
         with urlopen(req, timeout=1800) as resp:
             r = json.loads(resp.read())
         u_ = r.get("usage") or {}
+        m_ = r["choices"][0].get("message") or {}
         # what the request cost: tokens read and written (the thinking's too) and how long, for _direct to say
         ASKED[threading.get_ident()] = {"out": int(u_.get("completion_tokens") or 0), "s": time.time() - t_,
-                                        "read": int(u_.get("prompt_tokens") or 0)}
+                                        "read": int(u_.get("prompt_tokens") or 0), "cap": max_tokens,
+                                        "end": str(r["choices"][0].get("finish_reason") or ""),
+                                        # (its thinking, where the server says it apart: counted, or its words / 4)
+                                        "thought": int((u_.get("completion_tokens_details") or {}).get("reasoning_tokens")
+                                                       or len(str(m_.get("reasoning_content") or "")) // 4)}
         return (re.sub(r"(?s)^.*</think>", "", r["choices"][0]["message"]["content"] or ""),
                 ((r.get("usage") or {}).get("prompt_tokens_details") or {}).get("cached_tokens", 0))
     from tts_reader import director      # (words only: asked of the director's own server where there is one)
@@ -1065,8 +1074,12 @@ def _direct(log, messages: list, **kw) -> tuple:
     if u_ and u_["out"]:
         # (the user, 12-09, of a plan that took 17 minutes: "what was the token rate?" - nothing had kept it)
         ASKED_ALL.update(n=ASKED_ALL["n"] + 1, out=ASKED_ALL["out"] + u_["out"], s=ASKED_ALL["s"] + u_["s"])
-        log(f"  director: {u_['out']} tokens written in {u_['s']:.0f} s ({u_['out'] / max(u_['s'], 0.1):.0f}/s), "
-            f"{u_['read']} read; so far {ASKED_ALL['n']} requests, {ASKED_ALL['out']} tokens, {ASKED_ALL['s']:.0f} s")
+        if u_.get("end") == "length":
+            ASKED_ALL["cut"] = ASKED_ALL.get("cut", 0) + 1
+        log(f"  director: {u_['out']} tokens written ({u_.get('thought', 0)} of them thinking; "
+            + (f"CUT OFF at its cap of {u_.get('cap')}" if u_.get("end") == "length" else f"cap {u_.get('cap')}")
+            + f") in {u_['s']:.0f} s ({u_['out'] / max(u_['s'], 0.1):.0f}/s), "
+            f"{u_['read']} read; {ASKED_ALL.get('cut', 0)} cut off; so far {ASKED_ALL['n']} requests, {ASKED_ALL['out']} tokens, {ASKED_ALL['s']:.0f} s")
     return res
 
 
@@ -2772,7 +2785,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 animate.igpu("strata", log)
                 animate_up = True
             rb = _direct(log, [{"role": "user", "content": qb}],
-                           max_tokens=4000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)[0]
+                           max_tokens=2 * 4000 + THINK_TOKENS * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)[0]
             got_b = {"k": bk, "reply": rb, "ask": qb, "fills": []}
             # a plan short of beats is handed back with what it has: the passages it leaves short are the ones
             # the director then fills with what the song has shown already (18 beats of 51 kept, and 90 shots
@@ -2785,7 +2798,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 if not qf:
                     break
                 rf = _direct(log, talk_b + [{"role": "user", "content": qf}],
-                               max_tokens=4000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)[0]
+                               max_tokens=2 * 4000 + THINK_TOKENS * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT)[0]
                 got_b["fills"].append(rf)
                 beats_ = _board_parse(rf, len(spans_), have=beats_, want=want_)
             bp.parent.mkdir(parents=True, exist_ok=True)
@@ -2835,7 +2848,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                         animate.igpu("strata", log)
                         animate_up = True
                     got_s = {"k": sk_, "q": qs, "reply": _direct(
-                        log, [{"role": "user", "content": qs}], max_tokens=6000 + 12000 * bool(DIRECT_EFFORT),
+                        log, [{"role": "user", "content": qs}], max_tokens=2 * 6000 + THINK_TOKENS * bool(DIRECT_EFFORT),
                         effort=DIRECT_EFFORT)[0]}
                     sp_.write_text(json.dumps(got_s, indent=1))
                 beats_ = _board_parse(got_s["reply"], len(mine_),
@@ -3039,7 +3052,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 # what goes on: the questions asked between two passages (chains, opening keys, a mended sentence)
                 # no longer push its state out of the server, and the next passage reads only what is new
                 reply, cached = _direct(log, [{"role": "system", "content": system}] + talk_ +
-                                          turn, max_tokens=5000 + 12000 * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT,
+                                          turn, max_tokens=2 * 5000 + THINK_TOKENS * bool(DIRECT_EFFORT), effort=DIRECT_EFFORT,
                                           prefix=1 + len(talk_))
                 log(f"  passage {pa:.1f} s: {cached} of the prompt's tokens cached")
                 a, faults, scr = process(reply)
@@ -3100,7 +3113,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 if not animate_up:
                     animate.igpu("strata", log)
                     animate_up = True
-                return _direct(log, msgs, max_tokens=1500)[0]
+                return _direct(log, msgs, max_tokens=3000)[0]
             chs = ask_chains(q0, a["shots"], cast, named_in, {w: describe(RGB, w, dress) for w in cast}, ask_,
                              sd / "passages" / f"p{mid_t:06d}.chains.json", log)
             if CHAIN_MOVES:
