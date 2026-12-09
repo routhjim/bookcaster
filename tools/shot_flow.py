@@ -1036,12 +1036,21 @@ def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effo
         else:
             body["chat_template_kwargs"] = {"enable_thinking": False}
         req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        t_ = time.time()
         with urlopen(req, timeout=1800) as resp:
             r = json.loads(resp.read())
+        u_ = r.get("usage") or {}
+        # what the request cost: tokens read and written (the thinking's too) and how long, for _direct to say
+        ASKED[threading.get_ident()] = {"out": int(u_.get("completion_tokens") or 0), "s": time.time() - t_,
+                                        "read": int(u_.get("prompt_tokens") or 0)}
         return (re.sub(r"(?s)^.*</think>", "", r["choices"][0]["message"]["content"] or ""),
                 ((r.get("usage") or {}).get("prompt_tokens_details") or {}).get("cached_tokens", 0))
     from tts_reader import director      # (words only: asked of the director's own server where there is one)
     return director.words(ask, url, model, sum(len(str(m.get("content") or "")) for m in messages), max_tokens)
+
+
+ASKED = {}                          # each thread's last request: {"out", "s", "read"}
+ASKED_ALL = {"n": 0, "out": 0, "s": 0.0}
 
 
 def _direct(log, messages: list, **kw) -> tuple:
@@ -1050,7 +1059,15 @@ def _direct(log, messages: list, **kw) -> tuple:
     from tts_reader import bookcaster as BC
     chars = sum(len(str(m.get("content") or "")) for m in messages)
     # (an answer thought over first is asked for with room to think: max_tokens holds both)
-    return BC.director_call(lambda u, m: _converse(u, m, messages, **kw), chars, int(kw.get("max_tokens", 5000)), log)
+    ASKED.pop(threading.get_ident(), None)
+    res = BC.director_call(lambda u, m: _converse(u, m, messages, **kw), chars, int(kw.get("max_tokens", 5000)), log)
+    u_ = ASKED.get(threading.get_ident())
+    if u_ and u_["out"]:
+        # (the user, 12-09, of a plan that took 17 minutes: "what was the token rate?" - nothing had kept it)
+        ASKED_ALL.update(n=ASKED_ALL["n"] + 1, out=ASKED_ALL["out"] + u_["out"], s=ASKED_ALL["s"] + u_["s"])
+        log(f"  director: {u_['out']} tokens written in {u_['s']:.0f} s ({u_['out'] / max(u_['s'], 0.1):.0f}/s), "
+            f"{u_['read']} read; so far {ASKED_ALL['n']} requests, {ASKED_ALL['out']} tokens, {ASKED_ALL['s']:.0f} s")
+    return res
 
 
 SIDE = {"left": 0, "centre": 1, "center": 1, "middle": 1, "right": 2}
