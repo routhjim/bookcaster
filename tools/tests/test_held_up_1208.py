@@ -243,3 +243,28 @@ def test_built_into_a_wall_is_for_shallow_things_and_not_for_a_doorway_in_a_wall
     assert r["p1"]["yaw_deg"] == 25.0 and r["p1"]["xy"] == [-1.85, 2.33]          # (a bed is no part of its wall)
     assert r["s11"]["xy"] == [0.97, 0.48]                                          # (it stays for its own wall)
     assert r["w1"]["z"] == 0.0 and r["w1"]["yaw_deg"] in (0.0, 180.0) and abs(r["w1"]["xy"][1] - (3.46 - 0.205)) < 0.001
+
+
+def test_large_furniture_at_a_wall_stands_square_to_it_and_clear_of_what_is_built_there():
+    room = [6.06, 6.92, 2.4]
+    fit = {"things": {
+        "p1": T([-1.85, 2.33], [1.66, 2.03, 1.39], yaw=25.0, at_wall="left", _key=K([0.03, 0.3, 0.41, 0.8], "Wooden bed frame")),
+        "w1": T([-1.12, 3.255], [0.41, 1.73, 1.18], yaw=90.0, at_wall="back", flat=True, _on_wall=True, held="built",
+                _key=K([0.22, 0.3, 0.44, 0.55], "fireplace, stone, grey")),
+        "p6": T([2.6, 2.2], [0.53, 0.52, 0.93], yaw=300.0, at_wall="right", _key=K([0.63, 0.43, 0.74, 0.7], "Wooden chair")),
+        "s10": T([1.1, 3.35], [1.1, 0.2, 1.4], z=0.85, yaw=3.0, at_wall="back", _on_wall=True, held="wall",
+                 _key=K([0.62, 0.1, 0.72, 0.42], "window, wood frame"))}}
+    r = PB.fit_square(fit, room)
+    b = r["things"]["p1"]
+    # (squared the nearer way, to 0, it lies head on into the fireplace: the other way stands clear of it)
+    assert b["yaw_deg"] == 90.0 and abs(b["xy"][0] - (-3.03 + 1.015)) < 0.001 and b["xy"][1] == 2.33
+    assert r["things"]["p6"] is fit["things"]["p6"] and r["things"]["s10"] is fit["things"]["s10"]      # (a chair; a window)
+    assert r["things"]["w1"] is fit["things"]["w1"] and set(r["squared"]) == {"p1"}
+    a = PB.fit_apart(r, room)["things"]
+    assert a["w1"]["xy"] == [-1.12, 3.255]                                   # (the fireplace stays in its wall)
+    assert a["p1"]["xy"][0] == b["xy"][0] and a["p1"]["xy"][1] <= b["xy"][1]  # (and any last overlap: along its wall)
+    lone = PB.fit_square({"things": {"p1": fit["things"]["p1"]}}, room)["things"]["p1"]
+    assert lone["yaw_deg"] == 0.0                                            # (with nothing in its way: the nearer)
+    into = PB._fit_into(PB._fit_rect(a["p1"]), PB._fit_rect(a["w1"]))[0]
+    assert into <= PB.APART_TOL_M + 1e-6
+    assert PB.fit_square({"things": {"p6": fit["things"]["p6"]}}, room) == {"things": {"p6": fit["things"]["p6"]}}
