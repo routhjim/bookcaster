@@ -3093,6 +3093,12 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                                           prefix=1 + len(talk_))
                 log(f"  passage {pa:.1f} s: {cached} of the prompt's tokens cached")
                 a, faults, scr = process(reply)
+                if not a.get("shots") and (ASKED.get(threading.get_ident()) or {}).get("end") == "length" and try_ < 2:
+                    # cut off before its answer (a server that ended it mid-thought): no answer is not the
+                    # director having nothing to show. Asked again as it was; two such passages were filled with
+                    # the same quiet shot six times over (12-09)
+                    log(f"  passage {pa:.1f} s: try {try_ + 1} was cut off before its answer: asked again")
+                    continue
                 if not faults:
                     break
                 log(f"  passage {pa:.1f} s: try {try_ + 1} broke {len(faults)} rule(s): {faults}")   # (11-01: which rules
