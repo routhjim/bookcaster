@@ -1302,6 +1302,7 @@ sleeve &= ~below | tube
 LOOSE_LEVEL_DEG = float(JOB.get("loose_sleeve_level_deg", 30.0))
 LOOSE_PAST = float(JOB.get("loose_sleeve_past_shoulder_m", 0.05))
 LOOSE_DROP = float(JOB.get("loose_sleeve_drop_m", 0.32))
+LOOSE_OFF = float(JOB.get("loose_sleeve_off_torso_m", 0.06))
 loose = np.zeros(len(fco), bool)
 for side in ("l", "r"):
     S0 = np.array(pose_head(f"upperarm_{side}"))
@@ -1311,7 +1312,11 @@ for side in ("l", "r"):
     if abs(float(ax[2])) > math.sin(math.radians(LOOSE_LEVEL_DEG)):
         continue
     p = (fco - S0) @ ax
-    loose |= (p > LOOSE_PAST) & (p < L) & (fco[:, 2] > S0[2] - LOOSE_DROP) & (fco[:, 2] < S0[2] + 0.12) & ~sleeve
+    # (... and only cloth nearer the arm's surface than the body's, clear of the body: a frock coat's front panels
+    # hang in the same band under arms drawn 25 degrees down, and taken for sleeve they were pulled across the
+    # man's chest when his arms came down: every coated figure fitted again on 12-08 night, seen 12-09)
+    loose |= ((p > LOOSE_PAST) & (p < L) & (fco[:, 2] > S0[2] - LOOSE_DROP) & (fco[:, 2] < S0[2] + 0.12) & ~sleeve
+              & (d_arm < d_torso) & (d_torso > LOOSE_OFF))
 REP["loose_sleeve_verts"] = int(loose.sum())
 if loose.any():
     lm_ = fig.vertex_groups.new(name="_loose")
