@@ -320,7 +320,11 @@ if match == "neck":
     # (0.95 of the height), the figure was scaled to put its head at the body's neck and its face stayed on the
     # garment (11-11)
     exp_ = 0.5 * (J("neck_01").z + J("neck_02").z) / top_z
-    lo_, hi_ = max(0.74, exp_ - float(JOB.get("neck_search_below", 0.05))), min(0.95, exp_ + float(JOB.get("neck_search_above", 0.03)))
+    # (the window reaches well below a grown body's neck: a child's is at 0.78 of her height. Searched from 0.81 up,
+    # the narrowest slice of a small girl was a spot in her head: once at the window's edge, which the outline rule
+    # below caught, and on her next model at 0.86 inside it, which nothing caught: the skeleton sat in her head
+    # again and her sleeves stood out as wings, 12-09. Below a neck there are shoulders, wider than any neck.)
+    lo_, hi_ = max(0.72, exp_ - float(JOB.get("neck_search_below", 0.14))), min(0.95, exp_ + float(JOB.get("neck_search_above", 0.03)))
     zs_ = np.linspace(zmin + lo_ * Hf, zmin + hi_ * Hf, 31)
     wid = []
     for z_ in zs_:
