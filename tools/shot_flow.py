@@ -110,6 +110,9 @@ SHOTS_AS = re.sub(r"[^a-z0-9_]", "", os.environ.get("BOOKCASTER_SHOTS_AS", "").l
 # how much of a director's answer may be thinking, on top of the answer's own room (the user, 12-09: "I think you
 # should increase those": 12,000 before, and the answer's room half of what it is now; a request that ran out was
 # cut off unseen and asked again). BOOKCASTER_DIRECT_THINK_TOKENS sets it.
+# how freely the director writes (the user, 12-09: "0.7"; 0.3 before, at which a passage asked again came back
+# nearly word for word and one framing was used shot after shot). BOOKCASTER_DIRECT_TEMP sets it.
+DIRECT_TEMP = float(os.environ.get("BOOKCASTER_DIRECT_TEMP", "") or 0.7)
 THINK_TOKENS = int(os.environ.get("BOOKCASTER_DIRECT_THINK_TOKENS", "") or 32000)
 SCENE_PLAN = os.environ.get("BOOKCASTER_DIRECT_SCENE_PLAN", "") == "1"     # a book's scene planned whole first
 WHOLE_SCENE = os.environ.get("BOOKCASTER_DIRECT_WHOLE_SCENE", "") == "1"   # the scene's whole conversation kept
@@ -1023,7 +1026,7 @@ def _faults(a: dict, cast: list, sec: float) -> list:
 
 
 def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effort: str = "",
-              prefix: int = 0) -> tuple:
+              prefix: int = 0, temp: float | None = None) -> tuple:
     """One turn of a conversation: (reply, prompt tokens the server had cached). `effort` ("low", "medium", ...) lets
     the model think first; the thinking stays out of the reply (and so out of the conversation). `prefix`: the first
     so many messages are a conversation that goes on after other, unrelated requests: the server keeps its state at
@@ -1032,7 +1035,8 @@ def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effo
     from urllib.request import Request, urlopen
 
     def ask(url: str, model: str) -> tuple:
-        body = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": max_tokens}
+        body = {"model": model, "messages": messages, "temperature": DIRECT_TEMP if temp is None else temp,
+                "max_tokens": max_tokens}
         if prefix > 0:
             body["strata_prefix"] = {"messages": min(prefix, len(messages))}
         if effort:
@@ -3524,7 +3528,8 @@ def breakdown(book: Path, stem: str, tl: list, chars: list, places: list, nar: s
         animate.igpu("strata", log)
         sc, turn, _n_asked = [], [{"role": "user", "content": q}], False
         for _ in range(4):
-            reply, _c = _converse(BC.LLM_URL, BC.LLM_MODEL, turn, max_tokens=8000 + 16000 * bool(BREAKDOWN_EFFORT),
+            # (the chapter's scenes are a reading of the text, not direction: as steady as before)
+            reply, _c = _converse(BC.LLM_URL, BC.LLM_MODEL, turn, temp=0.3, max_tokens=8000 + 16000 * bool(BREAKDOWN_EFFORT),
                                   effort=BREAKDOWN_EFFORT)
             m = re.search(r"\{.*\}", reply or "", re.S)
             try:
