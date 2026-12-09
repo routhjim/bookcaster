@@ -110,7 +110,7 @@ def test_a_childs_figure_is_matched_at_its_own_neck_and_sized_by_its_own_top(tmp
     root = Path(__file__).resolve().parents[1] / "assets"
     bc = (root / "img3d" / "bl_combo.py").read_text()
     assert 'by_ = "outline"' in bc.replace("zn, by_ = zp[alt], \"outline\"", 'by_ = "outline"') and 'REP["figure_top_m"]' in bc
-    assert '"neck_again")' in (root / "story_keys.py").read_text()
+    assert '"neck_again"' in (root / "story_keys.py").read_text()
     sys.path.insert(0, str(root / "scenes"))
     sys.path.insert(0, str(root))
     import from_plan as FP
@@ -123,3 +123,11 @@ def test_a_childs_figure_is_matched_at_its_own_neck_and_sized_by_its_own_top(tmp
     assert FP.tall_k(lib, "man_y_01") == 1.0 and FP.tall_k(lib, None) == 1.0
     (d / "character.json").write_text(json.dumps({"figure_tall_k": 2.0}))
     assert FP.tall_k(lib, "girl_x_01") == 1.3
+
+
+def test_a_coats_front_is_no_loose_sleeve_and_coated_figures_are_fitted_again():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "assets"
+    bc = (root / "img3d" / "bl_combo.py").read_text()
+    assert "& (d_arm < d_torso) & (d_torso > LOOSE_OFF))" in bc
+    assert '"coat_again")' in (root / "story_keys.py").read_text()
