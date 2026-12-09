@@ -3675,6 +3675,13 @@ SQUARE_EITHER_DEG = 15.0   # a thing fitted this far off square may be squared e
 SQUARE_FLUSH_M = 0.6       # a thing at a wall, squared to it, is set against it when it stood no farther off than this
 
 
+def _built_in(t: dict) -> bool:
+    """Whether a fitted thing said to be built into its room is: shallow against its width (BUILT_DEEP_K, as
+    fit_held sets such a thing into its wall). A bed its drawing was said to be "built" in is furniture: it moves."""
+    return t.get("held") == "built" and min(float(t["size_m"][0]), float(t["size_m"][1])) <= BUILT_DEEP_K * max(
+        float(t["size_m"][0]), float(t["size_m"][1]))
+
+
 def fit_square(fit: dict | None, room=None) -> dict | None:
     """The fit with each standing thing at a wall square to the room: turned to the nearest right angle, and set
     against its wall where it stood near it. (The user, 12-08, of the bedroom: "the bed is positioned at an angle
@@ -3720,12 +3727,18 @@ def fit_square(fit: dict | None, room=None) -> dict | None:
         a_, b_ = placed(near), placed(far_)
         # (only a thing fitted well askew: one a few degrees off square is the nearer way round, whatever it meets)
         askew = abs((yaw - near + 180.0) % 360.0 - 180.0) >= SQUARE_EITHER_DEG
-        new, sq = (b_, far_) if askew and into(a_) - into(b_) > 0.05 else (a_, near)
+        # (... and only out of things that cannot step aside themselves: fit_apart moves the rest, and slides this
+        # one along its wall out of a built thing. The bedroom's bed took the other way round out of its fireplace
+        # and lay across the hearth, its head to the side wall; its drawing has its head to the back wall, 12-08)
+        new, sq = (b_, far_) if askew and SQUARE_OTHER_WAY and into(a_) - into(b_) > 0.05 else (a_, near)
         d = abs((yaw - sq + 180.0) % 360.0 - 180.0)
         if d > 1.0 or list(new["xy"]) != list(t["xy"]):
             said[k] = {"yaw": [round(yaw, 1), sq], **({"xy": [list(t["xy"]), list(new["xy"])]} if list(new["xy"]) != list(t["xy"]) else {})}
             out[k] = new
     return dict(fit, things=out, **({"squared": said} if said else {})) if said else fit
+
+
+SQUARE_OTHER_WAY = False   # a thing well askew may be squared the farther way round where that stands clearer
 
 
 HEARTH_NEAR_M = 2.5        # a fire the plan put this near a fireplace is that fireplace's fire
@@ -3926,8 +3939,16 @@ def fit_apart(fit: dict | None, room=None) -> dict | None:
             return 0.0, [0.0, 0.0]
         return _fit_into(_fit_rect(dict(t, xy=xy) if xy else t), _fit_rect(u))
 
-    def clear_at(mv, xy):                        # (a move that puts it into a third thing is no way out)
-        return inside(out[mv], xy) and all(into(mv, o, xy)[0] <= APART_TOL_M for o in solid if o != mv)
+    def fixed(k):
+        t = out[k]
+        return bool((t.get("flat") and t.get("at_wall")) or _built_in(t) or t.get("_on_wall"))
+
+    def clear_at(mv, xy, of=None):               # (a move that puts it into a third thing is no way out)
+        # ... unless the third thing is a smaller one that can itself step aside, and does so in a later round: a
+        # bed along a wall, its head in the fireplace, had a washstand and a table beside it, no clear spot along
+        # the wall, and stayed in the fireplace (12-08)
+        return inside(out[mv], xy) and all(into(mv, o, xy)[0] <= APART_TOL_M for o in solid if o != mv
+                                           and (o == of or fixed(o) or area(o) >= area(mv)))
 
     for _ in range(APART_ROUNDS):
         pairs = [(into(k, m), k, m) for i, k in enumerate(solid) for m in solid[i + 1:]
@@ -3941,8 +3962,7 @@ def fit_apart(fit: dict | None, room=None) -> dict | None:
         # (what stands free before what stands at a wall, then the smaller one)
         for mv, sg in sorted(((k, 1.0), (m, -1.0)), key=lambda q: (bool(out[q[0]].get("at_wall")), area(q[0]))):
             t = out[mv]
-            if (t.get("flat") and t.get("at_wall")) or t.get("held") == "built" or t.get("_on_wall") \
-                    or len((moved.get(mv) or {}).get("out_of") or []) >= APART_MOVES:
+            if fixed(mv) or len((moved.get(mv) or {}).get("out_of") or []) >= APART_MOVES:
                 continue
             w0 = [sg * way[0], sg * way[1]]
             if t.get("at_wall"):                 # (at a wall: along it, the nearer way out first)
@@ -3957,7 +3977,7 @@ def fit_apart(fit: dict | None, room=None) -> dict | None:
                     xy = [round(t["xy"][0] + 0.02 * n * w[0], 3), round(t["xy"][1] + 0.02 * n * w[1], 3)]
                     if not inside(t, xy):
                         break
-                    if clear_at(mv, xy):
+                    if clear_at(mv, xy, m if mv == k else k):
                         if best is None or n < best[0]:
                             best = (n, xy)
                         break

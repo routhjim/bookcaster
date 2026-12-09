@@ -49,3 +49,17 @@ if __name__ == "__main__":
         if n.startswith("test_"):
             f()
     print("ok")
+
+
+def test_a_bed_slides_along_its_wall_out_of_the_fireplace_and_the_small_things_beside_it_step_aside():
+    fit = {"things": {"bed": T([-2.2, 2.33], [1.66, 2.03, 1.39], at_wall="left", held="built"),      # (said "built": deep, so furniture)
+                      "fire": T([-1.2, 3.28], [1.59, 0.37, 1.05], at_wall="back", held="built"),
+                      "stand": T([-2.75, 1.2], [0.54, 0.29, 0.75], at_wall="left"),
+                      "table": T([-2.54, 1.0], [0.37, 0.4, 0.59])}}
+    r = PB.fit_apart(fit, [6.06, 6.92, 2.38])
+    th = r["things"]
+    assert th["fire"]["xy"] == [-1.2, 3.28] and th["bed"]["xy"][0] == -2.2 and th["bed"]["xy"][1] < 2.33
+    assert "stuck" not in r
+    for a_ in th:
+        for b_ in th:
+            assert a_ >= b_ or into(th[a_], th[b_]) <= PB.APART_TOL_M + 1e-6, (a_, b_)

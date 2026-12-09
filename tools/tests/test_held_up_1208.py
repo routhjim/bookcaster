@@ -256,13 +256,15 @@ def test_large_furniture_at_a_wall_stands_square_to_it_and_clear_of_what_is_buil
                  _key=K([0.62, 0.1, 0.72, 0.42], "window, wood frame"))}}
     r = PB.fit_square(fit, room)
     b = r["things"]["p1"]
-    # (squared the nearer way, to 0, it lies head on into the fireplace: the other way stands clear of it)
-    assert b["yaw_deg"] == 90.0 and abs(b["xy"][0] - (-3.03 + 1.015)) < 0.001 and b["xy"][1] == 2.33
+    # (squared the nearer way, to 0, as its drawing has it: its head to the back wall; fit_apart then slides it
+    # along its wall out of the fireplace. The other way round it lay across the hearth: the user, 12-08)
+    assert b["yaw_deg"] == 0.0 and abs(b["xy"][0] - (-3.03 + 0.83)) < 0.001 and b["xy"][1] == 2.33
     assert r["things"]["p6"] is fit["things"]["p6"] and r["things"]["s10"] is fit["things"]["s10"]      # (a chair; a window)
     assert r["things"]["w1"] is fit["things"]["w1"] and set(r["squared"]) == {"p1"}
     a = PB.fit_apart(r, room)["things"]
     assert a["w1"]["xy"] == [-1.12, 3.255]                                   # (the fireplace stays in its wall)
-    assert a["p1"]["xy"][0] == b["xy"][0] and a["p1"]["xy"][1] <= b["xy"][1]  # (and any last overlap: along its wall)
+    assert a["p1"]["xy"][0] == b["xy"][0] and a["p1"]["xy"][1] < b["xy"][1]   # (out of the fireplace: along its wall)
+    assert PB._fit_into(PB._fit_rect(a["p1"]), PB._fit_rect(a["w1"]))[0] <= PB.APART_TOL_M + 1e-6
     lone = PB.fit_square({"things": {"p1": fit["things"]["p1"]}}, room)["things"]["p1"]
     assert lone["yaw_deg"] == 0.0                                            # (with nothing in its way: the nearer)
     into = PB._fit_into(PB._fit_rect(a["p1"]), PB._fit_rect(a["w1"]))[0]
