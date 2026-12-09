@@ -103,6 +103,12 @@ JUDGE_BATCH = 60                    # pictures per vision-judge call (each call 
 # 10-27 user: "try out thinking on medium" (every director ask had thinking off). Measured on the Speckled Band: on
 # the shots, 5-6x the time for richer pictures but the same scene mistakes -> off; on for the one scene breakdown
 DIRECT_EFFORT = os.environ.get("BOOKCASTER_DIRECT_EFFORT", "")
+# the director tried another way BESIDE the book's own plan (bookcaster direct-beside; the user, 12-08: "making the
+# shot director persist through all shots in the scene"): its shots go to a folder of their own (shots_as_<name>),
+# nothing of the book's plan, its LoRAs, drawings or staging is read back or written
+SHOTS_AS = re.sub(r"[^a-z0-9_]", "", os.environ.get("BOOKCASTER_SHOTS_AS", "").lower())
+SCENE_PLAN = os.environ.get("BOOKCASTER_DIRECT_SCENE_PLAN", "") == "1"     # a book's scene planned whole first
+WHOLE_SCENE = os.environ.get("BOOKCASTER_DIRECT_WHOLE_SCENE", "") == "1"   # the scene's whole conversation kept
 BREAKDOWN_EFFORT = os.environ.get("BOOKCASTER_BREAKDOWN_EFFORT", "medium")
 DIRECT_WORKERS = 3                  # director requests in flight (Strata serves them in its slots)
 
@@ -838,7 +844,7 @@ def closeup(s: dict) -> bool:
 SETTING = (" The scene takes place in {place}, which fills the whole picture behind them to its edges: a single painted "
            "scene, never a character sheet, never a plain or white background.")
 def shot_dir(book: Path, stem: str) -> Path:
-    return MF.paths(book, stem)[0] / "shots"
+    return MF.paths(book, stem)[0] / ("shots" if not SHOTS_AS else f"shots_as_{SHOTS_AS}")
 
 
 def _frames(sec: float) -> int:
@@ -1535,6 +1541,8 @@ def _problem(book: Path, log, msg: str) -> None:
     """Something the job could only work around: in the log at once and in the job's list of problems, so a finished
     job says it (10-27 audit: fallbacks that only logged, and the job said "done")."""
     log(f"!!! {msg}")
+    if SHOTS_AS:                        # (a plan made beside the book's own: the book's job has no part in it)
+        return
     try:
         sys.path.insert(0, str(HERE.parent))
         from tts_reader import bookcaster as BC
@@ -2411,6 +2419,69 @@ def _board_note(beats: list) -> str:
             "where and doing what as the beat says):\n" + "\n".join(f"- {b}" for b in beats) + "\n")
 
 
+SCENE_BOARD_ASK = """You are the director of a film of a book, planning ONE WHOLE SCENE before any of it is shot. The
+scene is filmed later passage by passage; this plan says where everyone is through the scene and what each passage
+shows, so that the scene plays as one piece of staging and no two shots of it look the same.
+{direction}
+THE PLACE and its fixed things (all there is of it: the film's set is built from exactly this):
+{place}
+THE PEOPLE of the scene: {people}
+WHAT HAPPENS in the scene: {what}
+{opens}
+THE SCENE, in its passages (the time of each, its narration and spoken lines, and how many shots it gets):
+{passages}
+
+First the BLOCKING: for each person, where they are when the scene opens (at or by one of the place's fixed things,
+in the words used above; sitting, standing or lying), which way they face (towards whom or what), and every move
+they make in the scene, with the passage it happens in. People who talk face each other, never the camera. Nobody
+moves unless the story moves them.
+Then every passage's shots as short "beats", exactly as many as it asks for. One beat is one sentence: the VIEW
+(wide on the room; two people together; over one person's shoulder at another; close on a face; close on hands or a
+thing), WHO is in it, WHERE they are as the blocking has them, and the ONE thing they are seen doing: what the
+narration of that passage tells, said as something a camera sees (a gesture, a look, a thing handled, a step), or,
+while someone speaks, the speaker speaking or a listener's reaction to it.
+- A beat shows only what its own passage tells, never what comes later in the scene.
+- No two beats next to each other have the same view of the same person; across the scene the views change: the
+  scene opens wide enough to show where everyone is, and comes in closer as it tightens.
+- Someone listening does something a listener does (leans in, looks down, grips a chair arm, glances at another):
+  nobody only stands and waits.
+- WHERE is always at or by one of the place's fixed things listed above, or beside another person. No other spot,
+  piece of furniture or thing exists.
+Answer with JSON only: {{"blocking": "...", "passages": [{{"n": 1, "beats": ["...", "..."]}}, {{"n": 2, "beats": ["..."]}}]}}"""
+SCENE_BEAT_S = 3.5           # a passage's beats in a scene's plan: one per so many seconds (shots are 2-5 s)
+
+
+def _scene_board_ask(rows: list, people: str, place: str, what: str, opens: str, direction: str) -> str:
+    """The question for one scene's plan. rows: [(start, end, [its lines as the passage reads them])]."""
+    ps = "\n".join(f"PASSAGE {i}: {a:.0f}-{b:.0f} s, {max(1, round((b - a) / SCENE_BEAT_S))} beat(s)\n" +
+                   ("\n".join(f"    {z}" for z in ls) or "    (silence)") for i, (a, b, ls) in enumerate(rows, 1))
+    return SCENE_BOARD_ASK.format(direction=direction.strip(), place=place or "(as the narration says)",
+                                  people=people or "nobody", what=what or "(as the narration says)",
+                                  opens=f"AS IT OPENS: {opens}\n" if opens else "", passages=ps)
+
+
+def _scene_blocking(reply: str) -> str:
+    """The blocking a scene's plan gives ("" when it gives none)."""
+    m = re.search(r"\{.*\}", reply or "", re.S)
+    try:
+        b = json.loads(m.group(0)).get("blocking") if m else ""
+    except (ValueError, AttributeError):
+        return ""
+    return " ".join((json.dumps(b) if not isinstance(b, str) else b).split())[:2500] if b else ""
+
+
+def _scene_note(beats: list, blocking: str) -> str:
+    """A passage's own beats of its scene's plan, and the scene's blocking, as the director reads them before it
+    writes the passage's shots."""
+    if not beats and not blocking:
+        return ""
+    return ("\nYOUR PLAN OF THIS SCENE, made before any of it was shot." +
+            (f" Its blocking (where everyone is, which way they face, when they move): {blocking}" if blocking else "") +
+            ("\nThis passage's shots, as you planned them, in this order (the timing fitted to the lines; a spoken "
+             "line still gets its speaker's shot; who is where, seen how and doing what as each beat says):\n" +
+             "\n".join(f"- {b}" for b in beats) if beats else "") + "\n")
+
+
 def _retry_worth(best, n: int) -> bool:
     """Is the director asked again after a try with `n` faults? `best`: (faults, reply) of its best try so far, or
     None after the first. Yes after the first try, and after a later one only when it has fewer faults than the
@@ -2642,6 +2713,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
     state, prev_shot, people_here = "(the start of the chapter)" if t_a < 1 else "", None, []
     new_es, by, new_sheets = [], {}, {}
     system, talk_, turns_ = SHOT_RULES.format(maxp=MAX_PEOPLE, closemax=CLOSE_MAX), [], []
+    blocking_ = ""
     if song:
         system += SONG_RULES.format(singer=RGB.person(song["singer"]["name"]) or song["singer"]["name"],
                                     beat=SONG_BEAT if BEAT_DRIVE else "")
@@ -2656,6 +2728,9 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
     loraed = None                       # the book's people with a built LoRA (told-place shots; asked once)
     scenes = scene_list(book, stem, log)     # the chapter's scenes (shared, cached: the wardrobe reads them too)
     animate_up = subprocess.run(["systemctl", "--user", "is-active", "-q", animate.STRATA_UNIT]).returncode == 0
+    if SHOTS_AS and BC.director_llm(log)[0] != BC.LLM_URL:
+        animate_up = True               # (a plan beside the book's is asked of the director's own server alone: the
+        #                                 box's model is not started for it)
     # (a side variant's sheet is its own side's description and picture, never its base place's: E34)
     cur = None
     forced = tuple(x["start"] for x in scenes) + (tuple(section_starts(tl)) if song else ())   # (a song: per section)
@@ -2724,6 +2799,35 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             if sc_.get("opens"):
                 state = (f"{state} Now, as this scene opens: {sc_['opens']}" if state and not state.startswith("(")
                          else sc_["opens"])[-700:]
+            blocking_ = ""
+            if SCENE_PLAN and not song and scenes:
+                # the scene planned whole before its passages are written (12-08 user: the director through the whole
+                # scene; a song has had its plan since 11-28): the blocking and each passage's beats
+                mine_ = [(a_, b_) for a_, b_ in spans_ if max([i for i, x in enumerate(scenes) if x["start"] <= a_ + 0.5]
+                                                              or [0]) == si]
+                rows_ = [(a_, b_, [(f'{spk} SAYS ALOUD: "{z}"' if k_ == "quote" and spk not in (None, "", "narrator")
+                                    else z) for x0, x1, spk, k_, z in sents if a_ - 0.05 <= x0 < b_ - 0.05])
+                         for a_, b_ in mine_]
+                who_ = "; ".join(f"{w} ({MF._brief(MF._appearance(RGB.look(w)))})" for w in sc_.get("who") or [])
+                qs = _scene_board_ask(rows_, who_, (place_sheet.get(home) or {}).get("room") or "", sc_.get("what", ""),
+                                      sc_.get("opens") or "", RGB.direction())
+                sp_, sk_ = sd / "passages" / f"scene_{si:02d}.json", MF._h(qs + DIRECT_EFFORT + str(BC.LLM_MODEL))
+                got_s = json.loads(sp_.read_text()) if sp_.exists() else {}
+                if got_s.get("k") != sk_ or not got_s.get("reply"):
+                    if not animate_up:
+                        animate.igpu("strata", log)
+                        animate_up = True
+                    got_s = {"k": sk_, "q": qs, "reply": _direct(
+                        log, [{"role": "user", "content": qs}], max_tokens=6000 + 12000 * bool(DIRECT_EFFORT),
+                        effort=DIRECT_EFFORT)[0]}
+                    sp_.write_text(json.dumps(got_s, indent=1))
+                beats_ = _board_parse(got_s["reply"], len(mine_),
+                                      want=[max(1, round((b_ - a_) / SCENE_BEAT_S)) for a_, b_ in mine_])
+                blocking_ = _scene_blocking(got_s["reply"])
+                board.update({round(a_ * 10): bs for (a_, _), bs in zip(mine_, beats_)})
+                log(f"scene {si + 1}'s plan: {sum(len(b) for b in beats_)} beats over {len(mine_)} passages"
+                    + ("" if blocking_ else " (no blocking given)") if beats_ else
+                    f"scene {si + 1}'s plan could not be read: its passages are directed without one")
         nxt = scenes[si + 1] if si + 1 < len(scenes) else None
         scene_txt = (f"THE SCENE: scene {si + 1} of the chapter ({sc_['start']:.0f}-{sc_['end']:.0f} s of it), at "
                      f"{home}, with {', '.join(sc_['who']) or 'nobody'}. The whole scene, for context (show only what "
@@ -2816,6 +2920,8 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
         if song:        # its beats of the song's plan; with no plan, what the song has shown so far
             plan_ = _board_note(board.get(round(pa * 10)) or [])
             extra = plan_ + _shown_note(song_shown, planned=bool(plan_)) + extra
+        elif SCENE_PLAN:
+            extra = _scene_note(board.get(round(pa * 10)) or [], blocking_) + extra
         extra = RGB.direction() + extra    # (a song's author's direction, every passage; the chains read it too)
         told = RULE_TOLD.format(others="; ".join(f"{w} (its fixed things: {(place_sheet.get(w) or {}).get('room') or 'as the narration says'})"
                                                   for w in others)) if others else ""
@@ -2906,7 +3012,8 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 animate.igpu("strata", log)
                 animate_up = True
             a, faults, scr, reply = {}, [], dict(screen), ""
-            turns_[:] = _trim_turns(turns_, HISTORY_CHARS)      # too long (decode slows with context)
+            # too long (decode slows with context); WHOLE_SCENE: all of the scene stays, on a server that holds it
+            turns_[:] = _trim_turns(turns_, HISTORY_CHARS if not WHOLE_SCENE else 10 ** 9)
             talk_[:] = [m_ for t_ in turns_ for m_ in t_]
             turn = [{"role": "user", "content": q0.replace("{fix}", "")}]
             best_ = None
@@ -6570,6 +6677,51 @@ def run(book: Path, stem: str, t0: float, t1: float, hero: Path | None, mix: Pat
         return ks
     _save_plan(fz, sig, es, pauses, shots)
     return _render(book, stem, es, by, shots, mix, op, fz, log, pauses)
+
+
+def shot_rows(es: list, by: dict) -> list:
+    """A plan's shots as lines to read: start, length, kind, framing, who, and what is seen."""
+    out = []
+    for e in es:
+        for s_ in by.get(e["id"], []):
+            t_ = float(s_.get("t", e.get("t", 0.0)))
+            out.append(f"{int(t_ // 60)}:{t_ % 60:04.1f}  {float(s_.get('dur', 0)):.1f}s  {s_.get('kind', ''):6} "
+                       f"{str(s_.get('framing') or ''):7} [{', '.join(s_.get('who') or [])}]  "
+                       f"{' '.join(str(s_.get('picture') or s_.get('action') or s_.get('line') or '').split())}")
+    return out
+
+
+def plan_beside(book: Path, stem: str, t0: float, t1: float, log=print) -> Path:
+    """The director's shots for a stretch made BESIDE the book's plan, the way the settings of this run say
+    (SHOTS_AS: the folder's name; SCENE_PLAN, WHOLE_SCENE, DIRECT_EFFORT), from the same moments, scenes and room
+    layouts as the book's own plan: -> a text file of both shot lists, the book's and this one's. Nothing of the
+    book's plan is written: no wardrobe, LoRA, sheet, description or key."""
+    if not SHOTS_AS:
+        raise RuntimeError("plan_beside needs BOOKCASTER_SHOTS_AS: it never writes into the book's own shots")
+    sd, own = shot_dir(book, stem), MF.paths(book, stem)[0] / "shots"
+    sd.mkdir(parents=True, exist_ok=True)
+    if not (sd / "scenes").exists() and (own / "scenes").exists():      # the same scenes and layouts, not asked again
+        shutil.copytree(own / "scenes", sd / "scenes")
+    es = MF.entries(book, stem, t0, t1)             # the moments as they stand (none added to the book's list)
+    lays = room_layouts(book, stem, log)
+    t_ = time.time()
+    es2, by2, _ = direct(book, stem, es, log, keep_llm=True, layouts=lays, end=t1)
+    took = time.time() - t_
+    mine = shot_rows(es2, by2)
+    theirs = []
+    for fz in sorted(own.glob("plan_*.json"), key=lambda f: f.stat().st_mtime, reverse=True):
+        j = json.loads(fz.read_text())
+        es1 = [e for e in j.get("_es") or [] if t0 - 1e-6 <= float(e.get("t", -1)) < t1]
+        if es1:
+            theirs = shot_rows(es1, j)
+            break
+    out = sd / f"beside_{int(t0)}-{int(t1)}.txt"
+    out.write_text(f"THE BOOK'S PLAN ({len(theirs)} shots)\n" + "\n".join(theirs) +
+                   f"\n\nAS '{SHOTS_AS}' ({len(mine)} shots; scene plan {'on' if SCENE_PLAN else 'off'}, whole scene "
+                   f"{'kept' if WHOLE_SCENE else 'trimmed'}, thinking {DIRECT_EFFORT or 'off'}; directed in "
+                   f"{took:.0f} s)\n" + "\n".join(mine) + "\n")
+    log(f"beside the book's {len(theirs)} shots: {len(mine)} as '{SHOTS_AS}' in {took:.0f} s -> {out}")
+    return out
 
 
 def _save_plan(fz: Path, sig, es: list, pauses, shots: list) -> None:

@@ -85,7 +85,8 @@ JOB_ENV = ("BOOKCASTER_LLM_URL", "BOOKCASTER_LLM_MODEL", "BOOKCASTER_DIRECTOR_UR
            "VL_URL", "VL_FALLBACK_URL", "VL_THINK", "VL_THINK_TOKENS", "VL_SEES_S",
            # (settings of a set's light to try on one build: sets/place_build.py room_post)
            "SET_POST")
-DIRECTOR_CONTEXT = 64000         # tokens the director's server holds, the answer's included
+# tokens the director's server holds, the answer's included (BOOKCASTER_DIRECTOR_CONTEXT: a server that holds more)
+DIRECTOR_CONTEXT = int(os.environ.get("BOOKCASTER_DIRECTOR_CONTEXT", "") or 64000)
 DIRECTOR_CHARS_PER_TOKEN = 3.0   # a prompt's size in tokens, taken on the safe side
 DIRECTOR_ANSWER_S = 5.0          # how long the server may take to answer /v1/models
 from . import director as _director_words      # noqa: E402
@@ -2763,6 +2764,16 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("place", nargs="?", help="words of the place's name, as the keys list it: 'Sitting Room'")
     s.add_argument("words", nargs="?", help="what you want there, in plain words")
     s.add_argument("--clear", action="store_true", help="take back what was asked (all of it, or this place's)")
+    s = sub.add_parser("direct-beside", help="3d: have the director plan a stretch another way BESIDE the book's "
+                                             "plan (nothing of the book changes) and list both sets of shots")
+    s.add_argument("book")
+    s.add_argument("--chapter", default="1")
+    s.add_argument("--from", dest="t_from", help="start (mm:ss)")
+    s.add_argument("--to", dest="t_to", help="end (mm:ss)")
+    s.add_argument("--as", dest="as_", default="scene", help="the try's name (its folder: shots_as_<name>)")
+    s.add_argument("--effort", default="medium", help="the director's thinking: off, low, medium, high")
+    s.add_argument("--no-scene-plan", action="store_true", help="passage by passage only, as the book's plan is made")
+    s.add_argument("--trim", action="store_true", help="the conversation trimmed as in the book's plan")
     s = sub.add_parser("shot", help="3d: direct one shot by hand: what is seen in the shot on screen at a time, and "
                                     "how it is framed; no words = show the shots directed")
     s.add_argument("book")
@@ -3058,6 +3069,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  {p['who']}: {p.get('pose', 'standing')} {p['at']}" + (f" (in {p['place']})" if p.get("place") else "") + when)
         if a.clear or (a.who and a.where):
             print("  used when the places are next built: `bookcaster video <book> --flow 3d --rebuild places`")
+    elif a.cmd == "direct-beside":
+        d = book_dir(a.book)
+        if (st := read_status(d)) and st.get("state") == "running":
+            sys.exit(f"{d.name} has a job running: the director serves one request at a time")
+        os.environ.update(BOOKCASTER_SHOTS_AS=a.as_, BOOKCASTER_DIRECT_EFFORT="" if a.effort == "off" else a.effort,
+                          BOOKCASTER_DIRECT_SCENE_PLAN="0" if a.no_scene_plan else "1",
+                          BOOKCASTER_DIRECT_WHOLE_SCENE="0" if a.trim else "1")
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+        import flow3d
+        import shot_flow
+        stem = flow3d.chapter_stem(d, a.chapter or "1")
+        print(shot_flow.plan_beside(d, stem, _secs(a.t_from, 0.0), _secs(a.t_to, 1e9),
+                                    log=lambda m: print(f"[{time.strftime('%H:%M:%S')}] {m}", flush=True)))
     elif a.cmd == "dress":
         d = book_dir(a.book)
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "assets" / "scenes"))
