@@ -2570,6 +2570,14 @@ class Story:
         if not getattr(self, "whole", True) or not ch.exists() or all((w / f).exists() for f in self.FITS):
             return
         self._fit_mark(w)
+        try:                             # (a figure whose last remake failed has no drawing chosen: nothing to fit from;
+            #                              the fitting crashed on it in every run, the youngest shepherd's cloak, 12-09)
+            dr_ = json.loads((ch.parent / "gate.json").read_text()).get("chosen")
+        except (OSError, ValueError):
+            dr_ = None
+        if not dr_:
+            log(f"{who}: its figure has no chosen drawing to be fitted again from; it stays as it is")
+            return
         log(f"{who}: its figure is fitted again (jointed hands, the head on the head joint, its depth and breadth "
             f"the body's, a loose sleeve on its arm)")
         if sh(cmd + ["--from", "combo", "--until", "seats"], w / "run.log"):
