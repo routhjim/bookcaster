@@ -1019,6 +1019,7 @@ ROOM_SIDES = {"north": (0, 1), "south": (0, -1), "east": (1, 0), "west": (-1, 0)
 
 
 DOOR_LEAF_M = 0.05      # a doorway's closed door: this thick ...
+FOURTH_BOTH_M = 3.0     # the wall the place is seen through takes a door and a window when it is this long
 DOOR_SET_K = 0.3        # ... set into the wall this share of its thickness from the room's side
 
 
@@ -1042,15 +1043,29 @@ def room(o, p):
     doors = [g for g in p.get("doors") or [] if isinstance(g, dict)]
     if closed and open_ in ROOM_SIDES and not any(g.get("side") == open_ for g in doors):
         ln_ = w if ROOM_SIDES[open_][1] else d
-        doors.append({"side": open_, "at_m": 0.0, "width_m": round(min(1.0, max(0.6, ln_ - 0.6)), 2),
-                      "height_m": round(min(2.0, h - 0.1), 2)})
+        # (beside a window that wall is given below, where it is long enough for both: the door a quarter along)
+        doors.append({"side": open_, "at_m": round(-ln_ / 4, 2) if ln_ >= FOURTH_BOTH_M else 0.0,
+                      "width_m": round(min(1.0, max(0.6, ln_ - 0.6)), 2), "height_m": round(min(2.0, h - 0.1), 2)})
+    # ... and a window like the room's others, where it has one and the plan gives that side none (the user, 12-09:
+    # "the back wall in the rooms are sparse... a random copy from other walls to get maybe a window"): a close shot
+    # looking back had a man before a bare wall. The copy is the first of the room's windows, its own picture on its
+    # pane where it has one, no wider than a third of the wall, and it lets in no light of its own (the room is lit
+    # as its drawing is).
+    windows = [g for g in p.get("windows") or [] if isinstance(g, dict)]
+    if closed and open_ in ROOM_SIDES and windows and not any(g.get("side") == open_ for g in windows):
+        ln_ = w if ROOM_SIDES[open_][1] else d
+        src = next((g for g in windows if g.get("side") in ROOM_SIDES and g.get("picture")), None) or \
+            next((g for g in windows if g.get("side") in ROOM_SIDES), None)
+        if src and ln_ >= FOURTH_BOTH_M:
+            windows.append(dict(src, side=open_, at_m=round(ln_ / 4, 2),
+                                width_m=round(min(float(src.get("width_m") or 0.6), ln_ / 3), 2), lit=0.0, _copy=True))
     o.box(f"{n}_floor", [c[0], c[1], c[2] - 0.2], [w + 2 * t, d + 2 * t, 0.2], p.get("floor", "earth"), solid=False)
     gaps = {}
     for g in doors:
         if isinstance(g, dict) and g.get("side") in ROOM_SIDES:
             gaps.setdefault(g["side"], []).append((float(g.get("at_m") or 0.0), float(g.get("width_m") or 1.2),
                                                    0.0, float(g.get("height_m") or 2.0)))
-    for g in p.get("windows") or []:
+    for g in windows:
         if isinstance(g, dict) and g.get("side") in ROOM_SIDES:
             gaps.setdefault(g["side"], []).append((float(g.get("at_m") or 0.0), float(g.get("width_m") or 0.6),
                                                    float(g.get("z_m") or 1.3), float(g.get("height_m") or 0.6)))
@@ -1059,7 +1074,7 @@ def room(o, p):
             continue
         # each window glazed: a pane of daylight (dark at night) in the wall's middle, its sash and bars over it
         # (12-04: a room's windows were holes in its walls, black, with nothing in them, and nobody saw a window)
-        for g in p.get("windows") or []:
+        for g in windows:
             if not isinstance(g, dict) or g.get("side") != side:
                 continue
             a, gw = float(g.get("at_m") or 0.0), float(g.get("width_m") or 0.6)
@@ -1095,7 +1110,7 @@ def room(o, p):
                   shadow=False, solid=False)
             _panes(o, f"{n}_window_{side}", lambda x_, y_, z_=0.0: [x_, y_, z_], 0.0, wx, wy, c[2] + z0, sz,
                    shadow=False)
-            if not o.night:
+            if not o.night and not g.get("_copy"):
                 # daylight in through it: a soft panel of light on the window, facing into the room
                 ix, iy = wx - nx * (t / 2 + 0.08), wy - ny * (t / 2 + 0.08)
                 zc = c[2] + z0 + gh / 2

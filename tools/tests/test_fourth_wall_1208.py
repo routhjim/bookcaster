@@ -23,9 +23,12 @@ def test_the_side_it_is_seen_through_is_a_wall_with_a_door():
     south = [e for e in b if e["name"] == "hall_wall_south"]
     assert south and all(abs(e["base"][1] + 4.0 + WP.ROOM_WALL_M / 2) < 0.01 for e in south)
     door = [e for e in b if e["name"] == "hall_door_south"]
-    assert len(door) == 1 and door[0]["size_m"][0] == 1.0 and door[0]["size_m"][2] == 2.0 and door[0]["base"][0] == 0.0
+    # (a quarter along a wall long enough for a window beside it, 12-09)
+    assert len(door) == 1 and door[0]["size_m"][0] == 1.0 and door[0]["size_m"][2] == 2.0 and door[0]["base"][0] == -1.5
     # (the doorway is cut: no wall piece stands across its middle below its top)
-    assert not any(e["base"][2] < 1.9 and abs(e["base"][0]) < 0.4 and e["size_m"][0] > 0.9 for e in south)
+    assert not any(e["base"][2] < 1.9 and abs(e["base"][0] + 1.5) < 0.4 and e["size_m"][0] > 0.9 for e in south)
+    narrow = [e for e in boxes(dict(ROOM, size_m=[2.5, 8.0, 3.0])) if e["name"] == "hall_door_south"]
+    assert narrow[0]["base"][0] == 0.0                                         # (a short wall: its door in the middle)
     assert len([e for e in b if e["name"] == "hall_door_north"]) == 1           # (the plan's own door: as before)
 
 
@@ -73,3 +76,20 @@ def test_a_wall_inside_the_room_with_its_doorway_open_and_the_room_beyond_kept()
     src = (A / "sets" / "layout.py").read_text()
     rx = re.search(r're\.search\(r"([^"]+)", str\(el\.get\("name"\)', src).group(1)
     assert re.search(rx, "hall_wall_east_partition0")[1] == "east"
+
+
+def test_the_fourth_wall_takes_a_window_like_the_rooms_own_and_no_light_of_its_own():
+    win = {"side": "east", "at_m": 0.5, "width_m": 1.2, "z_m": 0.9, "height_m": 1.4}
+    plan = {"schema": "world/1", "stage_m": [6.0, 8.0], "ground": [], "parts": [dict(ROOM, windows=[win])],
+            "inside": True, "materials": {}}
+    w = WP.build(plan)
+    b = [e for e in w["structure"] if e.get("kind") == "box"]
+    sw = [e for e in b if e["name"] == "hall_window_south"]
+    assert len(sw) == 1 and sw[0]["base"][0] == 1.5 and sw[0]["size_m"][0] == 1.2 and sw[0]["size_m"][2] == 1.4
+    assert len([e for e in b if e["name"] == "hall_window_east"]) == 1
+    none = WP.build(dict(plan, parts=[dict(ROOM, windows=[win], fourth_wall=False)]))
+    assert len(w.get("lights") or []) == len(none.get("lights") or [])        # (the copy lights nothing)
+    # a room with no window gets none, and a side the plan gives a window keeps the plan's alone
+    assert not [e for e in boxes(ROOM) if "window" in e["name"]]
+    own = boxes(dict(ROOM, windows=[win, dict(win, side="south", at_m=-2.0)]))
+    assert [e["base"][0] for e in own if e["name"] == "hall_window_south"] == [-2.0]
