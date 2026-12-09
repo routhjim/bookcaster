@@ -140,4 +140,12 @@ def test_a_long_skirt_follows_both_legs_and_skirted_figures_are_fitted_again():
     assert 'SKIRT_SITS = bool(JOB.get("long_skirt")) and JOB.get("skirt_sits", True) is not False' in bc
     for g in ('"thigh_l"', '"thigh_r"', '"calf_l"', '"calf_r"'):
         assert g in bc[bc.index("if SKIRT_SITS:"):bc.index('REP["skirt_verts"]')]
-    assert '"skirt_again")' in (root / "story_keys.py").read_text()
+    assert '"skirt_again"' in (root / "story_keys.py").read_text()
+
+
+def test_the_neck_is_searched_low_enough_for_a_child_and_figures_are_fitted_again():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "assets"
+    bc = (root / "img3d" / "bl_combo.py").read_text()
+    assert 'max(0.72, exp_ - float(JOB.get("neck_search_below", 0.14)))' in bc
+    assert '"neck2_again")' in (root / "story_keys.py").read_text()
