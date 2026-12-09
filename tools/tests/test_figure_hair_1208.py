@@ -85,7 +85,7 @@ def test_a_remake_in_place_of_a_faulty_figure_asks_for_the_least_webbed():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1] / "assets"
     sk = (root / "story_keys.py").read_text()
-    m = re.search(r'if "glass" in remake:\n\s+base = base \+ \["--least-webbed"\]', sk)
+    m = re.search(r'if "glass" in remake( or "blank eye" in remake)?:\n\s+base = base \+ \["--least-webbed"\]', sk)
     assert m, "the hair remake no longer asks for the least webbed mesh"
     cc = (root / "img3d" / "cast_char.py").read_text()
     assert '"--least-webbed"' in cc and "if not chosen and a.least_webbed:" in cc
