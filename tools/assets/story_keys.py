@@ -2751,6 +2751,9 @@ class Story:
             if remake:
                 log(f"{name}: {remake}")
                 self._fit_mark(w)
+                # (in place of a figure known to be faulty, the best of a failed run is taken: cast_char --least-webbed)
+                if "glass" in remake:
+                    base = base + ["--least-webbed"]
                 if phased is not None:
                     phased.append({"name": name, "w": w, "base": base, "kind": "sheet"})
                 elif sh(base + ["--from", "draw", "--until", "seats"], w / "run.log"):
