@@ -102,7 +102,7 @@ def test_every_try_failing_the_gate_leaves_the_shot_with_no_key(tmp_path):
     cast = {"a": {"noun": "man"}}
     r = AC.pick_one("k", {"a": ["outfit", "hair", "human face"]}, {"a": ["human face"]}, tmp_path, cast)
     assert r["path"] is None and r["id"] is None
-    assert r["no_key"] == "no try drew the man with a human face in 2 tries"
+    assert r["no_key"] == "no try drew the man with a human face of their own in 2 tries"
     assert r["rejected"] == ["k", "k__x"]
     r = AC.pick_one("k", {"a": ["human face"]}, None, tmp_path, cast)        # no re-draw made
     assert r["path"] is None and r["rejected"] == ["k"] and "in 1 tries" in r["no_key"]
