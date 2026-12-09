@@ -3617,6 +3617,59 @@ def fit_level(fit: dict | None) -> dict | None:
 
 BUILT_DEEP_K = 0.6         # a thing built into a wall is at most this deep against its width
 PARTITION_OFF_M = 0.6      # a doorway fitted this far in from its nearest wall is in a wall of its own there
+STAGE_OUT_M = 0.3          # a thing put beside a fixed one stands this far clear of it, out into the room and along its wall
+
+
+def fit_staged(fit: dict | None, room=None) -> dict | None:
+    """The fit with its loose furniture where the director wants it for the scene (scenes/blocking.py, kept with the
+    fit as "stage": {thing: {"to", "said"}}): against a wall (there along it, as far as it stood), in the middle of
+    the room, or beside a fixed thing (out from that thing's wall, to its side nearer the room's middle). What is
+    then square, level and clear of other things is the later rules' (fit_square, fit_apart). Each move is said in
+    "staged"; a move whose thing or fixed thing is not there changes nothing."""
+    th = (fit or {}).get("things") or {}
+    moves = (fit or {}).get("stage") or {}
+    if not moves or not room or len(room) < 2:
+        return fit
+    W, D = float(room[0]), float(room[1])
+    out, said = {k: dict(t) for k, t in th.items()}, {}
+    for k, m in moves.items():
+        t, to = out.get(k), str((m or {}).get("to") or "")
+        if t is None:
+            continue
+        _, ax, h = _fit_rect(t)
+        ex = [sum(abs(ax[i][j]) * h[i] for i in (0, 1)) for j in (0, 1)]
+        x, y = float(t["xy"][0]), float(t["xy"][1])
+        wall = None
+        if to.startswith("wall:") and to[5:] in ("left", "right", "back"):
+            wall = to[5:]
+            xy = {"left": [-W / 2 + ex[0], y], "right": [W / 2 - ex[0], y], "back": [x, D / 2 - ex[1]]}[wall]
+        elif to == "middle":
+            xy = [0.0, max(-D / 6, min(D / 6, y))]
+        elif to.startswith("beside:") and to[7:] in out and to[7:] != k:
+            u = out[to[7:]]
+            _, ux, uh = _fit_rect(u)
+            ue = [sum(abs(ux[i][j]) * uh[i] for i in (0, 1)) for j in (0, 1)]
+            ux_, uy_ = float(u["xy"][0]), float(u["xy"][1])
+            side = {"back": "north", "left": "west", "right": "east"}.get(u.get("at_wall")) or \
+                min((("north", D / 2 - uy_), ("west", ux_ + W / 2), ("east", W / 2 - ux_)), key=lambda q: q[1])[0]
+            if side == "north":              # (out from the back wall, to the side of it nearer the room's middle)
+                sg = -1.0 if ux_ > 0 else 1.0
+                xy = [ux_ + sg * (ue[0] + ex[0] + STAGE_OUT_M), uy_ - ue[1] - ex[1] - STAGE_OUT_M]
+            else:                            # (out from a side wall, to the side of it nearer the room's middle)
+                sg = -1.0 if uy_ > 0 else 1.0
+                out_ = 1.0 if side == "west" else -1.0
+                xy = [ux_ + out_ * (ue[0] + ex[0] + STAGE_OUT_M), uy_ + sg * (ue[1] + ex[1] + STAGE_OUT_M)]
+        else:
+            continue
+        xy = [round(max(-W / 2 + ex[0], min(W / 2 - ex[0], xy[0])), 3), round(max(-D / 2 + ex[1], min(D / 2 - ex[1], xy[1])), 3)]
+        said[k] = {"to": to, "said": (m or {}).get("said"), "from": [x, y], "at": xy}
+        t["xy"] = xy
+        t.pop("at_wall", None)
+        if wall:
+            t["at_wall"] = wall
+    return dict(fit, things=out, **({"staged": said} if said else {}))
+
+
 SQUARE_LEAST_M = 1.0       # what is squared to its wall is at least this long or wide
 SQUARE_EITHER_DEG = 15.0   # a thing fitted this far off square may be squared either way: the way that stands clear
 SQUARE_FLUSH_M = 0.6       # a thing at a wall, squared to it, is set against it when it stood no farther off than this
@@ -4034,6 +4087,9 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     for k_, m_ in ((fit or {}).get("set_down") or {}).items():
         print(f"fit: {k_} was {m_['from_z']} m up with nothing under it: set on {m_['on']}"
               + (f", built into the {m_['into']} wall" if m_.get("into") else ""), file=sys.stderr)
+    fit = fit_staged(fit, (depth or {}).get("room_m"))   # (the director's layout for the scene: scenes/blocking.py)
+    for k_, m_ in ((fit or {}).get("staged") or {}).items():
+        print(f"fit: {k_} moved for the scene, {m_['said']}: {m_['from']} -> {m_['at']}", file=sys.stderr)
     fit = fit_square(fit, (depth or {}).get("room_m"))   # (what stands at a wall stands square to it, against it)
     for k_, m_ in ((fit or {}).get("squared") or {}).items():
         print(f"fit: {k_} squared to its wall: {m_['yaw'][0]} -> {m_['yaw'][1]} degrees"
