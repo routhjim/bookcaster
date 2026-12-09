@@ -201,7 +201,8 @@ def named_later(things: dict, ids: list, names: dict, made: dict) -> list:
         for n, ts in (things.get(sid) or {}).items():
             if n in names:
                 seen.setdefault(names[n], set()).update(
-                    made[t["what"]] for t in ts or [] if t.get("on") == "held" and t.get("what") in made)
+                    made[t["what"]] for t in ts or [] if t.get("on") == "held" and t.get("what") in made
+                    and t.get("goes_on") != "face")
     return out[::-1]
 
 
@@ -806,6 +807,7 @@ READY_ACTIONS = ("weapon_ready",)     # a fighter's guard (pose.py): placed by t
 BLOW_POSES = ("tool_raised", "striking_down")    # a blow the pass may name for a fighter: the clip's, not its start
 PLAY_ACTIONS = ("play_at_shoulder",)  # an instrument played (pose.py): gone on with shot after shot (played_on)
 RAISE_ACTIONS = ("raise_in_hand", "hold_at_chest")
+HOLD_UP_MOST_CM = 50.0        # a carried thing longer than this is not held up before the chest
 HOLD_POSE = "hold_at_chest"           # what a hand carries, held up before the chest (pose.py)    # what is in the hand lifted up in front (pose.py): no piece of work to stand at
 ACTION_NAMES = ("stand_hand_on_mantel", "gesture_point", "veil_lift", "look_at_sleeve", "reach_to_forearm") + \
     WORK_ACTIONS + READY_ACTIONS + PLAY_ACTIONS + RAISE_ACTIONS
@@ -1741,11 +1743,17 @@ def main():
             for t_ in ts_:
                 if t_["on"] not in CARRIED_ON or t_["what"] not in made_:
                     continue
+                # what is worn over the face (a veil, a mask) and is now "held" is that garment put up or taken
+                # off: how the person looks without it is their outfit's own (its "unveiled" sheet), and its shape
+                # as an object is the shape it has ON a face. Put in the hand, a woman's veil, made a metre across
+                # as worn, stood before her chest and she was a curtain in six keys (the user, 12-08)
+                if t_["on"] == "held" and t_.get("goes_on") == "face":
+                    continue
                 if t_["on"] == "head":
                     obj_.setdefault(names[n_], []).append({"asset": made_[t_["what"]], "at": "head", "name": t_["what"]})
                 elif (h_ := next(hands_, None)):
                     obj_.setdefault(names[n_], []).append({"asset": made_[t_["what"]], "at": "hand", "hand": h_,
-                                                           "name": t_["what"],
+                                                           "name": t_["what"], "size_cm": t_.get("size_cm"),
                                                            **({"glow": t_["glow"]} if t_.get("glow") else {})})
         # the thing being worked on (the pass's "worked"): a made object lying on the top of the named thing its
         # worker stands at (a smith's bar on his anvil; drawn as a piece of the set, it came out a star, 11-17)
@@ -2005,8 +2013,11 @@ def main():
                     pz = WORK_POSE
                     for c_, _ in g:
                         facts[c_["plan_id"]].setdefault("pass", {}).setdefault("used", []).append(f"{k} {pz}: at work")
+            # (a thing small enough to hold up: one longer than HOLD_UP_MOST_CM before the chest hides its holder,
+            # and hangs from the hand at their side)
             if pz not in ACTION_NAMES and v.get("pose") == "standing" and k not in crt and \
-                    any(r_.get("at") == "hand" for r_ in (cam0.get("carried") or {}).get(k) or []):
+                    any(r_.get("at") == "hand" and float(r_.get("size_cm") or 0.0) <= HOLD_UP_MOST_CM
+                        for r_ in (cam0.get("carried") or {}).get(k) or []):
                 # someone who stands with a thing in the hand and nothing else to do holds it up before the chest:
                 # in the picture of any shot from the waist up, and their arm with it (carried at the side, both
                 # were under the frame: 26 shots of a man with a cup and no arms, 11-28)
