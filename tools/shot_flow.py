@@ -3528,8 +3528,8 @@ def breakdown(book: Path, stem: str, tl: list, chars: list, places: list, nar: s
         animate.igpu("strata", log)
         sc, turn, _n_asked = [], [{"role": "user", "content": q}], False
         for _ in range(4):
-            # (the chapter's scenes are a reading of the text, not direction: as steady as before)
-            reply, _c = _converse(BC.LLM_URL, BC.LLM_MODEL, turn, temp=0.3, max_tokens=8000 + 16000 * bool(BREAKDOWN_EFFORT),
+            # (at the director's temperature too: the user, 12-09, "switch it"; 0.3 before)
+            reply, _c = _converse(BC.LLM_URL, BC.LLM_MODEL, turn, max_tokens=8000 + 16000 * bool(BREAKDOWN_EFFORT),
                                   effort=BREAKDOWN_EFFORT)
             m = re.search(r"\{.*\}", reply or "", re.S)
             try:
