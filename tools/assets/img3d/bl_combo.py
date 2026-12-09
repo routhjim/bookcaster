@@ -1228,7 +1228,6 @@ bm.to_mesh(armo.data)
 bm.free()
 abvh = BVHTree.FromObject(armo, bpy.context.evaluated_depsgraph_get())
 d_arm = np.array([(abvh.find_nearest(Vector(p))[3] or 9.0) for p in fco])
-bpy.data.objects.remove(armo)
 # a sleeve vertex is nearer the arm's surface than the torso's (the sleeve's underside too), or clear of the torso
 sleeve = (armw >= 0.3) & ((d_arm < d_torso) | (d_torso > OFF) | near_sh)
 # below the armpit only the sleeve tube itself: within SLEEVE_R of the arm's centre line (the coat's side and front
@@ -1270,6 +1269,43 @@ for side in ("l", "r"):
         tube |= (rad < SLEEVE_R) & (p > 0)
 below = fco[:, 2] < min(J("upperarm_l").z, J("upperarm_r").z) - 0.04
 sleeve &= ~below | tube
+# a loose sleeve on a figure made with its arms out level: past the shoulder, along the arm, there is no body for
+# cloth to belong to, so what hangs under the arm there is the sleeve, however far it hangs and whatever it lies
+# nearest (the tube above is cut short of the torso at the shoulder, for a coat's side; a girl's wide shift sleeve
+# hung 20 cm under her arm, was taken for the coat's body, stayed where it was when her arm came down and stood
+# out from each shoulder as a striped wing: the user, 12-08). It follows the arm: its weights are the arm's own,
+# from the nearest of the arm's surface. With the arms lower than LOOSE_LEVEL_DEG a coat's side hangs there: no rule.
+LOOSE_LEVEL_DEG = float(JOB.get("loose_sleeve_level_deg", 30.0))
+LOOSE_PAST = float(JOB.get("loose_sleeve_past_shoulder_m", 0.05))
+LOOSE_DROP = float(JOB.get("loose_sleeve_drop_m", 0.32))
+loose = np.zeros(len(fco), bool)
+for side in ("l", "r"):
+    S0 = np.array(pose_head(f"upperarm_{side}"))
+    hw = np.array(pose_head(f"hand_{side}"))
+    L = np.linalg.norm(hw - S0)
+    ax = (hw - S0) / L
+    if abs(float(ax[2])) > math.sin(math.radians(LOOSE_LEVEL_DEG)):
+        continue
+    p = (fco - S0) @ ax
+    loose |= (p > LOOSE_PAST) & (p < L) & (fco[:, 2] > S0[2] - LOOSE_DROP) & (fco[:, 2] < S0[2] + 0.12) & ~sleeve
+REP["loose_sleeve_verts"] = int(loose.sum())
+if loose.any():
+    lm_ = fig.vertex_groups.new(name="_loose")
+    lm_.add([int(i) for i in np.nonzero(loose)[0]], 1.0, "REPLACE")
+    d3 = fig.modifiers.new("dt3", "DATA_TRANSFER")
+    d3.object = armo
+    d3.use_vert_data = True
+    d3.data_types_verts = {"VGROUP_WEIGHTS"}
+    d3.vert_mapping = "POLYINTERP_NEAREST"
+    d3.layers_vgroup_select_src = "ALL"
+    d3.layers_vgroup_select_dst = "NAME"
+    d3.mix_mode = "REPLACE"
+    d3.vertex_group = "_loose"
+    bpy.context.view_layer.objects.active = fig
+    bpy.ops.object.modifier_apply(modifier=d3.name)
+    fig.vertex_groups.remove(fig.vertex_groups["_loose"])
+    sleeve |= loose
+bpy.data.objects.remove(armo)
 REP["sleeve_verts"] = int(sleeve.sum())
 mask = fig.vertex_groups.new(name="_coat")
 mask.add([int(i) for i in np.nonzero(~sleeve)[0]], 1.0, "REPLACE")
