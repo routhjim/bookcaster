@@ -3151,7 +3151,8 @@ def ltx_step(cx: Ctx, name: str, args: list[str]) -> int:
         ["flock", "/tmp/gpu-05.lock", "flock", "/tmp/gpu-65.lock"]      # no gap runner: plain blocking locks
     with open(lf, "w") as fh:
         runner = L / ("ltx_split_next.py" if PP and args and args[0] == "gen" else "ltx_split.py")
-        if not runner.exists():
+        # (the copy follows its source: a copy made once stayed as it was while the runner was mended)
+        if not runner.exists() or runner.read_bytes() != (RUNNER_DIR / runner.name).read_bytes():
             shutil.copy(RUNNER_DIR / runner.name, runner)
         r = subprocess.run([*gate, "bash", "-c", LTX_MEM_GATE, "ltx-gate", "timeout", str(HOLD_TIMEOUT), str(LTX_PY),
                             str(runner), *_gen_args(cx, args), "--emb", str(L / "emb")],

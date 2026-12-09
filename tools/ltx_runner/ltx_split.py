@@ -329,7 +329,10 @@ def cmd_encode(args, jobs):
             pos = torch.arange(S - lmax, S).expand(len(bt), -1)
             o = lm(input_ids=ids.to(D0), attention_mask=am.to(D0), position_ids=pos.to(D0),
                    output_hidden_states=True, use_cache=False)
-            q.put((torch.stack(o.hidden_states).to(D1), bt))
+            # (each layer moved to the connector's card and stacked there: stacked on Gemma's own card first, a
+            # batch of long prompts needed 350 MiB more than the 332 MiB that card had left, and a scene's whole
+            # render stopped at its text encode, 12-09)
+            q.put((torch.stack([h_.to(D1) for h_ in o.hidden_states]), bt))
             del o
     q.put(None)
     th.join()
