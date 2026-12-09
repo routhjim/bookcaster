@@ -235,3 +235,18 @@ def test_a_backless_bench_faces_the_side_with_floor_for_the_legs():
         assert front("bench", -1.75, [-1.0, 0.0]) == [1.0, 0.0]      # (made front to the wall it stands at: turned round)
         assert front("bench", 0.0, [-1.0, 0.0]) == [-1.0, 0.0]       # (floor on both sides: as it was made)
         assert front("settle", -1.75, [-1.0, 0.0]) == [-1.0, 0.0]    # (a seat with a back has its own front)
+
+
+def test_the_covers_of_the_bed_someone_lies_in_are_not_a_body_through_the_bed():
+    import lying
+    subs = {"b": {"measured": {"crossings": {"lines": 12, "floor": True, "through": [
+        {"thing": "bed", "bone": "neck_01-pelvis", "at": [-2.2, 2.56, 0.74]}]}}},
+        "a": {"measured": {"crossings": {"lines": 12, "floor": True, "through": [
+            {"thing": "bed", "bone": "thigh_l-calf_l", "at": [-1.9, 2.0, 0.74]}]}}}}
+    beds = {"bed": {"sup": {"box": {"top_z_m": 0.673}}}}
+    assert lying.bodies_through(subs) == ["a's thighs pass through the bed", "b's trunk pass through the bed"] or \
+        len(lying.bodies_through(subs)) == 2
+    out = lying.bodies_through(subs, {"b": "bed"}, beds)
+    assert len(out) == 1 and out[0].startswith("a's")                 # (who stands in it is still through it)
+    subs["b"]["measured"]["crossings"]["through"][0]["at"][2] = 0.40  # (under the lying surface: in the bed)
+    assert len(lying.bodies_through(subs, {"b": "bed"}, beds)) == 2

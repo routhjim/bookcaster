@@ -138,12 +138,16 @@ LIMB = {"head-neck_01": "neck", "neck_01-pelvis": "trunk", "pelvis-thigh": "hips
         "calf-foot": "shins", "upperarm-lowerarm": "upper arms", "lowerarm-hand": "forearms"}
 
 
-def bodies_through(subjects: dict) -> list:
+def bodies_through(subjects: dict, lain: dict | None = None, beds: dict | None = None) -> list:
     """Whose body passes through a thing of the set, as the engine itself found it (ue/scene_job.py crossings: each
     limb's middle line traced against the set's meshes): a line a person and thing ("c's shins and thighs pass
     through the bed"); and one line when the meshes answered no trace at all, so that silence is not read as
-    clear."""
+    clear. lain ({key: bed name}, plan()'s "taken") with beds: someone lying in a bed is under its covers, and
+    their line meeting that bed's mesh over its lying surface is the bedclothes on them, no fault (a bed made with
+    its blanket heaped had the man in it "through the bed" in every shot, and five keys of thirteen were given up;
+    12-09). Under the surface they are in the mattress: bodies_inside says that."""
     out, deaf, err = [], [], None
+    name_ = lambda v: str(v or "").replace(" ", "_").lower()                 # noqa: E731
     for k, sub in (subjects or {}).items():
         cr = (sub.get("measured") or {}).get("crossings")
         if not cr:
@@ -154,7 +158,12 @@ def bodies_through(subjects: dict) -> list:
         if cr.get("lines") and not cr.get("floor") and not cr.get("through"):
             deaf.append(k)
         by = {}
+        own = (lain or {}).get(k)
+        top = float(beds[own]["sup"]["box"]["top_z_m"]) if own and own in (beds or {}) else None
         for t in cr.get("through") or []:
+            if top is not None and name_(t.get("thing")) == name_(own) and t.get("at") \
+                    and float(t["at"][2]) >= top - IN_BED_M:
+                continue
             part = LIMB.get("-".join(x.rsplit("_", 1)[0] if x[-2:] in ("_l", "_r") else x for x in t["bone"].split("-")))
             by.setdefault(str(t["thing"]), set()).add(part or t["bone"])
         for thing, parts in sorted(by.items()):
