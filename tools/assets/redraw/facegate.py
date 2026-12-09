@@ -29,8 +29,17 @@ HUMAN_Q = ("The picture shows the head of one character in a film frame. What is
 HUMAN_YES = ("human",)
 HUMAN_NO = ("creature", "statue", "mask", "none")
 
-BLOCKING = ("human face", "unclothed", "lettered")   # accept.py failures(): a try with one of these is never a key
-NO_KEY_WHY = "no try drew {who} with a human face"
+# whose face: a moustache or beard on someone who has none, or none on someone who has one, is another person's face
+# (the user, 12-09: "sherlock shouldn't ever have a moustache": in a frame of three men the drawing gave Holmes
+# Watson's). The judge names the facial hair on the person's sheet (once a sheet) and on the head drawn.
+WHISKERS_Q = ("The picture shows one person's face. What hair is on the face below the nose? Answer with one word: "
+              "none (clean-shaven: no moustache and no beard), moustache (hair on the upper lip only), beard (hair "
+              "on the chin or jaw, with or without a moustache).")
+WHISKERS = ("none", "moustache", "beard")
+_SHEET_WHISKERS = {}
+
+BLOCKING = ("human face", "whose face", "unclothed", "lettered")   # accept.py failures(): a try with one of these is never a key
+NO_KEY_WHY = "no try drew {who} with a human face of their own"
 
 
 def _in_frame(pt) -> bool:
@@ -103,7 +112,26 @@ def ask(judge, frame, p: dict, engine=None) -> dict:
         ae = str(judge.ask(ce, HUMAN_Q, 4, 512)).strip().lower() if ce is not None else ""
         if _word(ae) == "mask":
             out.update(human_face_ok=None, human_face_engine=ae)
+    if out["human_face_ok"] and p.get("sheet"):
+        out.update(whiskers(judge, c, str(p["sheet"])))
     return out
+
+
+def whiskers(judge, head, sheet: str) -> dict:
+    """{"whiskers": [on the sheet, on the head drawn], "whiskers_ok": False when one is clean-shaven and the other
+    is not, True when they agree on that} - {} when either answer is no plain word (no verdict). A moustache
+    against a beard is not told apart: the judge mixes the two on a small head."""
+    if sheet not in _SHEET_WHISKERS:
+        try:
+            from PIL import Image
+            im = Image.open(sheet).convert("RGB")
+            _SHEET_WHISKERS[sheet] = _word(judge.ask(im, WHISKERS_Q, 4, 768))
+        except Exception:                    # noqa: BLE001 - a sheet that cannot be read gives no verdict
+            _SHEET_WHISKERS[sheet] = ""
+    a, b = _SHEET_WHISKERS[sheet], _word(judge.ask(head, WHISKERS_Q, 4, 512))
+    if a not in WHISKERS or b not in WHISKERS:
+        return {}
+    return {"whiskers": [a, b], "whiskers_ok": (a == "none") == (b == "none")}
 
 
 def _word(answer) -> str:
