@@ -2909,7 +2909,11 @@ class Story:
         for row in (json.loads((d / "pass.json").read_text()).get("things") or {}).values():
             for ts in row.values():
                 for t in ts:
-                    if t["on"] in ("head", "held", "worked") and t.get("size_cm"):
+                    # (a garment of the face that is only "held", a veil put up: clothing, the person's own
+                    # look, and no object to make: scenes/from_plan.py leaves it out of the hand too. The user,
+                    # 12-08: "it's clothing on Helen and should be a lora of her")
+                    if t["on"] in ("head", "held", "worked") and t.get("size_cm") \
+                            and not (t["on"] == "held" and t.get("goes_on") == "face"):
                         things.setdefault(t["what"], (t["size_cm"], t.get("goes_on")))
                         if t.get("look"):
                             said.setdefault(t["what"], str(t["look"]).strip().rstrip("."))

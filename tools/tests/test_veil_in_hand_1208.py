@@ -30,3 +30,8 @@ if __name__ == "__main__":
     test_a_veil_held_is_in_nobodys_hand_in_the_shots_that_follow()
     test_the_rules_are_where_the_shots_carried_things_are_made()
     print("ok")
+
+
+def test_a_veil_is_no_object_to_make():
+    src = (A / "story_keys.py").read_text()
+    assert 'and not (t["on"] == "held" and t.get("goes_on") == "face"):' in src
