@@ -72,7 +72,9 @@ def failures(v: dict) -> list:
     if v.get("human_face_ok") is False:
         f.append("human face")           # blocking (facegate.py): a creature, statue or no face where one shows
     if v.get("whiskers_ok") is False:
-        f.append("whose face")           # blocking (facegate.py): a moustache or beard the person has not, or none
+        f.append("whose face")           # blocking (facegate.py): a moustache or beard drawn on one who has none
+    elif v.get("whiskers_lost") and "face" not in f:
+        f.append("face")                 # (the sheet's moustache or beard not drawn: counted, never blocking)
     pf = v.get("person_found") or {}
     if pf.get("engine", 0) >= PERSON_FOUND and pf.get("redraw", 1.0) < PERSON_FOUND:
         f.append("missing")              # in the engine still, not in the redraw

@@ -33,8 +33,9 @@ HUMAN_NO = ("creature", "statue", "mask", "none")
 # (the user, 12-09: "sherlock shouldn't ever have a moustache": in a frame of three men the drawing gave Holmes
 # Watson's). The judge names the facial hair on the person's sheet (once a sheet) and on the head drawn.
 WHISKERS_Q = ("The picture shows one person's face. What hair is on the face below the nose? Answer with one word: "
-              "none (clean-shaven: no moustache and no beard), moustache (hair on the upper lip only), beard (hair "
-              "on the chin or jaw, with or without a moustache).")
+              "none (clean-shaven, or only the shadow or stubble of a shaved face: no grown moustache and no grown "
+              "beard), moustache (a grown moustache: full hair on the upper lip), beard (grown hair on the chin or "
+              "jaw, with or without a moustache).")
 WHISKERS = ("none", "moustache", "beard")
 _SHEET_WHISKERS = {}
 
@@ -120,7 +121,8 @@ def ask(judge, frame, p: dict, engine=None) -> dict:
 def whiskers(judge, head, sheet: str) -> dict:
     """{"whiskers": [on the sheet, on the head drawn], "whiskers_ok": False when one is clean-shaven and the other
     is not, True when they agree on that} - {} when either answer is no plain word (no verdict). A moustache
-    against a beard is not told apart: the judge mixes the two on a small head."""
+    against a beard is not told apart: the judge mixes the two on a small head. "whiskers_lost": the sheet has
+    them and the head drawn has none (not blocking)."""
     if sheet not in _SHEET_WHISKERS:
         try:
             from PIL import Image
@@ -131,7 +133,12 @@ def whiskers(judge, head, sheet: str) -> dict:
     a, b = _SHEET_WHISKERS[sheet], _word(judge.ask(head, WHISKERS_Q, 4, 512))
     if a not in WHISKERS or b not in WHISKERS:
         return {}
-    return {"whiskers": [a, b], "whiskers_ok": (a == "none") == (b == "none")}
+    # blocking only one way: a moustache or beard DRAWN ON someone whose sheet has none. The other way round the
+    # sheet's reading decides, and a sheet's shaded jaw was read as a beard: Holmes's, and his clean-shaven heads
+    # were thrown out as someone else's in 15 of 16 pictures, 12 shots left without a key (12-09). That way it is
+    # an ordinary miss ("face"), counted against the try and never blocking.
+    return {"whiskers": [a, b], "whiskers_ok": not (a == "none" and b != "none"),
+            **({"whiskers_lost": True} if a != "none" and b == "none" else {})}
 
 
 def _word(answer) -> str:

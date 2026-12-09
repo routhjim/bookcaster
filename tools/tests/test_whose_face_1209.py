@@ -26,7 +26,9 @@ def test_clean_shaven_against_a_moustache_blocks_and_agreement_passes():
     assert FG.whiskers(J("None.", "moustache"), head, sheet()) == {"whiskers": ["none", "moustache"], "whiskers_ok": False}
     assert FG.whiskers(J("moustache", "Beard"), head, sheet())["whiskers_ok"] is True     # (not told apart)
     assert FG.whiskers(J("none", "none"), head, sheet())["whiskers_ok"] is True
-    assert FG.whiskers(J("beard", "none"), head, sheet())["whiskers_ok"] is False
+    r = FG.whiskers(J("beard", "none"), head, sheet())             # (a sheet's shaded jaw read as a beard: not blocking)
+    assert r["whiskers_ok"] is True and r["whiskers_lost"] is True
+    assert "stubble" in FG.WHISKERS_Q
     assert FG.whiskers(J("unclear", "none"), head, sheet()) == {}
     assert "whose face" in FG.BLOCKING
 
