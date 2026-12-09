@@ -3073,7 +3073,7 @@ def main():
                 report["shots"].setdefault(s_["name"], {}).update(least_bad=lb, framing_miss=master["shots"][i_].get("framing_miss"))
         log(f"least-bad tries as keys: {least_bad}")
     report["staged_facts"] = staged_facts(spec, master["subjects"])
-    report["inside"] = lying.bodies_through(master["subjects"]) + \
+    report["inside"] = lying.bodies_through(master["subjects"], lie_plan.get("taken"), lie_plan.get("beds")) + \
         lying.bodies_inside(lie_plan.get("beds") or {}, master["subjects"])
     if report["inside"]:
         log(f"bodies in things: {report['inside']}")
