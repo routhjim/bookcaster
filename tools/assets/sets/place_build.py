@@ -3617,6 +3617,64 @@ def fit_level(fit: dict | None) -> dict | None:
 
 BUILT_DEEP_K = 0.6         # a thing built into a wall is at most this deep against its width
 PARTITION_OFF_M = 0.6      # a doorway fitted this far in from its nearest wall is in a wall of its own there
+SQUARE_LEAST_M = 1.0       # what is squared to its wall is at least this long or wide
+SQUARE_EITHER_DEG = 15.0   # a thing fitted this far off square may be squared either way: the way that stands clear
+SQUARE_FLUSH_M = 0.6       # a thing at a wall, squared to it, is set against it when it stood no farther off than this
+
+
+def fit_square(fit: dict | None, room=None) -> dict | None:
+    """The fit with each standing thing at a wall square to the room: turned to the nearest right angle, and set
+    against its wall where it stood near it. (The user, 12-08, of the bedroom: "the bed is positioned at an angle
+    and not square to either wall", and it ran into the fireplace. A thing is turned freely to fill its outline;
+    with the eye's own turn found (concept_depth room_yaw) the room's walls run along the frame, and what stands
+    at one stands square to it.) Flat things, things on a wall and things that hang or stand on another are as
+    they are. What was turned is said in "squared"."""
+    th = (fit or {}).get("things") or {}
+    out, said = {}, {}
+    for k, t in th.items():
+        out[k] = t
+        # (large furniture: a bed, a table, a bench, a chest. A chair or an armchair is drawn turned to the room
+        # as often as not, and keeps its turn)
+        if not t.get("at_wall") or t.get("_on_wall") or t.get("flat") or t.get("held") in ("wall", "ceiling", "on") \
+                or float(t.get("z") or 0.0) >= FIT_APART_FLOOR_M \
+                or max(float(t["size_m"][0]), float(t["size_m"][1])) < SQUARE_LEAST_M:
+            continue
+        yaw = float(t.get("yaw_deg") or 0.0)
+
+        def placed(sq):
+            new = dict(t, yaw_deg=sq, facing=[round(math.sin(math.radians(sq)), 4), round(-math.cos(math.radians(sq)), 4)])
+            if room and len(room) >= 2:
+                W_, D_ = float(room[0]), float(room[1])
+                _, ax, h = _fit_rect(new)
+                ex = [sum(abs(ax[i][j]) * h[i] for i in (0, 1)) for j in (0, 1)]
+                x_, y_ = float(t["xy"][0]), float(t["xy"][1])
+                gap = {"back": D_ / 2 - (y_ + ex[1]), "left": (x_ - ex[0]) + W_ / 2, "right": W_ / 2 - (x_ + ex[0])}[t["at_wall"]]
+                if gap <= SQUARE_FLUSH_M:
+                    new["xy"] = {"back": [x_, round(D_ / 2 - ex[1], 3)], "left": [round(-W_ / 2 + ex[0], 3), y_],
+                                 "right": [round(W_ / 2 - ex[0], 3), y_]}[t["at_wall"]]
+            return new
+
+        def into(new):                           # (how far it then stands into what else stands on the floor)
+            r_ = _fit_rect(new)
+            return sum(max(0.0, _fit_into(r_, _fit_rect(u))[0] - APART_TOL_M) for m, u in th.items()
+                       if m != k and float(u.get("z") or 0.0) < FIT_APART_FLOOR_M
+                       and min(float(v) for v in u["size_m"][:2]) >= APART_THIN_M and float(u["size_m"][2]) >= APART_LOW_M)
+        # square the nearer way, unless the other way stands clear of things this way runs into (fitted at 25
+        # degrees, the bedroom's bed squared the nearer way lay head on into its fireplace; the other way it stands
+        # as its drawing has it, its head to the side wall)
+        lo = math.floor(yaw / 90.0) * 90.0
+        near, far_ = sorted((lo % 360.0, (lo + 90.0) % 360.0), key=lambda a: abs((yaw - a + 180.0) % 360.0 - 180.0))
+        a_, b_ = placed(near), placed(far_)
+        # (only a thing fitted well askew: one a few degrees off square is the nearer way round, whatever it meets)
+        askew = abs((yaw - near + 180.0) % 360.0 - 180.0) >= SQUARE_EITHER_DEG
+        new, sq = (b_, far_) if askew and into(a_) - into(b_) > 0.05 else (a_, near)
+        d = abs((yaw - sq + 180.0) % 360.0 - 180.0)
+        if d > 1.0 or list(new["xy"]) != list(t["xy"]):
+            said[k] = {"yaw": [round(yaw, 1), sq], **({"xy": [list(t["xy"]), list(new["xy"])]} if list(new["xy"]) != list(t["xy"]) else {})}
+            out[k] = new
+    return dict(fit, things=out, **({"squared": said} if said else {})) if said else fit
+
+
 HEARTH_NEAR_M = 2.5        # a fire the plan put this near a fireplace is that fireplace's fire
 HEARTH_FIRE_K = 0.4        # ... and is this wide against the fireplace's width (its opening holds it)
 
@@ -3796,7 +3854,8 @@ def fit_apart(fit: dict | None, room=None) -> dict | None:
     out = {k: dict(t) for k, t in th.items()}
     # what stands on the floor and is no thin thing on a wall; a flat thing along a wall (a locker, a bookcase) is
     # in the way of others and is not itself moved
-    solid = [k for k, t in out.items() if not t.get("_on_wall") and float(t.get("z") or 0.0) < FIT_APART_FLOOR_M
+    # (a thing set on its wall that is thick enough stands in the room all the same: a fireplace)
+    solid = [k for k, t in out.items() if float(t.get("z") or 0.0) < FIT_APART_FLOOR_M
              and min(float(v) for v in t["size_m"][:2]) >= APART_THIN_M and float(t["size_m"][2]) >= APART_LOW_M]
     area = lambda k: float(out[k]["size_m"][0]) * float(out[k]["size_m"][1])        # noqa: E731
     moved, stuck = {}, set()
@@ -3819,8 +3878,8 @@ def fit_apart(fit: dict | None, room=None) -> dict | None:
 
     for _ in range(APART_ROUNDS):
         pairs = [(into(k, m), k, m) for i, k in enumerate(solid) for m in solid[i + 1:]
-                 if (k, m) not in stuck and not (out[k].get("flat") and out[k].get("at_wall")
-                                                 and out[m].get("flat") and out[m].get("at_wall"))]
+                 if (k, m) not in stuck and not ((out[k].get("flat") or out[k].get("_on_wall")) and out[k].get("at_wall")
+                                                 and (out[m].get("flat") or out[m].get("_on_wall")) and out[m].get("at_wall"))]
         pairs = [(p, way, k, m) for (p, way), k, m in pairs if p > APART_TOL_M]
         if not pairs:
             break
@@ -3829,7 +3888,7 @@ def fit_apart(fit: dict | None, room=None) -> dict | None:
         # (what stands free before what stands at a wall, then the smaller one)
         for mv, sg in sorted(((k, 1.0), (m, -1.0)), key=lambda q: (bool(out[q[0]].get("at_wall")), area(q[0]))):
             t = out[mv]
-            if (t.get("flat") and t.get("at_wall")) or t.get("held") == "built" \
+            if (t.get("flat") and t.get("at_wall")) or t.get("held") == "built" or t.get("_on_wall") \
                     or len((moved.get(mv) or {}).get("out_of") or []) >= APART_MOVES:
                 continue
             w0 = [sg * way[0], sg * way[1]]
@@ -3854,6 +3913,7 @@ def fit_apart(fit: dict | None, room=None) -> dict | None:
                 rec["out_of"].append(m if mv == k else k)
                 rec["to"] = t["xy"] = best[1]
                 done = True
+                stuck.clear()                    # (what had no way out may have one now)
                 break
         if not done:
             stuck.add((k, m))
@@ -3974,6 +4034,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     for k_, m_ in ((fit or {}).get("set_down") or {}).items():
         print(f"fit: {k_} was {m_['from_z']} m up with nothing under it: set on {m_['on']}"
               + (f", built into the {m_['into']} wall" if m_.get("into") else ""), file=sys.stderr)
+    fit = fit_square(fit, (depth or {}).get("room_m"))   # (what stands at a wall stands square to it, against it)
+    for k_, m_ in ((fit or {}).get("squared") or {}).items():
+        print(f"fit: {k_} squared to its wall: {m_['yaw'][0]} -> {m_['yaw'][1]} degrees"
+              + (f", set against it at {m_['xy'][1]}" if m_.get("xy") else ""), file=sys.stderr)
     fit = fit_level(fit)                     # (what hangs in a room hangs at one height; a curtain at its window)
     for k_, m_ in ((fit or {}).get("levelled") or {}).items():
         print(f"fit: {k_} hung level with {m_['with']}: {m_['z'][0]} -> {m_['z'][1]} m", file=sys.stderr)
