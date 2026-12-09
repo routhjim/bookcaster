@@ -130,4 +130,14 @@ def test_a_coats_front_is_no_loose_sleeve_and_coated_figures_are_fitted_again():
     root = Path(__file__).resolve().parents[1] / "assets"
     bc = (root / "img3d" / "bl_combo.py").read_text()
     assert "& (d_arm < d_torso) & (d_torso > LOOSE_OFF))" in bc
-    assert '"coat_again")' in (root / "story_keys.py").read_text()
+    assert '"coat_again"' in (root / "story_keys.py").read_text()
+
+
+def test_a_long_skirt_follows_both_legs_and_skirted_figures_are_fitted_again():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1] / "assets"
+    bc = (root / "img3d" / "bl_combo.py").read_text()
+    assert 'SKIRT_SITS = bool(JOB.get("long_skirt")) and JOB.get("skirt_sits", True) is not False' in bc
+    for g in ('"thigh_l"', '"thigh_r"', '"calf_l"', '"calf_r"'):
+        assert g in bc[bc.index("if SKIRT_SITS:"):bc.index('REP["skirt_verts"]')]
+    assert '"skirt_again")' in (root / "story_keys.py").read_text()

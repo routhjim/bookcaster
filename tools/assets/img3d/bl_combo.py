@@ -1389,12 +1389,42 @@ if JOB.get("long_skirt"):
     skirt = (fco[:, 2] < J("pelvis").z - 0.05) & ~sleeve
 for gname_ in [g.name for g in fig.vertex_groups]:
     fig.vertex_groups[gname_].remove([int(i) for i in np.nonzero(skirt)[0]])
-for i in np.nonzero(skirt)[0]:
-    (fig.vertex_groups.get("pelvis") or fig.vertex_groups.new(name="pelvis")).add([int(i)], SKIRT_PELVIS, "ADD")
-    if SKIRT_PELVIS < 1:
-        side = "l" if legd[0, i] < legd[1, i] else "r"
-        tgn = f"thigh_{side}"
-        (fig.vertex_groups.get(tgn) or fig.vertex_groups.new(name=tgn)).add([int(i)], 1 - SKIRT_PELVIS, "ADD")
+SKIRT_SITS = bool(JOB.get("long_skirt")) and JOB.get("skirt_sits", True) is not False
+if SKIRT_SITS:
+    # a floor-length skirt bends where the legs in it bend. Hung from the pelvis alone it is a column: the woman's
+    # skeleton sat on the armchair, her hips 10 cm over its seat, and all of her below the waist stood straight
+    # down through the cushion to the floor (the user, 12-09: "her whole lower body goes through the couch... the
+    # skeleton and the lower body need to be attached"). Each of its vertices follows BOTH legs, by where it lies
+    # across the hips, so the skirt stays one piece: the thighs above the knee line, the shins below it, the pelvis
+    # at its top. Legs that swing against each other in a step leave it about where the pelvis has it; legs that
+    # bend together, sitting, carry it over the seat and down from the knees.
+    xl_, xr_ = float(J("thigh_l").x), float(J("thigh_r").x)
+    zk_ = 0.5 * (float(J("calf_l").z) + float(J("calf_r").z))
+    zt_ = float(J("pelvis").z) - 0.05
+    KNEE_B, HIP_B = float(JOB.get("skirt_knee_blend_m", 0.12)), float(JOB.get("skirt_hip_blend_m", 0.16))
+    ix_ = np.nonzero(skirt)[0]
+    sl_ = np.clip((fco[ix_, 0] - xr_) / ((xl_ - xr_) or 1e-6), 0.0, 1.0)
+    sl_ = sl_ * sl_ * (3 - 2 * sl_)
+    tk_ = np.clip((fco[ix_, 2] - (zk_ - KNEE_B / 2)) / KNEE_B, 0.0, 1.0)
+    wp_ = np.clip(1.0 - (zt_ - fco[ix_, 2]) / HIP_B, 0.0, 1.0)
+    grp_ = {n: (fig.vertex_groups.get(n) or fig.vertex_groups.new(name=n)) for n in
+            ("pelvis", "thigh_l", "thigh_r", "calf_l", "calf_r")}
+    for j_, i in enumerate(ix_):
+        r_ = 1.0 - float(wp_[j_])
+        for n, w_ in (("pelvis", float(wp_[j_])), ("thigh_l", r_ * float(tk_[j_]) * float(sl_[j_])),
+                      ("thigh_r", r_ * float(tk_[j_]) * (1 - float(sl_[j_]))),
+                      ("calf_l", r_ * (1 - float(tk_[j_])) * float(sl_[j_])),
+                      ("calf_r", r_ * (1 - float(tk_[j_])) * (1 - float(sl_[j_])))):
+            if w_ > 1e-4:
+                grp_[n].add([int(i)], w_, "ADD")
+    REP["skirt_sits"] = True
+else:
+    for i in np.nonzero(skirt)[0]:
+        (fig.vertex_groups.get("pelvis") or fig.vertex_groups.new(name="pelvis")).add([int(i)], SKIRT_PELVIS, "ADD")
+        if SKIRT_PELVIS < 1:
+            side = "l" if legd[0, i] < legd[1, i] else "r"
+            tgn = f"thigh_{side}"
+            (fig.vertex_groups.get(tgn) or fig.vertex_groups.new(name=tgn)).add([int(i)], 1 - SKIRT_PELVIS, "ADD")
 REP["skirt_verts"] = int(skirt.sum())
 # the band above the skirt line blends from the skirt's pelvis toward the body's own weights over SKIRT_BLEND, so a
 # bending spine or a stepping thigh does not tear the cloth along that line
