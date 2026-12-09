@@ -71,6 +71,8 @@ def failures(v: dict) -> list:
         f.append("face")
     if v.get("human_face_ok") is False:
         f.append("human face")           # blocking (facegate.py): a creature, statue or no face where one shows
+    if v.get("whiskers_ok") is False:
+        f.append("whose face")           # blocking (facegate.py): a moustache or beard the person has not, or none
     pf = v.get("person_found") or {}
     if pf.get("engine", 0) >= PERSON_FOUND and pf.get("redraw", 1.0) < PERSON_FOUND:
         f.append("missing")              # in the engine still, not in the redraw
@@ -400,7 +402,9 @@ FIX = {"clothes colour": "{Who}'s clothes keep exactly the colours of the charac
        "neck": "{Who}'s neck is of natural length, the collar standing close under the jaw.",
        "outfit": "",
        "human face": "{Who} has an ordinary living human face with natural skin, two eyes, a nose and a mouth, "
-                     "exactly as on the character sheet."}
+                     "exactly as on the character sheet.",
+       "whose face": "{Who}'s face is the face on the character sheet and nobody else's: the same moustache or "
+                     "beard as there, or clean-shaven as there."}
 
 
 def cmd_retry(run: dict, checked: dict, out_jobs: Path):
