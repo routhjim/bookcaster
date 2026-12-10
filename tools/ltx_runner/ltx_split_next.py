@@ -351,6 +351,53 @@ def seam_step(info: str) -> float:
     return float(m.group(1)) if m else float("inf")
 
 
+def _plain(obj) -> bool:
+    """An instance of an ordinary class whose own attributes may hold tensors (not a module, type or function)."""
+    return hasattr(obj, "__dict__") and not isinstance(obj, (type, types.ModuleType, types.FunctionType,
+                                                             torch.nn.Module)) and not callable(obj)
+
+
+def _attrs(obj, walk):
+    """A plain object with walk() applied to its attributes: the same object when nothing changed, else a shallow
+    copy holding the changed values. 12-09: the perturbation config crossed to card B's process as a plain object
+    with its CUDA tensors inside (none of the walkers looked into one), so it went as a CUDA IPC handle. That needs
+    the cards to map each other's memory: fine with 32 GiB windows, and with the 256 MiB windows of docks plugged
+    in after boot every clip died in card B ("invalid device pointer", kernel "Failed to map peer")."""
+    ch = {k: walk(v) for k, v in vars(obj).items()}
+    if all(ch[k] is v for k, v in vars(obj).items()):
+        return obj
+    import copy as _copy
+    new = _copy.copy(obj)
+    for k, v in ch.items():
+        object.__setattr__(new, k, v)
+    return new
+
+
+def cuda_left(obj, path="msg", out=None, seen=None):
+    """Where a CUDA tensor is still inside a message about to cross to the other process (paths), [] when none."""
+    out = [] if out is None else out
+    seen = set() if seen is None else seen
+    if id(obj) in seen or len(out) > 4:
+        return out
+    seen.add(id(obj))
+    if isinstance(obj, torch.Tensor):
+        if obj.device.type != "cpu":
+            out.append(path)
+    elif dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        for f in dataclasses.fields(obj):
+            cuda_left(getattr(obj, f.name), f"{path}.{f.name}", out, seen)
+    elif isinstance(obj, (tuple, list)):
+        for i, v in enumerate(obj):
+            cuda_left(v, f"{path}[{i}]", out, seen)
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            cuda_left(v, f"{path}[{k!r}]", out, seen)
+    elif _plain(obj):
+        for k, v in vars(obj).items():
+            cuda_left(v, f"{path}.{k}", out, seen)
+    return out
+
+
 def tmap(obj, fn):
     """fn applied to every tensor inside dataclasses / namedtuples / tuples / lists / dicts (as to_shm / move)."""
     if obj is None:
@@ -371,6 +418,8 @@ def tmap(obj, fn):
         return type(obj)(tmap(v, fn) for v in obj)
     if isinstance(obj, dict):
         return {k: tmap(v, fn) for k, v in obj.items()}
+    if _plain(obj):
+        return _attrs(obj, lambda v: tmap(v, fn))
     return obj
 
 
@@ -444,6 +493,8 @@ class ShmPool:
                 return type(o)(walk(v) for v in o)
             if isinstance(o, dict):
                 return {k: walk(v) for k, v in o.items()}
+            if _plain(o):
+                return _attrs(o, walk)
             return o
         return walk(obj)
 
@@ -509,6 +560,8 @@ def to_shm(obj):
         return type(obj)(to_shm(v) for v in obj)
     if isinstance(obj, dict):
         return {k: to_shm(v) for k, v in obj.items()}
+    if _plain(obj):
+        return _attrs(obj, to_shm)
     return obj
 
 
@@ -1031,6 +1084,8 @@ def install_pp_forward(ltx, split, pp, get_state):
         t2 = time.time()
         tm_add("a_copy_s", t2 - t1)
         A_OWNER.release()
+        if (left_ := cuda_left(msg)):
+            raise RuntimeError(f"a GPU tensor would cross to card B's process: {left_}")
         try:
             pp["inq"].put(msg)
             del msg
