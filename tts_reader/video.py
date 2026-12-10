@@ -1538,10 +1538,29 @@ def para_at(starts: list[float], t: float) -> int:
     return n
 
 
+FACE_COVER = re.compile(r"\b(?:face (?:covered|hidden|veiled)|covers? (?:her|his|the) face|(?:over|across) (?:her|his|the) "
+                        r"face|veiled face|heavily veiled|veil down|veil lowered)\b", re.I)
+
+
+def face_covered(dress: str) -> bool:
+    """Whether an outfit's words cover the face (a veil down, a mask): its sheet then shows it so."""
+    return bool(FACE_COVER.search(str(dress or "")))
+
+
 def outfit_prompt(name: str, desc: str, row: dict, style: str) -> str:
     # headwear only if written here: 10-27, the base look's top hat was drawn on a dressing gown and its tweed jacket
     # over a nightshirt. (11-05: that note sat INSIDE the prompt and the drawer read it as description - a sci-fi
     # pilot was drawn in a top hat and dressing gown. Notes and examples stay in comments, never in a prompt.)
+    if face_covered(row.get("dress")):
+        # (a face the outfit covers is drawn covered: told "the face filling the frame", the sheet of Helen's
+        # "face covered by a thick black veil" showed her face bare under a hood, and every veiled key with it, 12-10)
+        return (f"Character sheet of one person, two views side by side on a plain light background: on the "
+                f"left a large head-and-shoulders portrait facing the viewer; on the right the same person full "
+                f"length, standing. The same person as in image 1: the same hair, age and build ({_short(desc)}), "
+                f"now wearing {row['dress']}, in BOTH views. The veil hangs from the head down over the whole face "
+                f"to below the chin, in BOTH views: the face is covered by it, its features only dimly seen through "
+                f"the dark cloth, never bare. Only the body comes from image 1: everything worn or held is as "
+                f"written here, not as in image 1. Even light. {style}. No text, no lettering, no signature.")
     return (f"Character sheet of one person, two views side by side on a plain light background: on the "
             f"left a large head-and-shoulders portrait facing the viewer, the face filling the frame; on the "
             f"right the same person full length, standing. The same person as in image 1: exactly the same "
