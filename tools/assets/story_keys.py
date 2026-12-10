@@ -3259,6 +3259,11 @@ class Story:
             hero = self.d(place) / "concept.png"
             if hero.exists() and not run["extra_refs"]:
                 run["extra_refs"] = [str(hero)]
+        if os.environ.get("STORY_KEYS_FRESH") == "1":
+            # (a trial, 12-10: the keys drawn wholly anew, the engine's frame giving only its depth (control) and the
+            # people's places, nothing of its look; what was kept of it brought the figures' rough faces and the
+            # set's plain dark walls into the keys)
+            run.update(strengths=[1.0], strength_bg=1.0, mask_people=False)
         return run
 
     def draw_phase(self, want: dict) -> dict:
