@@ -264,6 +264,55 @@ def _arm_hang(s, side, out=0.03, fwd=0.04, bend=0.18):
     s.aim(f"hand_{side}", f"middle_01_{side}", [sx * 0.05, 0.12, -1.0])
 
 
+ARM_REST_FWD_CM = 8.0       # a resting hand hangs this far in front of its shoulder joint
+ARM_REST_HAND_OUT_CM = 3.0  # ... and this far out past the joint's line, beside the thigh
+ARM_REST_BACK_CM = 12.0     # the elbow bends out and this far back (against ARM_REST_POLE_OUT_CM out)
+ARM_REST_POLE_OUT_CM = 25.0
+
+
+def _arm_rest(s, side, elbow_out_cm):
+    """An arm at rest as people stand: the hand beside the thigh, a little forward, the arm short of straight, the
+    elbow bent out (and a little back) to stand at least elbow_out_cm outside the shoulder joint, past the figure's
+    own shoulder line (the user, 12-10: "always position the elbows at least as far apart as the outer shoulder
+    width"; "no real human stands like that, with their elbows in so far"). The arm's reach is the longest whose
+    bend still holds the elbow there."""
+    sx = 1.0 if side == "l" else -1.0
+    up, lo, hd = f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}"
+    a, b = s.length(up, lo), s.length(lo, hd)
+    out_k = ARM_REST_POLE_OUT_CM / math.hypot(ARM_REST_POLE_OUT_CM, ARM_REST_BACK_CM)
+    d = 0.95 * (a + b)
+    while d > 0.7 * (a + b):
+        x = (a * a - b * b + d * d) / (2.0 * d)
+        if math.sqrt(max(a * a - x * x, 0.0)) * out_k >= elbow_out_cm:
+            break
+        d -= 0.01 * (a + b)
+    sh = s.pos[up]
+    fwd, side_ = ARM_REST_FWD_CM, ARM_REST_HAND_OUT_CM
+    tgt = [sh[0] + sx * side_, sh[1] + fwd, sh[2] - math.sqrt(max(d * d - fwd * fwd - side_ * side_, 1.0))]
+    pole = [sh[0] + sx * (elbow_out_cm + ARM_REST_POLE_OUT_CM), sh[1] - ARM_REST_BACK_CM, sh[2] - a]
+    _ik(s, up, lo, hd, tgt, pole)
+    s.aim(hd, f"middle_01_{side}", [sx * 0.05, 0.12, -1.0])
+
+
+HANDS_FRONT_FWD_CM = 16.0   # hands joined at rest in front of the body: this far ahead of the pelvis
+HANDS_FRONT_UP_CM = 4.0     # ... this far above it (the lower belly)
+HANDS_FRONT_APART_CM = 3.0  # ... each this far to its own side of the middle
+
+
+def _hands_front(s, elbow_out_cm):
+    """Both hands joined in front of the body at the waist, the elbows bent out past the shoulders: how a woman in a
+    long skirt stands at rest (the user, 12-10: "Helen's hands should be placed in front of her body by default")."""
+    pv = s.pos["pelvis"]
+    for side in ("l", "r"):
+        sx = 1.0 if side == "l" else -1.0
+        sh = s.pos[f"upperarm_{side}"]
+        tgt = [pv[0] + sx * HANDS_FRONT_APART_CM, pv[1] + HANDS_FRONT_FWD_CM, pv[2] + HANDS_FRONT_UP_CM]
+        pole = [sh[0] + sx * (elbow_out_cm + ARM_REST_POLE_OUT_CM), sh[1] - ARM_REST_BACK_CM,
+                sh[2] - s.length(f"upperarm_{side}", f"lowerarm_{side}")]
+        _ik(s, f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}", tgt, pole)
+        s.aim(f"hand_{side}", f"middle_01_{side}", [-sx * 0.8, 0.5, -0.3])
+
+
 def _weight_on(s, side, shift_cm=3.0, knee_cm=6.0):
     """Contrapposto: hips slide over the standing leg, the free knee bends forward, both feet stay put."""
     ankles = {x: list(s.pos[f"foot_{x}"]) for x in ("l", "r")}
@@ -312,9 +361,15 @@ def _arm_clear(s, p, sides=("l", "r")):
 
 def pose_stand(s, p):
     """Arms down at the sides (the reference A-pose relaxed), square to the front."""
-    _arm_hang(s, "l", p.get("arm_out", ARM_OUT), p.get("arm_fwd", ARM_FWD))
-    _arm_hang(s, "r", p.get("arm_out", ARM_OUT), p.get("arm_fwd", ARM_FWD))
-    _arm_clear(s, p)
+    if p.get("hands_front"):
+        _hands_front(s, float(p.get("elbows_out_cm") or 8.0))
+    else:
+        for x_ in ("l", "r"):
+            if p.get("elbows_out_cm") is not None:
+                _arm_rest(s, x_, float(p["elbows_out_cm"]))
+            else:
+                _arm_hang(s, x_, p.get("arm_out", ARM_OUT), p.get("arm_fwd", ARM_FWD))
+        _arm_clear(s, p)
     _curl(s, "l", 22, 10)
     _curl(s, "r", 22, 10)
 
@@ -326,11 +381,18 @@ def pose_stand_relaxed(s, p):
     _weight_on(s, side, p.get("shift_cm", 3.0), p.get("knee_cm", 6.0))
     _turn(s, p.get("chest_deg", 8.0), 0.0)
     out, fwd = p.get("arm_out", ARM_OUT), p.get("arm_fwd", ARM_FWD)
-    _arm_hang(s, "l", out, fwd, 0.22)
-    _arm_hang(s, "r", out, fwd, 0.22)
+    front = bool(p.get("hands_front")) and not _held_items(p)
+    if front:
+        _hands_front(s, float(p.get("elbows_out_cm") or 8.0))
+    for x_ in (() if front else ("l", "r")):
+        if p.get("elbows_out_cm") is not None:
+            _arm_rest(s, x_, float(p["elbows_out_cm"]))
+        else:
+            _arm_hang(s, x_, out, fwd, 0.22)
     # (a left hand that holds something carries it at the side, not at the lapel: 11-18)
-    lapel = p.get("hand_at_lapel", not any(it["hand"] == "l" for it in _held_items(p)))
-    _arm_clear(s, p, ("r",) if lapel else ("l", "r"))
+    lapel = (not front) and p.get("hand_at_lapel", not any(it["hand"] == "l" for it in _held_items(p)))
+    if not front:
+        _arm_clear(s, p, ("r",) if lapel else ("l", "r"))
     if lapel:
         sh = s.pos["clavicle_l"]
         chest = add(s.pos["spine_05"], [3.0, 12.0, -14.0])
