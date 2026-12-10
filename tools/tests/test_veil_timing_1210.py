@@ -21,3 +21,20 @@ def test_the_shot_she_raises_it_in_opens_veiled_and_the_next_is_unveiled():
 
 def test_a_first_row_has_nothing_before_it_to_open_in():
     assert WD.at_shot(ROWS[:1], 152.5)["id"] == "veiled"
+
+
+def test_a_change_is_shown_in_the_next_action_shot():
+    import wardrobe as WD_
+    rows = [{"t": 130.0, "variant": "veiled", "id": "v", "dress": ""},
+            {"t": 183.6, "variant": "unveiled", "id": "u", "dress": ""}]
+    sids = ["quiet-02m10s-001304", "talk-03m03s-001836", "action-03m07s-001871", "quiet-03m09s-001896"]
+    tr = WD_.shown_in_action(rows, sids)
+    assert [r["t"] for r in tr] == [130.0, 187.1] and tr[1]["shown"]
+    at = lambda s: WD_.at_shot(tr, WD_.shot_time(s))["variant"]        # noqa: E731
+    assert [at(s) for s in sids] == ["veiled", "veiled", "veiled", "unveiled"]
+
+
+def test_a_change_with_no_action_shot_near_stays_where_it_is():
+    import wardrobe as WD_
+    rows = [{"t": 10.0, "variant": "a", "id": "a", "dress": ""}, {"t": 100.0, "variant": "b", "id": "b", "dress": ""}]
+    assert WD_.shown_in_action(rows, ["talk-01m41s-001010", "action-02m30s-001500"]) == rows

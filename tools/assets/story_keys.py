@@ -283,6 +283,15 @@ def shots_listed(f: Path, ids: list) -> bool:
     return f.exists() and f.read_text().split() == [str(i) for i in ids]
 
 
+LYING = re.compile(r"\b(?:lying|lies|lie|lay|laid|reclin\w*|sprawl\w*|asleep|in bed)\b", re.I)
+
+
+def lying_pose(pose) -> bool:
+    """The plan's posture words say the person lies: as words ("standing, leaning slightly forward" has "ly" in
+    "slightly", and the sitting room was given a bed beside its fireplace chair, 12-10)."""
+    return bool(LYING.search(str(pose or "")))
+
+
 class Watch:
     """Tells the log when a running step is past its usual time (a thread; with: around the step)."""
     def __init__(self, what: str, step: str, shots: int, every_s: float = 30.0):
@@ -1253,7 +1262,8 @@ class Story:
                 for nm in self.look.get("characters", {}):
                     k = V.wardrobe_key(plan, nm)
                     if k:
-                        self._ward[nm] = WD.timed(plan["wardrobe"][k], starts)
+                        self._ward[nm] = WD.shown_in_action(WD.timed(plan["wardrobe"][k], starts),
+                                                             [i for i in self.plan if not str(i).startswith("_")])
             except Exception as e:                      # noqa: BLE001 - no wardrobe: everyone in their usual look
                 log(f"the book's wardrobe could not be read ({e}); everyone is staged in their usual look")
         return self._ward.get(name, [])
@@ -1319,7 +1329,7 @@ class Story:
             return False
         # where the plan has people lying, by its own place phrases (the set builder gives each such place a bed)
         lying = list(dict.fromkeys(str(p.get("at")) for i in self.shots_of(place) for p in self.plan[i][0].get("people") or []
-                                   if p.get("at") and ("ly" in str(p.get("pose")) or "lie" in str(p.get("pose")))))
+                                   if p.get("at") and lying_pose(p.get("pose"))))
         sp = json.loads((d / "place_spec.json").read_text())
         sp["_lying_phrases"] = lying
         kept = keep_looks(before, sp)
@@ -2983,7 +2993,7 @@ class Story:
             if n in creat or n in stat_want or n not in out or out[n].get("stand_in") or not self.wardrobe(n):
                 continue
             vs = self._cast_variants(place, n)
-            out[n]["wardrobe"] = [{k: r[k] for k in ("t", "variant", "id", "dress")} for r in self.wardrobe(n)]
+            out[n]["wardrobe"] = [{k: r[k] for k in ("t", "variant", "id", "dress", "shown") if k in r} for r in self.wardrobe(n)]
             worn = {}
             for v, (vid, r) in vs.items():
                 ow = self.outfit_words(n, r)
