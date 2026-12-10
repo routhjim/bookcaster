@@ -292,6 +292,30 @@ def lying_pose(pose) -> bool:
     return bool(LYING.search(str(pose or "")))
 
 
+def newest_keys(keys: Path, shots: list) -> int:
+    """Each shot's key in this plan's folder made the place's newest: a plan's keys are copied in only when its place
+    is drawn, and each stretch of a chapter has its own plan and folder (engine_keys/<plan>), so a place drawn for
+    one stretch left another stretch's folder with its older keys (a render of 2:10-5:00 after the keys of 0-5:00
+    were drawn again used the night before's, and 12 shots that had no key there were held stills, 12-10).
+    The newest picture of the shot in any sibling folder, with its facts, replaces an older or missing one."""
+    n = 0
+    for sid in shots:
+        mine = keys / f"{sid}_s0.png"
+        cand = [q for q in keys.parent.glob(f"*/{sid}_s0.png") if q.parent != keys]
+        best = max(cand, key=lambda q: q.stat().st_mtime, default=None)
+        if best is None or (mine.exists() and mine.stat().st_mtime >= best.stat().st_mtime):
+            continue
+        # (stamped now, not with its own time: a clip made since from the older key is older than it, so the video
+        # makes that clip again)
+        shutil.copy(best, mine)
+        for ext in (".shot_facts.json", ".shot_facts.txt"):
+            f = best.parent / f"{sid}{ext}"
+            if f.exists():
+                shutil.copy2(f, keys / f.name)
+        n += 1
+    return n
+
+
 class Watch:
     """Tells the log when a running step is past its usual time (a thread; with: around the step)."""
     def __init__(self, what: str, step: str, shots: int, every_s: float = 30.0):
@@ -3805,6 +3829,9 @@ class Story:
             kp = self.d(place) / "keys.json"
             rows = json.loads(kp.read_text()) if kp.exists() else []
             rows = current_keys(rows, self.done(place, "keys") or self.done(place, "drawn"), self.shots_of(place))
+            took = newest_keys(self.keys, [r["shot"] for r in rows if r["key"]])
+            if took:
+                log(f"{place}: {took} key(s) taken from this place's newer drawing for another stretch")
             have = sum(bool(r["key"]) and (self.keys / f"{r['shot']}_s0.png").exists() for r in rows)
             # (a key kept from a least-bad staging that shows nobody readable is a picture, not a good key: the
             # count said 34 of 34 with five such among them, 11-18)
