@@ -65,6 +65,36 @@ def due(p: dict) -> bool:
     return head_height(j2) >= FACE_GATE_HEAD
 
 
+WHISKERS_HEAD = 0.045    # a face too small for the gate, at least this tall, is still asked whose whiskers it has: in
+                         # wide shots Watson was drawn as a second Holmes, his moustache gone (12-10)
+
+
+def whiskers_due(p: dict) -> bool:
+    """Whether a person the gate is not due for is asked about whiskers alone: as due(), with a head of at least
+    WHISKERS_HEAD of the frame (and a sheet to compare with)."""
+    if not p.get("sheet") or p.get("creature") or p.get("face_covered") or due(p):
+        return False
+    deg = p.get("head_to_camera_deg")
+    if deg is None or abs(deg) > FACE_GATE_DEG:
+        return False
+    j2 = p.get("joints2d") or {}
+    eyes = [j2.get("FACIAL_L_Eye"), j2.get("FACIAL_R_Eye")]
+    if not all(_in_frame(e) for e in eyes) or not any(len(e) > 2 and e[2] for e in eyes):
+        return False
+    return head_height(j2) >= WHISKERS_HEAD
+
+
+def ask_whiskers(judge, frame, p: dict) -> dict:
+    """whiskers() on a small face's head crop, for a person whiskers_due() says; {} otherwise."""
+    if not whiskers_due(p):
+        return {}
+    c = _head(frame, p)
+    r = whiskers(judge, c, str(p["sheet"])) if c is not None else {}
+    if r.get("whiskers_ok") is False:   # (read on a small face: counted against the try, never blocking)
+        r.update(whiskers_ok=None, whiskers_lost=True, whiskers_small=True)
+    return r
+
+
 def head_height(j2: dict) -> float:
     if "chin" not in j2 or "head_top" not in j2:
         return 0.0

@@ -413,6 +413,9 @@ FIX = {"clothes colour": "{Who}'s clothes keep exactly the colours of the charac
                      "beard as there, or clean-shaven as there."}
 
 
+ARMS_LOST_STRENGTH = 0.72   # a retry for arms the drawing lost is drawn this near the engine frame (of the first 0.8)
+
+
 def cmd_retry(run: dict, checked: dict, out_jobs: Path):
     out = Path(run["out"])
     neck_eval(checked)
@@ -477,6 +480,11 @@ def cmd_retry(run: dict, checked: dict, out_jobs: Path):
                 else:
                     add.append(FIX[x].format(Who=Who))
         j["prompt"] = j["prompt"] + " " + " ".join(a for a in add if a)
+        # (arms the engine frame shows and the drawing lost: drawn again nearer the engine frame, so its arms are
+        # kept. Asked for in words alone, 8 of 27 sitting-room keys still had none after their retry, 12-10)
+        if any("arms lost" in fs for fs in f.values()) and isinstance(j.get("init"), dict) \
+                and float(j["init"].get("strength") or 1.0) > ARMS_LOST_STRENGTH:
+            j["init"] = dict(j["init"], strength=ARMS_LOST_STRENGTH)
         j["seed"] = int(j["seed"]) + 1000
         j["id"] = iid + "__x"
         j["path"] = str(Path(j["path"]).with_name(j["id"] + ".png"))
