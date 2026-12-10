@@ -905,6 +905,32 @@ def piece_words(p: dict, kinds: dict) -> set:
     return _words(" ".join([str(p.get("kind") or "").replace("_", " "), first] + list(k.get("synonyms") or [])))
 
 
+PART_OF_BIGGER = 4.0        # a drawn thing that names another kind this many times the piece's kind's size: a part
+
+
+def part_of_bigger(p: dict, t: dict, kinds: dict) -> str | None:
+    """The kind a drawn thing names when it is not the piece but the bigger thing the piece is part of, or by: the
+    sitting room's drawn "ornate fireplace with burning fire" was taken for the plan's fender (its brass rail stands
+    in the fireplace's box), the fender was measured 3.2 m wide, and the fireplace was built nowhere (12-10). A thing
+    whose noun is among the piece's own words is the piece; one whose noun is a kind of its own, of at least
+    PART_OF_BIGGER times the piece's kind's usual size, is not."""
+    heads = thing_heads(t.get("name"))
+    if not heads or heads & piece_words(p, kinds):
+        return None
+    own = _kind_volume(p.get("kind"))
+    if own <= 0.0:
+        return None
+    # (the kind the thing's name says: the longest of the kinds' names in it, "small round side table" a side table)
+    first = " " + " ".join(re.findall(r"[a-z]+", re.split(r"\b(?:with|of|for|on|in)\b",
+                                                         str(t.get("name") or "").lower(), 1)[0])) + " "
+    said = max(((len(n), kk) for kk, kv in kinds.items()
+                for n in {kk.replace("_", " ")} | {str(x).lower() for x in kv.get("synonyms") or []}
+                if f" {n} " in first and set(n.split()) & heads), default=(0, None))[1]
+    if said is None or said == p.get("kind"):
+        return None
+    return said if _kind_volume(said) >= PART_OF_BIGGER * own else None
+
+
 WHICH_ASK = ("The numbered boxes drawn on this picture mark things in it: {list}. Which numbered box marks the "
              "{name}? Answer with that number only, or 0 if none of the marked things is it.")
 
@@ -1259,10 +1285,19 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
                            "said_m": t["said_m"], "said_dim": t["said_dim"]})
     # the story's piece each is: asked of the drawing itself, its things numbered in it
     asked = which_things(picture, ask, pieces, things)
+    try:
+        kinds = json.loads((HERE.parent / "places" / "piece_kinds.json").read_text())["kinds"]
+    except (OSError, ValueError, KeyError):
+        kinds = {}
     for p in pieces:
         n = asked.get(p["id"])
         if n is None:
             continue
+        big = part_of_bigger(p, things[n - 1], kinds) if n else None
+        if big:
+            print(f"{p['id']} ({p.get('kind')}): the drawn {things[n - 1]['name']} was given as it, a {big}: "
+                  "the bigger thing it is part of, kept for itself", file=sys.stderr)
+            asked[p["id"]], n = 0, 0
         if n and not things[n - 1].get("of"):
             things[n - 1]["of"] = p["id"]
             boxes[p["id"]] = things[n - 1]["box"]
@@ -1279,7 +1314,7 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     again = which_things(picture, ask, left, free, serves=True) if left and free else {}
     for p in left:
         n = again.get(p["id"])
-        if n and not free[n - 1].get("of"):
+        if n and not free[n - 1].get("of") and not part_of_bigger(p, free[n - 1], kinds):
             free[n - 1]["of"] = p["id"]
             boxes[p["id"]] = free[n - 1]["box"]
             asked[p["id"]] = n
@@ -1290,12 +1325,9 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
             continue
         best = max(((box_iou(t["box"], b), pid) for pid, b in boxes.items() if b and asked.get(pid) is None),
                    default=(0.0, None))
-        if best[0] >= SAME_THING_IOU and not any(q.get("of") == best[1] for q in things):
+        if best[0] >= SAME_THING_IOU and not any(q.get("of") == best[1] for q in things) \
+                and not part_of_bigger(next(p for p in pieces if p["id"] == best[1]), t, kinds):
             t["of"] = best[1]
-    try:
-        kinds = json.loads((HERE.parent / "places" / "piece_kinds.json").read_text())["kinds"]
-    except (OSError, ValueError, KeyError):
-        kinds = {}
     for p in pieces:
         if asked.get(p["id"]) is not None or any(t.get("of") == p["id"] for t in things):
             continue
