@@ -61,6 +61,8 @@ def failures(v: dict) -> list:
     f = []
     if not r.get("arms_ok", True):
         f.append("arms")
+        if (v.get("engine") or {}).get("arms_ok"):
+            f.append("arms lost")        # (the engine frame shows them: the drawing left them out)
     if not r.get("hands_ok", True):
         f.append("hands")
     if v.get("neck_ok") is False:
@@ -403,6 +405,8 @@ FIX = {"clothes colour": "{Who}'s clothes keep exactly the colours of the charac
        "hands": "{Who}'s hands are drawn where the engine frame shows them.",
        "neck": "{Who}'s neck is of natural length, the collar standing close under the jaw.",
        "outfit": "",
+       "arms lost": "{Who}'s two arms are seen, in their sleeves, hanging at {Who}'s sides or held as the engine frame "
+                    "shows them: every arm the engine frame shows is drawn, never hidden in the clothes.",
        "human face": "{Who} has an ordinary living human face with natural skin, two eyes, a nose and a mouth, "
                      "exactly as on the character sheet.",
        "whose face": "{Who}'s face is the face on the character sheet and nobody else's: the same moustache or "

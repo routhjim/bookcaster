@@ -165,6 +165,14 @@ def blocked(fails: dict) -> list:
     return sorted(k for k, fs in (fails or {}).items() if any(f in BLOCKING for f in fs))
 
 
+LOST = ("arms lost",)     # a part the engine frame shows and the drawing left out: never blocking (a shot keeps a
+                         # key), but a try with it loses to any try without it, whatever else that try misses
+
+
 def rank(fails: dict) -> tuple:
-    """Pick order for a try (lower is better): any blocking failure first, then the number of failures."""
-    return (bool(blocked(fails)), sum(len(v) for v in (fails or {}).values()))
+    """Pick order for a try (lower is better): any blocking failure first, then a part lost, then the number of
+    failures. (12-09: the user, of the Sitting Room clip: "Sherlock and Helen are missing their arms in several
+    shots". The engine frames had both arms; the drawing left them out in 12 of 39 people-tries, and a try with no
+    arms was kept over one with them whenever it had fewer misses besides.)"""
+    return (bool(blocked(fails)), sum(1 for v in (fails or {}).values() for f in v if f in LOST),
+            sum(len(v) for v in (fails or {}).values()))

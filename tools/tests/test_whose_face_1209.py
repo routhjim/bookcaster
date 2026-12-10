@@ -46,3 +46,16 @@ def test_the_sheet_is_asked_once_and_the_failure_is_named():
     assert j.n == 3                                  # (the sheet once, each head once)
     assert "whose face" in AC.failures({"redraw": {}, "whiskers_ok": False}) and "whose face" in AC.FIX
     assert "whose face" not in AC.failures({"redraw": {}, "whiskers_ok": True})
+
+
+def test_a_try_that_lost_arms_the_engine_shows_loses_to_one_that_kept_them():
+    import facegate as FG
+    import accept as AC
+    lost = AC.failures({"redraw": {"arms_ok": False}, "engine": {"arms_ok": True}})
+    assert lost == ["arms", "arms lost"] and "arms lost" in AC.FIX
+    assert AC.failures({"redraw": {"arms_ok": False}, "engine": {"arms_ok": False}}) == ["arms"]   # (none to lose)
+    no_arms = {"a": ["arms", "arms lost"]}
+    arms_but_more = {"a": ["hands", "neck", "outfit"]}
+    assert FG.rank(arms_but_more) < FG.rank(no_arms)          # (fewer misses besides no longer wins)
+    assert FG.rank({"a": ["human face"]}) > FG.rank(no_arms)  # (a blocking failure still ranks last)
+    assert not FG.blocked(no_arms)                            # (never leaves a shot without a key)
