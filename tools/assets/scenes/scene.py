@@ -42,6 +42,26 @@ RT_KEYS = {"r.RayTracing": "True", "r.RayTracing.Shadows": "False", "r.Lumen.Har
            "r.SkinCache.CompileShaders": "True"}
 
 
+ARM_OUT_LEAST_DEG = 12.0   # a standing figure's arms are held at least this far out from its sides
+
+
+def relaxed_steps(steps: list) -> list:
+    """A figure's measured relaxed arm steps with each upper arm turned out from the side by at least
+    ARM_OUT_LEAST_DEG. The builder picks the least angle at which the arms clear the clothes in a wide view (4 to
+    12 degrees); at 4 they hung against a black coat and a black dress, and the drawing over them left both men's
+    and the woman's arms out of most medium shots (the user, 12-09: "the way arms position by default is too close
+    to the sides of the people")."""
+    out = []
+    for st in steps or []:
+        if isinstance(st, list) and len(st) == 4 and st[0] == "rot" and st[1] in ("upperarm_l", "upperarm_r") \
+                and list(st[2]) == [0, 1, 0] and isinstance(st[3], (int, float)):
+            sg = -1.0 if st[1] == "upperarm_l" else 1.0
+            out.append(["rot", st[1], [0, 1, 0], sg * max(abs(float(st[3])), ARM_OUT_LEAST_DEG)])
+        else:
+            out.append(st)
+    return out
+
+
 def line_client() -> Path:
     """The line's client: ASSETS_LINE_CLIENT (the run_asset.py of the worktree the line runs from), else this
     copy's. Run from its own worktree, so a client that starts the line starts that worktree's daemon."""
@@ -182,7 +202,7 @@ def resolve(spec, cams_wanted=None):
             pr = dict(bpose.get("params") or {})
             pr.setdefault("arm_clear_deg", 0.0)
             pr.setdefault("forearm_fwd_deg", 0.0)
-            pr["steps"] = list(cj["relaxed_arm_steps"]) + list(pr.get("steps") or [])
+            pr["steps"] = relaxed_steps(cj["relaxed_arm_steps"]) + list(pr.get("steps") or [])
             bpose = dict(bpose, params=pr)
         garments = list(cj.get("garments", []))
         if c.get("wear_from"):          # another wardrobe variant's extra garments (all after its first, the base
