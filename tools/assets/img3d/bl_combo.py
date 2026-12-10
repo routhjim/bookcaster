@@ -286,6 +286,10 @@ ARM_REGISTER_FADE_M = 0.12     # ... fading to nothing over this much lower
 ARM_REGISTER_TUBE_M = 0.14     # the arm: what lies within this of the bone's line, past the joint, moves in full
 
 
+REST_OUTLINE_EASE_M = 0.0     # the shoulder's outline may stand this far past the line below it
+REST_OUTLINE_KEEP = 0.0       # ... and keeps this share of what stood past it (a soft edge, not a cut)
+
+
 def _narrow_x(x, z, cx, xs, k, z_full, z_none):
     """The figure's sideways coordinates with its trunk and legs made narrower by K about the middle line CX: inside
     the shoulders' line (XS each side of the middle) a point comes K times as far from the middle; outside it (the
@@ -3049,6 +3053,77 @@ if LINER is not None:
 bpy.context.view_layer.objects.active = arm
 stage_save("s4_with_liner_pieces")
 bpy.ops.object.mode_set(mode="POSE")
+# the figure bound with its arms at rest, as people stand (scenes/ue/pose.py _arm_rest: the upper arm down and out,
+# the elbow past the shoulder line, the forearm back in), not spread as drawn: from the drawing's pose every scene
+# turned the shoulder some 40 degrees and the coat's shoulder stacked into folds and pads over the arm (12-10). In that
+# stance the outline from the top of the shoulder down to the elbow only goes out or straight down (the user: "at no
+# point should a part of the shoulder go inwards until you get below the elbow"): cloth standing out past the line
+# below it is drawn in to it
+if STATUE and JOB.get("draw_deg") is not None and not FIT_POSE and JOB.get("rest_arms", True):
+    from mathutils import Matrix as _Mx
+    # (the meshes stand in this pose: it is made the rest first, so the arms' move below is taken from it alone)
+    bpy.ops.pose.armature_apply(selected=False)
+    _M = arm.matrix_world
+    _reach = REP.get("shoulder_reach") or {}
+    _elb = max(0.0, float(_reach.get("outer_half_m", 0.0)) + 0.01 - float(_reach.get("joint_half_m", 0.0)))
+
+    def _aim_pb(pb, child, want):
+        h_ = _M @ pb.head
+        c_ = _M @ arm.pose.bones[child].head
+        R_ = (c_ - h_).normalized().rotation_difference(want.normalized()).to_matrix().to_4x4()
+        pb.matrix = _M.inverted() @ (_Mx.Translation(h_) @ R_ @ _Mx.Translation(-h_)) @ _M @ pb.matrix
+        bpy.context.view_layer.update()
+    for _sd, _sx in (("l", 1.0), ("r", -1.0)):
+        _up, _lo = arm.pose.bones[f"upperarm_{_sd}"], arm.pose.bones[f"lowerarm_{_sd}"]
+        _S = _M @ _up.head
+        _a = ((_M @ _lo.head) - _S).length
+        _b = ((_M @ arm.pose.bones[f"hand_{_sd}"].head) - (_M @ _lo.head)).length
+        _o = min(max(_elb, 0.05), 0.9 * _a)
+        # (the figure's front is -y: the elbow a little back, the hand a little forward, beside the thigh)
+        _E = _S + Vector((_sx * _o, 0.04, -math.sqrt(max(_a * _a - _o * _o - 0.0016, 1e-6))))
+        _hx, _hy = _S.x + _sx * 0.03, _S.y - 0.08
+        _H = Vector((_hx, _hy, _E.z - math.sqrt(max(_b * _b - (_hx - _E.x) ** 2 - (_hy - _E.y) ** 2, 1e-6))))
+        _aim_pb(_up, f"lowerarm_{_sd}", _E - _S)
+        _aim_pb(_lo, f"hand_{_sd}", _H - (_M @ _lo.head))
+    bpy.ops.object.mode_set(mode="OBJECT")
+    # the meshes taken to that pose by their own weights (the figure, and the body's hands carried with it)
+    for _ob in [x for x in (fig, hands) if x is not None]:
+        _md = _ob.modifiers.new("rest_arms", "ARMATURE")
+        _md.object = arm
+        bpy.context.view_layer.objects.active = _ob
+        bpy.ops.object.modifier_apply(modifier=_md.name)
+    # the outline from the shoulder's top to the elbow, side by side, in the front view: never in again going down
+    _F = np.array([v.co[:] for v in fig.data.vertices])
+    _cx = float(J("spine_05").x)
+    REP["rest_arms"] = {"elbow_out_m": round(_elb, 3)}
+    for _sd, _sx in (("l", 1.0), ("r", -1.0)):
+        _S = np.array((_M @ arm.pose.bones[f"upperarm_{_sd}"].head)[:])
+        _Ez = float((_M @ arm.pose.bones[f"lowerarm_{_sd}"].head).z)
+        _lat = _sx * (_F[:, 0] - _cx)
+        _jh = abs(_S[0] - _cx)
+        _zone = (_F[:, 2] > _Ez) & (_F[:, 2] < float(J("neck_02").z)) & (_lat > _jh - 0.06)
+        if int(_zone.sum()) < 50:
+            continue
+        _bins = np.arange(_Ez, float(_F[_zone, 2].max()) + 0.01, 0.01)
+        _xo = np.array([np.quantile(_lat[_zone & (np.abs(_F[:, 2] - z_) < 0.005)], 0.995)
+                        if (_zone & (np.abs(_F[:, 2] - z_) < 0.005)).sum() >= 5 else np.nan for z_ in _bins])
+        # the cap at each height: the narrowest of the outline from the elbow up to it
+        _cap = np.empty_like(_xo)
+        _run = np.inf
+        for i_, x_ in enumerate(_xo):
+            if np.isfinite(x_):
+                _run = min(_run, x_)
+            _cap[i_] = _run
+        _cz = np.interp(_F[:, 2], _bins, _cap)
+        _over = _zone & (_lat > _cz + REST_OUTLINE_EASE_M)
+        _new = _cz + REST_OUTLINE_EASE_M + (_lat - _cz - REST_OUTLINE_EASE_M) * REST_OUTLINE_KEEP
+        _F[_over, 0] = _cx + _sx * _new[_over]
+        REP["rest_arms"][_sd] = {"drawn_in": int(_over.sum()),
+                                 "most_cm": round(float((_lat - _new)[_over].max()) * 100, 1) if _over.any() else 0.0}
+    fig.data.vertices.foreach_set("co", _F.ravel())
+    fig.data.update()
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="POSE")
 bpy.ops.pose.armature_apply(selected=False)
 bpy.ops.object.mode_set(mode="OBJECT")
 mo = bpy.data.materials.new("M_outfit")
