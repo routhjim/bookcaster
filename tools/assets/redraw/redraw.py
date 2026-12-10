@@ -141,7 +141,9 @@ def heads_out(res: dict, cam: str) -> set:
         if subj and sh.get("frame_check"):
             checks[subj[0]] = sh["frame_check"]
         for k, fc in checks.items():
-            pts = [fc.get("head_top"), fc.get("chin")]
+            # (the face, eyes to chin: a head cut at its top with the face in the frame is a person there. Said as
+            # clothes only, Holmes at a close shot's edge, eyes in, was drawn as a second Helen, 12-10)
+            pts = [fc.get("eyes") or fc.get("head_top"), fc.get("chin")]
             if all(pts) and not all(0.0 <= q[0] <= 1.0 and 0.0 <= q[1] <= 1.0 for q in pts):
                 out.add(k)
     return out
