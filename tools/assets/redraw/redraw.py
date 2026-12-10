@@ -67,6 +67,9 @@ SHOT_OPEN = {
 }
 
 
+VEILED_LORA_W = 0.5         # a person's LoRA on their region when their face is behind a veil
+
+
 def facing_words(deg: float, pos: str = "his") -> str:
     """How a person is turned relative to the camera, from the scene's measured angle (0 = facing the camera)."""
     if deg < 25:
@@ -807,8 +810,12 @@ def people_words(ppl: list, with_body: bool = False, cast: dict | None = None, s
                                      (shot or {}).get("camera")))
             parts.append(f"It is {place_words(box).split(',')[0]} and {facing_words(ang, w['pos'])}.")
             continue
-        parts.append(f"{who} is {post} and {facing_words(ang, w['pos'])}." if placed else
-                     f"{who} is {post} {place_words(box)} and {facing_words(ang, w['pos'])}.")
+        fw_ = facing_words(ang, w['pos'])
+        if w.get("face_covered"):           # (a veil down: the face is behind it, never said as seen)
+            fw_ = fw_.replace(f"{w['pos']} face is seen from the front", f"{w['pos']} face is hidden behind the veil") \
+                     .replace(f"{w['pos']} face is visible", f"{w['pos']} face is hidden behind the veil")
+        parts.append(f"{who} is {post} and {fw_}." if placed else
+                     f"{who} is {post} {place_words(box)} and {fw_}.")
         if with_body:
             parts.append(body_words(bdeg, near, w["pos"].capitalize(), w["pos"], w.get("back_detail", "")))
         if post == "sitting" and w.get("seat"):         # what they sit in, in the same words as the set's own chair
@@ -1188,6 +1195,9 @@ def main():
                             covered=bool(on_head.get(k)))
                         if not c2.get("stand_in") and c2.get("as") and entry_whole(wv.get("id")):
                             lw_, miss = c2["as"], []       # (a whole figure: the book's own words for the person)
+                        if wv.get("face_covered") and lw_:   # (no face's words for a face behind a veil: age and hair only)
+                            lw_ = ", ".join(x for x in lw_.split(",") if not re.search(
+                                r"\b(face|eyes?|nose|mouth|lips|cheeks?|brows?|complexion|skin|expression)\b", x, re.I))
                         if on_head.get(k):   # (said with the person, before the place and the shot)
                             c2["wear"] = (c2.get("wear", "") + "; on the head, worn over the hair and covering it: "
                                           + ", ".join(on_head[k]))
@@ -1198,7 +1208,15 @@ def main():
                         if wv.get("wear_add"):
                             c2["wear"] = c2.get("wear", "") + "; " + wv["wear_add"]
                         if wv.get("face_covered"):
+                            # (the face behind a veil: no face reference, none of the face's own words, the veil said
+                            # over it, and the person's LoRA lighter; Helen's veiled keys were drawn bare-faced from
+                            # "face covered by a thick black veil; ... pale and haggard face, wide fearful eyes", 12-10)
                             c2.pop("face_ref", None)
+                            c2["face_covered"] = True
+                            c2["lora_w"] = min(float(c2.get("lora_w") or 1.0), VEILED_LORA_W)
+                            pos_ = "her" if c2.get("noun") in ("woman", "girl") else "his"
+                            c2["wear"] = (c2.get("wear", "") + f"; the veil hangs down over {pos_} whole face to below "
+                                          f"the chin, {pos_} features only dimly seen through the dark cloth")
                         cast[k] = c2
                 worn_now = cam_wears(sd, cam)
                 if cast:          # each person's own LoRA on their own region; their sheets as references
