@@ -15,6 +15,16 @@ The repository holds two command-line tools:
 Sample audio: [single narrator](docs/demo/demo_single_narrator.mp3),
 [full cast](docs/demo/demo_full_cast.mp3).
 
+<details>
+<summary><b>How it works</b>: the flow from text to audiobook and video, with the model at each step</summary>
+
+![Bookcaster's flow: the book's text is planned by a language model, voiced, scored and given sound effects into the audiobook; for the video, characters and places are drawn, made into 3D figures and sets, staged in Unreal Engine, redrawn into keyframes, checked, animated with LTX-2.5 and assembled under the audiobook](docs/flow.svg)
+
+Each box is a step and the model that does it; its colour is where it runs. The steps are described under
+[Video](#video).
+
+</details>
+
 ## How far a book can go
 
 `bookcaster make <book> --level <level>` chooses how much is produced. Each level includes the
