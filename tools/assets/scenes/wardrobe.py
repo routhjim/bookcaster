@@ -67,9 +67,27 @@ def at_shot(trows: list, t: float | None) -> dict | None:
     if not rows:
         first = (trows or [None])[0]
         return first if first is not None and first["t"] - t <= FIRST_ROW_BACK_S else None
-    if len(rows) >= 2 and t - rows[-1]["t"] < CHANGE_IN_SHOT_S:
+    # (a change set on its action shot, shown_in_action: that shot alone opens in the look before)
+    if len(rows) >= 2 and t - rows[-1]["t"] < (0.1 if rows[-1].get("shown") else CHANGE_IN_SHOT_S):
         return rows[-2]
     return rows[-1]
+
+
+CHANGE_TO_ACTION_S = 20.0   # a change of clothes is shown in the first action shot this soon after its paragraph starts
+
+
+def shown_in_action(trows: list, sids) -> list:
+    """The timed rows with each change (not a person's first row) moved to the first action shot that starts at or
+    after it, within CHANGE_TO_ACTION_S: a change is shown, and action shots are where things are shown. That shot
+    opens in the look before (at_shot) and is the one animated making the change; the talk before it keeps the old
+    look (Helen's veil came off with her paragraph at 3:03, a talk shot, so the 3:07 shot of her taking it off
+    opened with it off already, 12-10)."""
+    acts = sorted(t for s in sids or [] if str(s).startswith("action-") and (t := shot_time(s)) is not None)
+    out = []
+    for n, r in enumerate(trows or []):
+        a = next((t for t in acts if r["t"] - 0.05 <= t <= r["t"] + CHANGE_TO_ACTION_S), None) if n else None
+        out.append(dict(r, t=a, shown=True) if a is not None else r)
+    return sorted(out, key=lambda x: x["t"])
 
 
 def variant_at(trows: list, t: float | None) -> str:

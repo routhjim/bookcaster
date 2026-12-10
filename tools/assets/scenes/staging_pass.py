@@ -307,6 +307,38 @@ def q_near(psg: str, sh: dict, a: str, b: str) -> str:
             "Answer with exactly one of these, nothing else: " + "; ".join(NEARS))
 
 
+def worn_ends(claims: dict, dflt: dict, ids: list, worn_now: dict, plan: dict) -> dict:
+    """{shot: {name: worn state}}: where the shots' claims change what a person wears.
+    A change is taken once: of the shots in a row that claim the same new state, the first action shot (the one that
+    shows it) wins and the other claims are "not stated". The wardrobe's own changes come in among the claims: at
+    such a shot the state is the wardrobe's again, and until its next change a claim of the outfit it has just
+    taken off is that same change read again, not a new one (Helen's wardrobe took her veil off at 3:03; the shot of
+    "she raised her veil" at 3:31 was answered "veiled", and she wore it again to the end of the place, 12-10)."""
+    out = {}
+    for nm, cl in claims.items():
+        cur, run, left = worn_now.get(nm), [], None
+        ev = sorted([(ids.index(x), 0, x, v) for x, v in (dflt.get(nm) or {}).items() if x != ids[0]]
+                    + [(ids.index(x), 1, x, v) for x, v in cl])
+        for _, kind, sid, w in [e for e in ev] + [(None, 1, None, None)]:
+            if kind == 0:
+                if run:
+                    pick = next((x for x in run if plan[x[0]][0].get("kind") == "action"), run[0])
+                    out.setdefault(pick[0], {})[nm] = pick[1]
+                left, cur, run = cur, w, []
+                continue
+            if sid is not None and left is not None and w == left:
+                continue
+            if run and w != run[-1][1]:
+                # own spans already keep a later shot's change out of an earlier one; of the shots that then name
+                # the same new state, the first action shot is where it happens, the rest only restate it
+                pick = next((x for x in run if plan[x[0]][0].get("kind") == "action"), run[0])
+                out.setdefault(pick[0], {})[nm] = pick[1]
+                cur, run = pick[1], []
+            if w is not None and w != cur:
+                run.append((sid, w))
+    return out
+
+
 def main():
     a = sys.argv[1:]
     plan = json.loads(Path(a[0]).read_text())
@@ -350,7 +382,9 @@ def main():
     for nm, rows in ward.items():
         prev = None
         for sid in ids:
-            v = wardrobe.variant_at(rows, wardrobe.shot_time(sid, at[sid]))
+            # (as the keys read it: a shot that starts as a change is made opens in the look before, wardrobe.at_shot)
+            r_ = wardrobe.at_shot(rows, wardrobe.shot_time(sid, at[sid]))
+            v = r_["variant"] if r_ else "usual"
             v = v if v in var[nm] else "usual"    # (an outfit with no figure: the usual one, said in words)
             if v != prev:
                 dflt[nm][sid] = v
@@ -518,28 +552,9 @@ def main():
                 ps = ps.split(" (")[0]
                 if ps != NOT:
                     res["pose"].setdefault(sid, {})[nm] = ps
-    # a change is taken once: of the shots in a row that claim the same new state, the first action shot (the one
-    # that shows it) wins and the other claims are "not stated"
-    for nm, cl in claims.items():
-        cur, run = worn_now.get(nm), []
-        # (the wardrobe's own changes in among the claims: at such a shot the state is the wardrobe's again)
-        ev = sorted([(ids.index(x), 0, x, v) for x, v in (dflt.get(nm) or {}).items() if x != ids[0]]
-                    + [(ids.index(x), 1, x, v) for x, v in cl])
-        for _, kind, sid, w in [e for e in ev] + [(None, 1, None, None)]:
-            if kind == 0:
-                if run:
-                    pick = next((x for x in run if plan[x[0]][0].get("kind") == "action"), run[0])
-                    res["worn_end"].setdefault(pick[0], {})[nm] = pick[1]
-                cur, run = w, []
-                continue
-            if run and w != run[-1][1]:
-                # own spans already keep a later shot's change out of an earlier one; of the shots that then name
-                # the same new state, the first action shot is where it happens, the rest only restate it
-                pick = next((x for x in run if plan[x[0]][0].get("kind") == "action"), run[0])
-                res["worn_end"].setdefault(pick[0], {})[nm] = pick[1]
-                cur, run = pick[1], []
-            if w is not None and w != cur:
-                run.append((sid, w))
+    for sid, d in worn_ends(claims, dflt, ids, worn_now, plan).items():
+        for nm, w in d.items():
+            res["worn_end"].setdefault(sid, {})[nm] = w
     res["_worn_claims"] = claims
     # an action is one shot's stated action: when several shots answer the same action for the same person, the
     # shot whose plan line states it owns it (a closed question over those shots' own action lines), the rest none
