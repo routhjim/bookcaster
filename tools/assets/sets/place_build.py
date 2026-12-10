@@ -4220,7 +4220,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     # a piece its drawing does not show, that the story's words do not name, is left out: built from its drawing, the
     # room holds what the drawing holds (12-04: the forge's plan listed a cabinet, a barrel, a quenching trough and
     # scrap the drawing has none of; the cabinet stood before the hearth). A piece the words name stays
-    sp = left_unseen(named_as_drawn(sp, depth), depth)
+    sp = named_to_drawn(left_unseen(named_as_drawn(sp, depth), depth))
     plan = blocks_follow(plan, sp["pieces"])
     plan, sp["pieces"] = dais_under(plan, sp["pieces"])
     sp["_solid_world"] = plan
@@ -4316,6 +4316,47 @@ def not_shown(sp: dict, depth: dict | None) -> set:
         unseen |= {p["id"] for p in sp.get("pieces") or [] if p.get("id") not in asked and not p.get("_drawn")
                    and not p.get("_measured") and p.get("kind") not in ("bystander", "terrain")}
     return unseen
+
+
+FLOOR_KINDS = ("rug",)    # what a place phrase lands on when the plan had nothing else: the floor, or a rug on it
+
+
+def named_to_drawn(sp: dict) -> dict:
+    """A place phrase the plan sent to the floor or a rug for want of the thing it names, sent to that thing once the
+    drawing has given the room one: the noun of the phrase that names a piece (by its kind, the kind's other names
+    or its look's first words), the first in the phrase. (12-10: the sitting room's plan had no fireplace and no
+    window, "by the window", "near the fireplace", "by the mantelpiece" were all its rug, and Helen, risen from
+    the window seat, stood in the middle of the room by the camera.)"""
+    named = sp.get("named_places") or {}
+    pieces = [q for q in sp.get("pieces") or [] if not q.get("_unseen")]
+    kind = {q["id"]: q.get("kind") for q in pieces}
+    moved = {ph: v for ph, v in named.items() if v == "floor" or kind.get(v) in FLOOR_KINDS}
+    if not moved:
+        return sp
+    K = json.loads((HERE.parent / "places" / "piece_kinds.json").read_text())["kinds"]
+    of_word = {}                                     # a single word -> the kind it names
+    for kk, kv in K.items():
+        for n in [kk.replace("_", " ")] + [str(x).lower() for x in kv.get("synonyms") or []]:
+            if " " not in n:
+                of_word.setdefault(n, kk)
+
+    def names(q, w):
+        first = set(re.findall(r"[a-z]+", re.split(r"[,:;]| with | of ", str(q.get("look") or "").lower(), 1)[0]))
+        kk = of_word.get(w)
+        return w in first or (kk is not None and (q.get("kind") == kk or kk.replace("_", " ") in first
+                                                   or bool(first & {str(x).lower() for x in (K.get(kk) or {}).get("synonyms") or []})))
+    out = dict(named)
+    for ph, v in moved.items():
+        for w in re.findall(r"[a-z]+", ph.lower()):
+            if w in ("the", "of", "by", "on", "in", "near", "beside", "left", "right", "centre", "center", "picture",
+                     "toward", "towards", "before", "at", "a", "an"):
+                continue
+            hit = [q["id"] for q in pieces if q["id"] != v and kind.get(q["id"]) not in FLOOR_KINDS and names(q, w)]
+            if hit:
+                out[ph] = hit[0]
+                print(f"named place {ph!r}: {v} -> {hit[0]}, the {w} the drawing gave the room", file=sys.stderr)
+                break
+    return dict(sp, named_places=out)
 
 
 def named_as_drawn(sp: dict, depth: dict | None) -> dict:
