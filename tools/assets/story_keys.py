@@ -1214,7 +1214,7 @@ class Story:
         # the book's sheets of this person in something more than their usual look (refs/<person>_<what>-<hash>.png;
         # a sheet named for a thing's absence is the usual look again)
         worn = {q.stem[len(sl) + 1:].rsplit("-", 1)[0].replace("_", " "): str(q)
-                for q in sorted(self.video.glob(f"refs/{sl}_*-*.png"))}
+                for q in sorted(self.video.glob(f"refs/{sl}_*-*.png"), key=lambda q: q.stat().st_mtime)}   # (the newest of a name)
         worn = {n: q for n, q in worn.items() if not n.startswith(("no ", "without "))}
         if b.get("kind") == "creature":
             # a creature (the book's own record of what it built a LoRA for): named by the last word of the look's
@@ -2546,9 +2546,32 @@ class Story:
                         not (C.LIBRARY / "character" / vid / "character.json").exists():
                     sh(cmd + ["--from", "draw", "--until", "seats"], w / "run.log")
                 ok = (C.LIBRARY / "character" / vid / "character.json").exists()
+                if ok:
+                    (w / "sheet_used.txt").write_text(str(self.outfit_words(name, r).get("sheet") or ""))
                 if not ok:
                     log(f"{place}: no figure for {name} in {r['id']} ({vid}); see {w / 'run.log'}")
                     fail_mark(w, self.look["characters"][name])
+            # (a variant built from another sheet of the outfit than the book has now is drawn and shaped again,
+            # once: Helen's veiled sheet was drawn anew with the veil over her face, and her figure kept the bare
+            # face of the old one, 12-10)
+            sheet_now = str(self.outfit_words(name, r).get("sheet") or "")
+            used_f = w / "sheet_used.txt"
+            if ok and used_f.exists() and sheet_now and used_f.read_text().strip() != sheet_now:
+                log(f"{place}: {name} in {r['id']}: made again from its new sheet ({Path(sheet_now).name})")
+                if sh(cmd + ["--from", "draw", "--until", "seats"], w / "run.log") == 0:
+                    self._fit_mark(w)
+                    used_f.write_text(sheet_now)
+            elif ok and sheet_now and not used_f.exists():
+                # (one built before this was recorded: its sheet is the one whose words it was drawn in, if the
+                # sheet's file is older than the figure; else it is made again)
+                built_t = (C.LIBRARY / "character" / vid / "character.json").stat().st_mtime
+                if Path(sheet_now).exists() and Path(sheet_now).stat().st_mtime > built_t:
+                    log(f"{place}: {name} in {r['id']}: made again from its newer sheet ({Path(sheet_now).name})")
+                    if sh(cmd + ["--from", "draw", "--until", "seats"], w / "run.log") == 0:
+                        self._fit_mark(w)
+                        used_f.write_text(sheet_now)
+                else:
+                    used_f.write_text(sheet_now)
             hw_key = figure_rules(self.look["characters"][name]) + "|" + str(self.outfit_words(name, r).get("head_on"))
             hw_failed = (w / "headwear_failed").exists() and (w / "headwear_failed").read_text() == hw_key
             if ok and self.outfit_words(name, r).get("head_on") and not (w / "headwear_drawn").exists() and not hw_failed:
