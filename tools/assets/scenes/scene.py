@@ -45,7 +45,23 @@ RT_KEYS = {"r.RayTracing": "True", "r.RayTracing.Shadows": "False", "r.Lumen.Har
 ARM_OUT_LEAST_DEG = 20.0   # (12 hid them still against dark coats, 12-10) # a standing figure's arms are held at least this far out from its sides
 
 
-def relaxed_steps(steps: list) -> list:
+ELBOW_PAST_M = 0.01         # the elbows stand at least this much outside the figure's outer shoulder line
+
+
+def elbows_out_deg(reach: dict | None) -> float:
+    """The least turn of an upper arm out from the side that holds its elbow at least as far out as the figure's
+    outer shoulder (the user, 12-10: "always position the elbows at least as far apart as the outer shoulder
+    width"): the shoulder's cloth reaches past the joint the arm turns on, by a few centimetres on a coat. 0 when
+    the figure's record has no measure (bl_combo "shoulder_reach")."""
+    import math
+    try:
+        need = float(reach["outer_half_m"]) + ELBOW_PAST_M - float(reach["joint_half_m"])
+        return math.degrees(math.asin(max(0.0, min(1.0, need / float(reach["upperarm_m"])))))
+    except (TypeError, KeyError, ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def relaxed_steps(steps: list, reach: dict | None = None) -> list:
     """A figure's measured relaxed arm steps with each upper arm turned out from the side by at least
     ARM_OUT_LEAST_DEG. The builder picks the least angle at which the arms clear the clothes in a wide view (4 to
     12 degrees); at 4 they hung against a black coat and a black dress, and the drawing over them left both men's
@@ -56,7 +72,7 @@ def relaxed_steps(steps: list) -> list:
         if isinstance(st, list) and len(st) == 4 and st[0] == "rot" and st[1] in ("upperarm_l", "upperarm_r") \
                 and list(st[2]) == [0, 1, 0] and isinstance(st[3], (int, float)):
             sg = -1.0 if st[1] == "upperarm_l" else 1.0
-            out.append(["rot", st[1], [0, 1, 0], sg * max(abs(float(st[3])), ARM_OUT_LEAST_DEG)])
+            out.append(["rot", st[1], [0, 1, 0], sg * max(abs(float(st[3])), ARM_OUT_LEAST_DEG, elbows_out_deg(reach))])
         else:
             out.append(st)
     return out
@@ -202,7 +218,7 @@ def resolve(spec, cams_wanted=None):
             pr = dict(bpose.get("params") or {})
             pr.setdefault("arm_clear_deg", 0.0)
             pr.setdefault("forearm_fwd_deg", 0.0)
-            pr["steps"] = relaxed_steps(cj["relaxed_arm_steps"]) + list(pr.get("steps") or [])
+            pr["steps"] = relaxed_steps(cj["relaxed_arm_steps"], cj.get("shoulder_reach")) + list(pr.get("steps") or [])
             bpose = dict(bpose, params=pr)
         garments = list(cj.get("garments", []))
         if c.get("wear_from"):          # another wardrobe variant's extra garments (all after its first, the base
