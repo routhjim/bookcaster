@@ -76,16 +76,27 @@ def at_shot(trows: list, t: float | None) -> dict | None:
 CHANGE_TO_ACTION_S = 20.0   # a change of clothes is shown in the first action shot this soon after its paragraph starts
 
 
-def shown_in_action(trows: list, sids) -> list:
-    """The timed rows with each change (not a person's first row) moved to the first action shot that starts at or
-    after it, within CHANGE_TO_ACTION_S: a change is shown, and action shots are where things are shown. That shot
-    opens in the look before (at_shot) and is the one animated making the change; the talk before it keeps the old
-    look (Helen's veil came off with her paragraph at 3:03, a talk shot, so the 3:07 shot of her taking it off
-    opened with it off already, 12-10)."""
-    acts = sorted(t for s in sids or [] if str(s).startswith("action-") and (t := shot_time(s)) is not None)
+def shown_in_action(trows: list, sids, seen=None) -> list:
+    """The timed rows with each change (not a person's first row) moved to the first action shot that shows the person
+    within CHANGE_TO_ACTION_S after its paragraph starts: a change is shown, and action shots are where things are
+    shown. That shot opens in the look before (at_shot) and is the one animated making the change; the talk before
+    it keeps the old look (Helen's veil came off with her paragraph at 3:03, a talk shot, so the 3:07 shot of her
+    taking it off opened with it off already, 12-10).
+    `seen`: {shot id: its place} of the shots the person is in (None: every shot, one place). Only a change made on
+    screen moves: the person seen in that place before the change. One made off screen, between places, stays where
+    it is (Watson dressed between the bedroom and the sitting room; moved to the sitting room's first action shot,
+    he was in his nightshirt in the shots before it, 12-10)."""
+    seen = {s: "" for s in sids or []} if seen is None else seen
+    timed_ = sorted((t, s) for s in seen if (t := shot_time(s)) is not None)
     out = []
     for n, r in enumerate(trows or []):
-        a = next((t for t in acts if r["t"] - 0.05 <= t <= r["t"] + CHANGE_TO_ACTION_S), None) if n else None
+        a = None
+        before = [s for t, s in timed_ if t < r["t"] - 0.05]
+        if n and before:
+            act = next(((t, s) for t, s in timed_ if r["t"] - 0.05 <= t <= r["t"] + CHANGE_TO_ACTION_S
+                        and str(s).startswith("action-")), None)
+            if act and seen[act[1]] == seen[before[-1]]:
+                a = act[0]
         out.append(dict(r, t=a, shown=True) if a is not None else r)
     return sorted(out, key=lambda x: x["t"])
 

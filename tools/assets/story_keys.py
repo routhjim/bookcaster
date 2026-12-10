@@ -1286,11 +1286,18 @@ class Story:
                 for nm in self.look.get("characters", {}):
                     k = V.wardrobe_key(plan, nm)
                     if k:
-                        self._ward[nm] = WD.shown_in_action(WD.timed(plan["wardrobe"][k], starts),
-                                                             [i for i in self.plan if not str(i).startswith("_")])
+                        sids = [i for i in self.plan if not str(i).startswith("_")]
+                        seen = {i: (self.plan.get(i) or [{}])[0].get("place") for i in sids if self.in_shot(nm, i)}
+                        self._ward[nm] = WD.shown_in_action(WD.timed(plan["wardrobe"][k], starts), sids, seen)
             except Exception as e:                      # noqa: BLE001 - no wardrobe: everyone in their usual look
                 log(f"the book's wardrobe could not be read ({e}); everyone is staged in their usual look")
         return self._ward.get(name, [])
+
+    def in_shot(self, name: str, sid: str) -> bool:
+        """The person is in the shot: listed by the plan, or its talk's speaker or listener, or one of its "who"."""
+        sh_ = (self.plan.get(sid) or [{}])[0]
+        return name in ({p.get("name") for p in sh_.get("people") or []} | {sh_.get("speaker"), sh_.get("listener")}
+                        | set(sh_.get("who") or []))
 
     def outfit(self, name: str, sid: str) -> dict | None:
         """The wardrobe row in force for this person at this shot's time; None = their usual look."""
