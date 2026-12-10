@@ -148,4 +148,4 @@ def test_the_neck_is_searched_low_enough_for_a_child_and_figures_are_fitted_agai
     root = Path(__file__).resolve().parents[1] / "assets"
     bc = (root / "img3d" / "bl_combo.py").read_text()
     assert 'max(0.72, exp_ - float(JOB.get("neck_search_below", 0.14)))' in bc
-    assert '"neck2_again", "reach_again")' in (root / "story_keys.py").read_text()
+    assert '"neck2_again", "reach_again", "socket_again")' in (root / "story_keys.py").read_text()

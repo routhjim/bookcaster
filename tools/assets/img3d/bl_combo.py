@@ -278,6 +278,14 @@ def _depth_squeeze(body_m, figure_m, allow, slack=1.05):
     return want / float(figure_m)
 
 
+ARM_REGISTER_LEAST_M = 0.01    # a sleeve this near its bone's line is left where it is
+ARM_REGISTER_MOST_M = 0.08     # ... and one is never moved more than this
+ARM_REGISTER_NECK_M = 0.07     # nothing within this of the middle moves (the neck, the collar, the chest's middle)
+ARM_REGISTER_PIT_M = 0.10      # the move is in full above this far under the shoulder joint (the armpit)
+ARM_REGISTER_FADE_M = 0.12     # ... fading to nothing over this much lower
+ARM_REGISTER_TUBE_M = 0.14     # the arm: what lies within this of the bone's line, past the joint, moves in full
+
+
 def _narrow_x(x, z, cx, xs, k, z_full, z_none):
     """The figure's sideways coordinates with its trunk and legs made narrower by K about the middle line CX: inside
     the shoulders' line (XS each side of the middle) a point comes K times as far from the middle; outside it (the
@@ -409,12 +417,66 @@ _kw = max(_kw, float(JOB.get("narrow_least", 0.7)))     # (never by more than th
 if _kw < 1.0:
     co[:, 0] = _narrow_x(co[:, 0], co[:, 2], cx, _xs, _kw, J("spine_05").z, J("neck_01").z)
     REP["waist_width_m"].update(narrowed_by=round(float(_kw), 3), figure_after=round(float(_fw * _kw), 3))
+# the arms registered on the skeleton's shoulders: a figure's sleeve, in the drawing's pose, ran 3 to 4 cm under its
+# shoulder joint and as far behind it (12-10, three figures: Holmes 3.6/3.5, Helen 3.3/2, Watson 4.2/4 cm). Lowered
+# for the scene, an arm turned about a point at the top front of its own sleeve: the shoulder rose in lumps and the
+# arm folded into the coat (the user: "the figure doesn't have the shoulder socket high enough"). The body's own
+# shoulder cannot be lowered to meet it (Neck Length moves no joint, 11-11), so the figure's arm and shoulder are
+# moved onto the joint: the sleeve's centre line, measured along the arm at the drawing's angle, set through the
+# joint; in full out past the shoulder joint and above the armpit, fading to nothing at the neck and down the chest
+def _sleeve_offset(P, S, a, L, sg):
+    """The sleeve's centre line against the bone's line (from S along a): the offset, across the arm, of the
+    sleeve's centre from the joint (fitted over the arm's middle), or None."""
+    cs = []
+    for f_ in np.linspace(0.25, 0.85, 7):
+        c_ = S + a * f_ * L
+        d_ = P - c_
+        p_ = d_ @ a
+        r_ = np.linalg.norm(d_ - p_[:, None] * a[None, :], axis=1)
+        m_ = (np.abs(p_) < 0.01) & (r_ < 0.13) & (sg * (P[:, 0] - cx) > 0)
+        if int(m_.sum()) > 20:
+            q_ = P[m_].mean(0) - c_
+            cs.append(q_ - (q_ @ a) * a)
+    return np.median(np.array(cs), axis=0) if len(cs) >= 4 else None
+
+
+if JOB.get("draw_deg") is not None and not FIT_POSE and JOB.get("register_shoulders", True):
+    _th = math.radians(float(JOB["draw_deg"]))
+    REP["arm_register"] = {}
+    for _sd, _sg in (("l", 1), ("r", -1)):
+        _S = np.array(J(f"upperarm_{_sd}"))
+        _L = float(np.linalg.norm(np.array(J(f"hand_{_sd}")) - _S))
+        _a = np.array([_sg * math.sin(_th), 0.0, -math.cos(_th)])
+        _off = _sleeve_offset(co, _S, _a, _L, _sg)
+        if _off is None or float(np.linalg.norm(_off)) < ARM_REGISTER_LEAST_M:
+            REP["arm_register"][_sd] = {"offset_cm": None if _off is None else [round(float(v) * 100, 1) for v in _off],
+                                        "moved": False}
+            continue
+        _off = _off * min(1.0, ARM_REGISTER_MOST_M / float(np.linalg.norm(_off)))
+        _jh = abs(_S[0] - cx)
+        _lat = _sg * (co[:, 0] - cx)
+        _wl = np.clip((_lat - ARM_REGISTER_NECK_M) / max(_jh - ARM_REGISTER_NECK_M, 1e-3), 0.0, 1.0)
+        _wz = np.clip((co[:, 2] - (_S[2] - ARM_REGISTER_PIT_M - ARM_REGISTER_FADE_M)) / ARM_REGISTER_FADE_M, 0.0, 1.0)
+        _wz = np.where(co[:, 2] > J("neck_02").z, 0.0, _wz)
+        # (the arm itself, out along the drawing's angle, in full wherever it hangs: within the sleeve's reach of the
+        # bone's line, past the joint)
+        _dv = co - _S
+        _pp = _dv @ _a
+        _rr = np.linalg.norm(_dv - _pp[:, None] * _a[None, :], axis=1)
+        _arm = (_pp > 0.0) & (_rr < ARM_REGISTER_TUBE_M) & (_lat > _jh - 0.02)
+        _w = np.where(_arm, 1.0, _wl * _wz)
+        co = co - _w[:, None] * _off[None, :]
+        _after = _sleeve_offset(co, _S, _a, _L, _sg)
+        REP["arm_register"][_sd] = {"offset_cm": [round(float(v) * 100, 1) for v in _off], "moved": True,
+                                    "verts": int((_w > 0).sum()),
+                                    "after_cm": None if _after is None else [round(float(v) * 100, 1) for v in _after]}
 # how wide the figure is over its shoulders against where its arms turn (the scene holds the elbows at least that far
 # apart, scenes/scene.py relaxed_steps: the user, 12-10, "always position the elbows at least as far apart as the
 # outer shoulder width"): the cloth's breadth just over the shoulder joints (the arms, spread down and out in the
 # drawing's pose, lie lower), the joints' own spread and the upper arm's length
 _za_ = max(J("upperarm_l").z, J("upperarm_r").z)
-_sb_ = (co[:, 2] > _za_ + 0.005) & (co[:, 2] < _za_ + 0.035)
+_sb_ = (co[:, 2] > _za_ + 0.005) & (co[:, 2] < _za_ + 0.035) & \
+    (np.abs(co[:, 0] - cx) < max(abs(J("upperarm_l").x - cx), abs(J("upperarm_r").x - cx)) + 0.10)   # (the shoulder, not the arm out past it)
 if int(_sb_.sum()) > 20:
     REP["shoulder_reach"] = {
         "outer_half_m": round(float(max(np.quantile(co[_sb_, 0], 0.995) - cx, cx - np.quantile(co[_sb_, 0], 0.005))), 3),
