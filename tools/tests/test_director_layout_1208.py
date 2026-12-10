@@ -91,3 +91,17 @@ def test_what_lies_on_a_moved_chair_goes_with_it():
     assert c1 != c0 and r["staged"]["chair"]["with"] == ["bag"]
     assert abs((b1[0] - 0.72) - (c1[0] - c0[0])) < 0.002 and abs((b1[1] - 1.54) - (c1[1] - c0[1])) < 0.002
     assert r["things"]["clock"]["xy"] == [-1.09, 3.38]                       # (on the mantel, not on the chair)
+
+
+def test_a_chair_beside_a_fireplace_stands_on_its_far_side_turned_to_the_hearth_and_the_room():
+    import place_build as PB
+    fit = {"stage": {"chair": {"to": "beside:fire", "said": "beside the fireplace"}}, "things": {
+        "fire": {"xy": [-1.86, 0.48], "z": 0.0, "yaw_deg": 90.0, "size_m": [1.1, 0.44, 1.2], "at_wall": "left",
+                 "held": "built"},
+        "chair": {"xy": [1.74, 1.4], "z": 0.0, "yaw_deg": 300.0, "size_m": [0.81, 0.71, 1.1]}}}
+    t = PB.fit_staged(fit, [4.51, 7.59, 2.6])["things"]["chair"]
+    assert t["xy"][1] > 0.48                                 # (the far side from the eye, not between eye and fire)
+    assert t["xy"][0] < 0                                    # (by the fire's wall)
+    fx, fy = t["facing"]
+    to_front = [(-1.86 + 0.22 + 1.0) - t["xy"][0], 0.48 - t["xy"][1]]
+    assert fx * to_front[0] + fy * to_front[1] > 0.9 * (to_front[0] ** 2 + to_front[1] ** 2) ** 0.5   # (turned to it)
