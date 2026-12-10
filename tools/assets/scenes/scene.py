@@ -42,7 +42,7 @@ RT_KEYS = {"r.RayTracing": "True", "r.RayTracing.Shadows": "False", "r.Lumen.Har
            "r.SkinCache.CompileShaders": "True"}
 
 
-ARM_OUT_LEAST_DEG = 12.0   # a standing figure's arms are held at least this far out from its sides
+ARM_OUT_LEAST_DEG = 20.0   # (12 hid them still against dark coats, 12-10) # a standing figure's arms are held at least this far out from its sides
 
 
 def relaxed_steps(steps: list) -> list:
