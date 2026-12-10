@@ -2987,7 +2987,11 @@ class Story:
             worn = {}
             for v, (vid, r) in vs.items():
                 ow = self.outfit_words(n, r)
+                # (an outfit whose words cover the face: the redraw takes no face reference and the face gate asks
+                # for no bare face; Helen's veiled keys were drawn bare-faced over a veiled figure, 12-10)
+                from tts_reader import video as _V_
                 worn[v] = {"wear_set": ow["wear"], "wear_back_set": ow["wear_back"], "worn_sheet": ow["sheet"],
+                           **({"face_covered": True} if _V_.face_covered(r.get("dress")) else {}),
                            # (only a figure really made wearing it: else the thing is still set on its head)
                            **({"head_on": True} if ow.get("head_on") and (
                                self.work / "cast" / self.person(n)["slug"] / r["variant"] / "headwear_drawn").exists() else {})}
