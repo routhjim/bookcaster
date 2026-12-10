@@ -26,14 +26,16 @@ ones above it.
 | `music` (default) | The same with a composed score, one cue per scene. |
 | `pictures` | A video of illustrations that change with the story, with a slow pan and zoom and subtitles, over the audiobook. |
 | `moments` | The picture video with a few key moments animated. |
-| `animated` | A fully animated video: the narration is split into 2-5 second shots, and each is drawn and then animated. |
+| `animated` | A fully animated video: the narration is split into 2-5 second shots, each staged in 3D, drawn and then animated. |
 
 Sound effects (ambience beds and spot effects) are added by default at the video levels. Add
 them to an audiobook with `--sfx` or `bookcaster sfx <book>`.
 
-**Status.** The audio levels are the settled part. The `animated` level is work in progress. It
-produces watchable chapters, but the pictures don't always agree from shot to shot about where
-people stand and which way they face, and some shots need a redraw or a retake.
+**Status.** The audio levels are the settled part. The video levels are work in progress. Since
+December the animated video is staged in 3D first (see [Video](#video)), so people keep their
+places and the rooms stay the same from shot to shot. The rough edges are in the 3D figures
+(arms and shoulders under heavy coats, faces covered by veils) and in some rooms' layouts, and
+some shots still need a redraw or a retake.
 
 ## What it needs
 
@@ -48,7 +50,9 @@ people stand and which way they face, and some shots need a redraw or a retake.
 | Pictures and keyframes | Qwen-Image 2.1 with a 4-step Lightning LoRA | `tools/qwen_image.py`, started per job |
 | Character identity | One LoRA per character, trained from the book's own reference sheets | `tools/charlora.py`, started per job |
 | Animation | LTX-2.5 | started per job, on both cards |
-| Checks | A vision model for pictures and takes, SyncNet for lip sync, Whisper for timings | started per job |
+| 3D figures and props | TRELLIS.2 (a picture to a textured 3D model), fitted and rigged in Blender | started per job |
+| 3D staging | Unreal Engine 5 with MetaHuman bodies; a depth model and a pose model for the guides and checks | the asset line (`tools/assets/README.md`) |
+| Checks | A vision model for pictures and takes, SyncNet for lip sync, Whisper for timings | started per job, or the vision model on another machine (`VL_URL`) |
 
 The reference machine has two Radeon RX 7900 XTX cards (24 GB each, ROCm) and an AMD Strix Halo
 whose integrated GPU runs the language model in shared memory (see
@@ -131,68 +135,97 @@ stopped or fails picks up where it left off.
 | `pace [value] [--who NAME]` | Listening speed, pitch kept (default 1.25), for the book or one voice. |
 | `sfx` | Add sound effects to chapters already recorded. |
 | `video [--level ...] [--flow ...]` | Make or remake the video of recorded chapters (see below). |
+| `abridge` | Make a shorter version of a book, as a new book in the library. |
+| `mood [text]` | The feeling you want in how the story's places are built and dressed. |
+| `put <book> Who "where"` | 3D: put someone somewhere by hand for a stretch of time (`--from`, `--to`, `--pose`, `--place`). |
+| `dress <book> "place" "..."` | 3D: say how a place is laid out and dressed ("the desk on the other side"); its drawing and set are made again. |
+| `shot` | 3D: direct one shot by hand: what is seen and how it is framed. |
+| `direct-beside` | 3D: have the director plan a stretch another way beside the book's plan, and list both sets of shots. |
 | `song <dir> --audio FILE --lyrics FILE` | Turn a song into a one-chapter book that `video` films as a music video (see below). |
 | `art [style] [--sample] [--auto] [--clear]` | Set or show the picture style. |
 | `period [text] [--clear]` | Set the story's time period. Every picture is drawn in it. |
 | `look [--do "Name = description"] [--swap A B]` | Show or change how characters and places look. |
 | `redraw <book> 12:30` | Redraw the picture on screen at that time, then rebuild the video. |
 | `keyframes`, `sheets` | Preview the keyframe stage on a few frames; list unused character sheets. |
-| `plan`, `assets`, `stage`, `review`, `approve` | The stages of the staged-3D video flows. |
+| `plan`, `assets`, `stage`, `review`, `approve` | The October 3D flow's stages. Retired: they say so and start nothing. |
 | `status`, `stop` | Job progress; cancel a job. |
 | `jellyfin` | Copy finished videos to a Jellyfin server. |
 | `services` | Status of the voice, music and language model servers. |
+| `tidy [--do]`, `archive` | List (and with `--do` remove) a book's leftovers; copy a book's essentials to a second disk. |
 
 Every command has `--help`.
 
 ## Video
 
 ```bash
-bookcaster make  <book> --level animated                # record, then film, in one job
-bookcaster video <book> --level animated                # film chapters that are already recorded
-bookcaster video <book> --flow shots --keys-only        # draw the keyframes only and preview them
-bookcaster video <book> --flow shots --from 1:00 --to 4:00 --render 1:06-2:06
+bookcaster make  <book> --level animated               # record, then film, in one job
+bookcaster video <book> --level animated               # film chapters that are already recorded
+bookcaster video <book> --keys-only --to 5:00          # stage and draw the keyframes only, and preview them
+bookcaster video <book> --to 5:00 --render 2:10-5:00   # direct the stretch, film only the window
 ```
 
-`--level animated` uses the **shots flow** (`tools/shot_flow.py`):
+`bookcaster video` uses the **3D flow** by default (`tools/engine_flow.py`, which runs `tools/assets/story_keys.py`).
+Every shot is staged in a 3D engine before it is drawn, so the drawing only has to paint people
+and rooms that are already in the right place:
 
-1. **Plan.** The language model reads the chapter and fixes how each character and place looks,
-   with reference sheets for each.
-2. **Character LoRAs.** One is trained per character on both cards while the next step runs.
-3. **Direct.** The language model, as director, splits the narration into shots of 2-5 seconds
-   with one physical action each, working through the chapter in passages of up to 30 seconds.
-4. **Keyframes.** Qwen-Image draws one opening picture per shot from the place's reference image,
-   the characters' LoRAs and their looks. A vision model checks each picture.
-5. **Animate.** LTX-2.5 animates each shot from its keyframe. Action shots use the two-stage
+1. **Plan.** The language model reads the chapter and fixes how each character looks (with
+   outfit changes timed to the text: a veil worn, then raised), how each place looks, and the
+   story's period. Each character and outfit gets a reference sheet, and each character a LoRA
+   trained from it.
+2. **Direct.** The director splits the narration into shots of 2-5 seconds with one physical
+   action each: who is in it, where they stand or sit, what they do, how it is framed.
+3. **Places.** Each place is drawn once, as a whole room or landscape in the book's style. The
+   director writes a plan of its large parts from that drawing; each piece of furniture is made
+   from its own crop of the drawing (picture to 3D), stood where the drawing has it, and then
+   moved where the scene needs it (a chair set beside the fire, the hearth kept clear).
+4. **Figures.** Each character, in each outfit, is drawn standing with the arms held out, made
+   into a 3D figure from that drawing, and fitted to a MetaHuman skeleton: the figure's arms and
+   shoulders are set on the skeleton's own shoulder joints, and it is bound in a relaxed stance
+   (upper arm down and out, elbow outside the shoulder line, forearm back in) so a scene bends it
+   little. Hands are the skeleton's own jointed hands.
+5. **Staging.** Each shot is posed in Unreal Engine: people at their places, seated on the seat
+   the shot names, turned to whom they speak to, the camera framed as directed.
+6. **Keys.** The engine's still is redrawn into the shot's opening picture with the characters'
+   LoRAs, guided by the still's depth and the people's poses. Each key is checked against the
+   still: everyone there and no one extra, each person's arms, hands and neck, their clothes, a
+   human face that is theirs (a moustache drawn on a clean-shaven man is someone else's), the
+   place's lights lit. A failing key is drawn again with the fault named, and the better of the
+   two is kept.
+7. **Animate and assemble** as in the shots flow below.
+
+The figures and sets are the book's own (`work/video/engine/`), made once and used by every
+chapter; a change to a figure or set rule rebuilds them once. Useful options:
+
+- `--keys-only` stops after the keys, with a sheet of them in `out/`.
+- `--rebuild sets|staging|keys|sheet` with `--place "words"` makes one place again from a given
+  step; `bookcaster put` and `bookcaster dress` change where people are and how a room is laid
+  out, by hand, before a rebuild.
+- `--from`, `--to` and `--render a-b` work as in the shots flow.
+
+The **shots flow** (`--flow shots`, `tools/shot_flow.py`) draws each shot's opening picture
+straight from the place's reference image and the characters' LoRAs, with no 3D:
+
+1. **Plan** and **character LoRAs** as above.
+2. **Direct.** The director works through the chapter in passages of up to 30 seconds.
+3. **Keyframes.** Qwen-Image draws one opening picture per shot. A vision model checks each.
+4. **Animate.** LTX-2.5 animates each shot from its keyframe. Action shots use the two-stage
    model, quiet shots the distilled one, and talking shots are driven by the recorded voice.
    A vision model judges the takes and faulty ones are taken again. Talking shots are scored
    for lip sync with SyncNet and retaken, up to three takes, when they score low.
-6. **Assemble.** The clips are laid under the narration, music and sound effects. The video
+5. **Assemble.** The clips are laid under the narration, music and sound effects. The video
    model's own sound is not used.
 
-Useful options for the shots flow:
+Options for both flows:
 
-- `--keys-only` draws and checks the keyframes and makes a preview video without animating.
 - `--from` and `--to` limit the job to a stretch of the chapter. `--render a-b` directs that
   whole stretch but draws and animates only the window, which makes a short test cycle.
 - Each action line's takes wait on a review card for an agent to pick one (`--review agent`, the
   default). `--review user` holds them for a person, and `--review off` leaves every pick to the
   vision judge. A card unanswered for 10 minutes takes the judge's pick.
 
-The other flows, chosen with `--flow`:
-
-| Flow | What it is |
-|------|------------|
-| `2d` | The picture video, with animated moments at `--level moments`. The default below `animated`. |
-| `3d` | The same director's shots, each staged in a 3D engine and its still redrawn into the opening picture, then the same render as `shots`. |
-
-`--flow 3d` is one job (`tools/engine_flow.py`): the shot plan, a figure per person made from their
-sheet (picture to 3D), a set per place, every shot staged in the engine, the keys, the video.
-`--keys-only` stops at a sheet of the keys. The figures and sets are the book's
-(`work/video/engine/`), made once and used by every chapter. Its engine work runs through the asset
-line (`tools/assets/README.md`).
-
-The 3D flow of October (`assets`, `stage`, `review`, `approve`, and `--flow mannequin`) is retired:
-those commands say so and start nothing.
+`--flow 2d` is the picture video, with animated moments at `--level moments`. The 3D flow of
+October (`assets`, `stage`, `review`, `approve`, and `--flow mannequin`) is retired: those
+commands say so and start nothing.
 
 ### Music videos
 
@@ -221,6 +254,9 @@ Most fixes are a plain-language change and a rebuild of only what it affects:
 - **The picture style or period:** `art` and `period`.
 - **How someone looks:** `look <book> --do "Roylott = a man of about 60, clean-shaven, ..."`.
 - **One picture:** `redraw <book> 12:30`.
+- **Where someone is (3D):** `put <book> "Helen Stoner" "in the armchair by the fire" --pose sitting --from 3:00`,
+  then `video <book> --rebuild staging --place "sitting room"`.
+- **How a room is laid out (3D):** `dress <book> "sitting room" "the desk on the other side of the room"`.
 
 ## Your own voices
 
@@ -268,6 +304,11 @@ language:
 |----------|---------|---------|
 | `BOOKCASTER_HOME` | `~/audiobooks` | The library folder. |
 | `BOOKCASTER_LLM_URL`, `BOOKCASTER_LLM_MODEL` | `http://127.0.0.1:18100/v1/chat/completions`, `flashnext-c2t8` | The chat model for planning, casting and directing. |
+| `BOOKCASTER_DIRECTOR_CONTEXT` | `64000` | The director's context in tokens (the request and its answer). |
+| `BOOKCASTER_DIRECT_TEMP`, `BOOKCASTER_DIRECT_THINK_TOKENS`, `BOOKCASTER_DIRECT_EFFORT` | `0.7`, `32000`, unset | The director's temperature, its thinking budget on top of each answer's cap, and a reasoning effort for models that take one. |
+| `BOOKCASTER_DIRECT_SCENE_PLAN`, `BOOKCASTER_DIRECT_WHOLE_SCENE`, `BOOKCASTER_SHOTS_AS` | unset | Experimental: plan each scene whole before its shots, keep the scene's whole conversation, and keep that plan beside the book's under its own name (as `direct-beside` does). |
+| `VL_URL` | unset | A vision model's server on another machine for the 3D flow's checks. If it does not answer, the box's own is started for the job. |
+| `BOOKCASTER_ARCHIVE`, `BOOKCASTER_MIN_FREE_GB` | `~/dev-nvme/bookcaster-archive`, `40` | Where `archive` copies a book; the free space a 3D job needs to start. |
 | `BOOKCASTER_DIRECTOR_URL`, `BOOKCASTER_DIRECTOR_MODEL` | unset (the two above) | A chat model for the director's passes only (the shots and their direction: text, no pictures), e.g. a faster server on another machine. Its requests go one at a time and stay under 64K tokens with the answer. If it does not answer `/v1/models` within 5 s, or fails during a run, the usual model directs and the log says so. Everything that looks at pictures stays on `BOOKCASTER_LLM_URL`. |
 | `BOOKCASTER_FISH_URL` | `http://127.0.0.1:5014/v1/audio/speech` | The voice adapter. |
 | `BOOKCASTER_ACE_URL` | `http://127.0.0.1:8001` | The music server. |
