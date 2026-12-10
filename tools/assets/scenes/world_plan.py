@@ -557,6 +557,20 @@ LIKE = {"rock": "stone", "rocks": "stone", "marble": "stone", "concrete": "stone
         "hemp": "rope", "fleece": "wool", "ice": "snow", "turf": "grass", "lawn": "grass"}
 
 
+def _usual_size(name) -> list | None:
+    """The usual size (w, d, h) of the furniture a part's name says (places/piece_kinds.json, the longest of its
+    names found in the part's), or None."""
+    try:
+        kinds = json.loads((HERE.parent / "places" / "piece_kinds.json").read_text())["kinds"]
+    except (OSError, ValueError, KeyError):
+        return None
+    words = " " + " ".join(re.findall(r"[a-z]+", str(name or "").lower())) + " "
+    best = max(((len(n), kv.get("size_m")) for kk, kv in kinds.items()
+                for n in {kk.replace("_", " ")} | {str(x).lower() for x in kv.get("synonyms") or []}
+                if f" {n} " in words and isinstance(kv.get("size_m"), list) and len(kv["size_m"]) == 3), default=None)
+    return [float(v) for v in best[1]] if best else None
+
+
 def mend(plan):
     """A plan's unknown material names made known ones: the table's own word in the name, else the nearest (LIKE),
     else the part's own default. Returns what was changed, for the log."""
@@ -571,6 +585,23 @@ def mend(plan):
                 and p["at"][2] > 0.1):
             p["at"] = [p["at"][0], p["at"][1], 0]
             did.append(f'{p.get("name")}: written by its middle, stood on the ground')
+    # a part written without a name is named by its kind (the build knows parts by their names)
+    for i, p in enumerate(plan.get("parts") or []):
+        if isinstance(p, dict) and not str(p.get("name") or "").strip():
+            p["name"] = f'{p.get("kind") or "part"} {i + 1}'
+            did.append(f'part {i + 1}: no name, named {p["name"]}')
+    # a block with a side written as 0 (or left out) takes that side from the usual size of the thing its name says:
+    # the sitting room's desk, sofa and armchair came back three times as [w, d, 0] and the whole room was built from
+    # an older picture instead (12-10)
+    for p in plan.get("parts") or []:
+        sz = p.get("size_m") if isinstance(p, dict) else None
+        if not (isinstance(p, dict) and p.get("kind") == "block" and isinstance(sz, list) and len(sz) <= 3
+                and all(_num(v) for v in sz) and (len(sz) < 3 or any(float(v) <= 0 for v in sz))):
+            continue
+        usual = _usual_size(p.get("name"))
+        if usual:
+            p["size_m"] = [float(sz[i]) if i < len(sz) and float(sz[i]) > 0 else float(usual[i]) for i in range(3)]
+            did.append(f'{str(p.get("name"))[:40]}: a side written as 0 or left out, from its usual size {usual}')
     # a "lamp" is a post with a lit head: one written lower than a post stands is a small lamp set down, a lantern
     for p in plan.get("parts") or []:
         if isinstance(p, dict) and p.get("kind") == "lamp" and _num(p.get("height_m")) \
@@ -910,6 +941,7 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
     text = prompt(spec, concept, time, mood, period)
     ink = inputs_key(spec, concept, time, mood, period)
     plan, fl, said, good = None, ["no answer"], text, None
+    best = None                                    # (the answer with the fewest faults, for the last resort below)
     drawn = land_drawn(concept) or is_inside(spec)     # (indoors nothing is asked for to fill the sides)
     ran_on, cut_best = False, None
     for n in range(MAX_ASKS):
@@ -944,6 +976,8 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             if drawn and isinstance(plan.get("parts"), list):      # (the land's rises stand for every hill)
                 plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
         fl = faults(plan, spec)
+        if isinstance(plan, dict) and (best is None or len(fl) < best[0]):
+            best = (len(fl), json.loads(json.dumps(plan)), list(fl))
         if plan is None and len(txt) > 2000:
             # (an answer that ran on until it was cut off is no JSON: told only that, the same hundred small
             # blocks came back three times, 11-29)
@@ -975,6 +1009,10 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
     if good:                                       # a bare world is still a world: built as it is, and said
         log(f"world plan: built bare after {MAX_ASKS} ask(s): {good[1]}")
         return good[0], [], MAX_ASKS
+    # (the last resort from the best answer, not the last: the sitting room's second answer, mended, built without
+    # one part; its third was worse and the room was lost, 12-10)
+    if best is not None and (not isinstance(plan, dict) or best[0] < len(fl)):
+        plan, fl = best[1], best[2]
     less = without_faulty(plan, fl, spec) if isinstance(plan, dict) else None
     if less:                                       # one wrong part is no reason to lose the world: built without it
         log(f"world plan: built without the part(s) still at fault after {MAX_ASKS} ask(s): {fl[:4]}")
