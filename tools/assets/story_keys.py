@@ -1649,12 +1649,21 @@ class Story:
             elif hero.exists():
                 shutil.copy2(hero, d / "concept.png")
             return True
+        # (a place whose world plan kept faults is built from its picture: its own drawing, the world sheet drawn and
+        # read for it, when it has one; the plan-time picture only when not. The sitting room's plan failed one
+        # rebuild and the room, its set and every key went back to an October picture of another room: wood panels,
+        # red curtains, leather sofas, 12-10)
+        if (d / "world_sheet.png").exists():
+            hero = d / "world_sheet.png"
+            log(f"{place}: built from its own drawing (world_sheet.png), its world plan having faults")
         if not hero.exists():
             log(f"{place}: no concept picture ({hero.name}); built from the spec alone")
             return True
-        shutil.copy2(hero, d / "concept.png")
+        if hero.resolve() != (d / "concept.png").resolve():
+            shutil.copy2(hero, d / "concept.png")
         slug = self.places[place]["slug"]
-        dressed = self.dressed(place, hero)       # (a place of wealth or rule: its picture drawn anew, dressed)
+        # (a place of wealth or rule: its picture drawn anew, dressed; its own drawing already is)
+        dressed = self.dressed(place, hero) if hero.name != "world_sheet.png" else None
         if dressed:
             shutil.copy2(dressed, d / "concept.png")
         read = lambda n: seeing("choose", f"concept_{slug}{n}", d / "concept.log",          # noqa: E731
