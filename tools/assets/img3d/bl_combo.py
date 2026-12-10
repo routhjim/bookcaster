@@ -409,6 +409,17 @@ _kw = max(_kw, float(JOB.get("narrow_least", 0.7)))     # (never by more than th
 if _kw < 1.0:
     co[:, 0] = _narrow_x(co[:, 0], co[:, 2], cx, _xs, _kw, J("spine_05").z, J("neck_01").z)
     REP["waist_width_m"].update(narrowed_by=round(float(_kw), 3), figure_after=round(float(_fw * _kw), 3))
+# how wide the figure is over its shoulders against where its arms turn (the scene holds the elbows at least that far
+# apart, scenes/scene.py relaxed_steps: the user, 12-10, "always position the elbows at least as far apart as the
+# outer shoulder width"): the cloth's breadth just over the shoulder joints (the arms, spread down and out in the
+# drawing's pose, lie lower), the joints' own spread and the upper arm's length
+_za_ = max(J("upperarm_l").z, J("upperarm_r").z)
+_sb_ = (co[:, 2] > _za_ + 0.005) & (co[:, 2] < _za_ + 0.035)
+if int(_sb_.sum()) > 20:
+    REP["shoulder_reach"] = {
+        "outer_half_m": round(float(max(np.quantile(co[_sb_, 0], 0.995) - cx, cx - np.quantile(co[_sb_, 0], 0.005))), 3),
+        "joint_half_m": round(float(max(abs(J("upperarm_l").x - cx), abs(J("upperarm_r").x - cx))), 3),
+        "upperarm_m": round(float((J("lowerarm_l") - J("upperarm_l")).length), 3)}
 REP["scale"] = round(float(s), 4)
 REP["height_m"] = round(float(top_z), 3)
 # (how tall the figure itself stands on that body: a child's head tops the body's own, matched at the neck. The scene
