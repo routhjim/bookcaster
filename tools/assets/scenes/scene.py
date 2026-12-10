@@ -61,6 +61,15 @@ def elbows_out_deg(reach: dict | None) -> float:
         return 0.0
 
 
+def elbows_out_cm(reach: dict | None) -> float | None:
+    """How far outside its shoulder joint a figure's elbow stands at rest (cm): past its outer shoulder line by
+    ELBOW_PAST_M. None without the figure's measure."""
+    try:
+        return round(max(0.0, (float(reach["outer_half_m"]) + ELBOW_PAST_M - float(reach["joint_half_m"])) * 100), 1)
+    except (TypeError, KeyError, ValueError):
+        return None
+
+
 def relaxed_steps(steps: list, reach: dict | None = None) -> list:
     """A figure's measured relaxed arm steps with each upper arm turned out from the side by at least
     ARM_OUT_LEAST_DEG. The builder picks the least angle at which the arms clear the clothes in a wide view (4 to
@@ -208,7 +217,18 @@ def resolve(spec, cams_wanted=None):
         f = c.get("facing", [0, -1])
         n = (f[0] ** 2 + f[1] ** 2) ** 0.5
         bpose = c.get("body_pose")
-        if (cj.get("relaxed_arm_steps") and bpose and bpose.get("pose") in ("stand", "stand_relaxed")
+        # (a woman in a long skirt stands with her hands joined in front at rest, unless the shot says otherwise:
+        # the relaxed stance's own default, a hand at the lapel, is a coat's)
+        if (cj.get("rest_hands") == "front" and bpose and bpose.get("pose") in ("stand", "stand_relaxed")
+                and not (bpose.get("params") or {}).get("hand_at_lapel")
+                and not (bpose.get("params") or {}).get("lie") and not (bpose.get("params") or {}).get("held")
+                and (bpose.get("params") or {}).get("action") not in WORK_POSE_ACTIONS + READY_POSE_ACTIONS
+                + PLAY_POSE_ACTIONS + RAISE_POSE_ACTIONS + ("veil_lift",)):
+            pr = dict(bpose.get("params") or {}, hands_front=True, hand_at_lapel=False)
+            if elbows_out_cm(cj.get("shoulder_reach")) is not None:
+                pr.setdefault("elbows_out_cm", elbows_out_cm(cj.get("shoulder_reach")))
+            bpose = dict(bpose, params=pr)
+        elif (cj.get("relaxed_arm_steps") and bpose and bpose.get("pose") in ("stand", "stand_relaxed")
                 and not (bpose.get("params") or {}).get("hand_at_lapel", bpose.get("pose") == "stand_relaxed")
                 and not (bpose.get("params") or {}).get("lie")         # (lying, the arms rest along the body)
                 # (an action that places the arms itself keeps them: the steps turned them again afterwards)
@@ -218,7 +238,15 @@ def resolve(spec, cams_wanted=None):
             pr = dict(bpose.get("params") or {})
             pr.setdefault("arm_clear_deg", 0.0)
             pr.setdefault("forearm_fwd_deg", 0.0)
-            pr["steps"] = relaxed_steps(cj["relaxed_arm_steps"], cj.get("shoulder_reach")) + list(pr.get("steps") or [])
+            reach = cj.get("shoulder_reach")
+            if reach and elbows_out_cm(reach) is not None:
+                # (the arms at rest as people stand: elbows bent out past the figure's own shoulder line, ue/pose.py
+                # _arm_rest; the old turn of the straight arm out from the side is not added)
+                pr.setdefault("elbows_out_cm", elbows_out_cm(reach))
+                if cj.get("rest_hands") == "front":     # (a woman in a long skirt: hands joined in front at rest)
+                    pr.setdefault("hands_front", True)
+            else:
+                pr["steps"] = relaxed_steps(cj["relaxed_arm_steps"], reach) + list(pr.get("steps") or [])
             bpose = dict(bpose, params=pr)
         garments = list(cj.get("garments", []))
         if c.get("wear_from"):          # another wardrobe variant's extra garments (all after its first, the base

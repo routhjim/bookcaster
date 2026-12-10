@@ -1444,6 +1444,10 @@ def main():
                 **({"figure_tall_k": round(float(_rep_["figure_top_m"]) / float(_rep_["height_m"]), 4)}
                    if a.whole and (_rep_ := json.loads((combo / "report.json").read_text())).get("figure_top_m")
                    and _rep_.get("height_m") else {}),
+                # at rest, a figure in a floor-length skirt stands with her hands joined in front (scenes/ue/pose.py
+                # _hands_front; the user, 12-10)
+                **({"rest_hands": "front"} if a.whole and json.loads((W / "combo_job.json").read_text()).get("long_skirt")
+                   else {}),
                 # the shoulders' breadth against the arms' turn (bl_combo "shoulder_reach"): the scene's least arm angle
                 **({"shoulder_reach": _rr_["shoulder_reach"]}
                    if a.whole and (_rr_ := json.loads((combo / "report.json").read_text())).get("shoulder_reach") else {}),
