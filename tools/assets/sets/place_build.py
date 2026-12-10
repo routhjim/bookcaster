@@ -3618,6 +3618,8 @@ def fit_level(fit: dict | None) -> dict | None:
 BUILT_DEEP_K = 0.6         # a thing built into a wall is at most this deep against its width
 PARTITION_OFF_M = 0.6      # a doorway fitted this far in from its nearest wall is in a wall of its own there
 STAGE_OUT_M = 0.3          # a thing put beside a fixed one stands this far clear of it, out into the room and along its wall
+BESIDE_FRONT_M = 1.0       # in front of what the director set things beside, this far out is kept clear of loose things
+BESIDE_FRONT_LOW_M = 0.5   # ... standing at least this high (a stool, a scuttle, a rug are left)
 
 
 def fit_staged(fit: dict | None, room=None) -> dict | None:
@@ -3688,6 +3690,54 @@ def fit_staged(fit: dict | None, room=None) -> dict | None:
         t.pop("at_wall", None)
         if wall:
             t["at_wall"] = wall
+    # the front of what the director set things beside is kept clear: a loose thing standing in front of it moves
+    # straight out from its wall, past BESIDE_FRONT_M (the user, 12-10: the sitting room's desk stood at the hearth,
+    # the armchair "beside the fire" was pushed past it to the window, and Helen, sent to the fire, sat back where
+    # she began)
+    for f_ in sorted({m_["to"][7:] for m_ in said.values() if str(m_["to"]).startswith("beside:")}):
+        u = out.get(f_)
+        if u is None:
+            continue
+        _, ux, uh = _fit_rect(u)
+        ue = [sum(abs(ux[i][j]) * uh[i] for i in (0, 1)) for j in (0, 1)]
+        ux_, uy_ = float(u["xy"][0]), float(u["xy"][1])
+        side = {"back": "north", "left": "west", "right": "east"}.get(u.get("at_wall")) or \
+            min((("north", D / 2 - uy_), ("west", ux_ + W / 2), ("east", W / 2 - ux_)), key=lambda q: q[1])[0]
+        ax_ = 1 if side == "north" else 0                    # (the axis out from its wall)
+        out_ = {"north": -1.0, "west": 1.0, "east": -1.0}[side]
+        face_ = (uy_ if ax_ else ux_) + out_ * ue[ax_]
+        for k, t in out.items():
+            if k == f_ or k in said or t.get("held") in ("on", "wall", "ceiling", "built") or t.get("_on_wall") \
+                    or t.get("flat") or float((t.get("size_m") or [0, 0, 0])[2]) < BESIDE_FRONT_LOW_M:
+                continue
+            _, ax, h = _fit_rect(t)
+            ex = [sum(abs(ax[i][j]) * h[i] for i in (0, 1)) for j in (0, 1)]
+            c = [float(t["xy"][0]), float(t["xy"][1])]
+            al = 1 - ax_
+            along = abs(c[al] - (ux_ if al == 0 else uy_)) < ue[al] + ex[al]
+            near = out_ * (c[ax_] - face_) - ex[ax_] < BESIDE_FRONT_M
+            if not (along and near):
+                continue
+            to_ = list(c)
+            if side in ("west", "east"):         # (to the wall across the room, turned to the room: the desk the
+                # user wanted "on the other side" of the sitting room, 12-09)
+                yaw_ = 270.0 if side == "west" else 90.0
+                t["yaw_deg"] = yaw_
+                t["facing"] = [round(math.sin(math.radians(yaw_)), 4), round(-math.cos(math.radians(yaw_)), 4)]
+                _, ax, h = _fit_rect(t)
+                ex = [sum(abs(ax[i][j]) * h[i] for i in (0, 1)) for j in (0, 1)]
+                to_[0] = out_ * (W / 2 - ex[0])
+                wh = "the wall across the room"
+            else:
+                to_[ax_] = face_ + out_ * (BESIDE_FRONT_M + ex[ax_])
+                wh = "out from it"
+            lim = (W if ax_ == 0 else D) / 2 - ex[ax_]
+            to_[ax_] = round(max(-lim, min(lim, to_[ax_])), 3)
+            to_[al] = round(c[al], 3)
+            said[k] = {"to": f"clear:{f_}", "said": f"out of the way, the front of it kept clear: {wh}", "from": c,
+                       "at": to_}
+            t["xy"] = to_
+            t.pop("at_wall", None)
     return dict(fit, things=out, **({"staged": said} if said else {}))
 
 
