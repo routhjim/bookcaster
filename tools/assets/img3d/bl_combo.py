@@ -278,6 +278,12 @@ def _depth_squeeze(body_m, figure_m, allow, slack=1.05):
     return want / float(figure_m)
 
 
+SHOULDER_HEADS = 2.3       # a person's shoulders, at the top of the joints, are this many widths of their own head
+SHOULDER_WIDEN_MOST_M = 0.05   # ... a figure is widened by at most this much a side
+SHOULDER_CORE_M = 0.07     # what lies within this of the middle (the neck, the chest's middle) is not moved
+SHOULDER_RAMP_M = 0.06     # ... and what lies this far beyond it moves in full
+
+
 def _narrow_x(x, z, cx, xs, k, z_full, z_none):
     """The figure's sideways coordinates with its trunk and legs made narrower by K about the middle line CX: inside
     the shoulders' line (XS each side of the middle) a point comes K times as far from the middle; outside it (the
@@ -409,6 +415,31 @@ _kw = max(_kw, float(JOB.get("narrow_least", 0.7)))     # (never by more than th
 if _kw < 1.0:
     co[:, 0] = _narrow_x(co[:, 0], co[:, 2], cx, _xs, _kw, J("spine_05").z, J("neck_01").z)
     REP["waist_width_m"].update(narrowed_by=round(float(_kw), 3), figure_after=round(float(_fw * _kw), 3))
+# the shoulders as broad as a person's: a drawn figure's sloped from the collar to the elbow, a head and a half
+# across where a person's are two and a half heads (the user, 12-10, of Holmes: "the shoulders are not right": the
+# drawings followed the figure, his arms ran from his collar, lost against his coat). Measured just under the
+# shoulder joints against the real head hidden in the figure; what lies out past the neck moves out by what is
+# wanting, in full from the armpit up, less down to the waist, the neck and the head as they are
+if HEAD is not None and JOB.get("shoulders_widen", True):
+    _hv = np.array([(HEAD.matrix_world @ v.co)[:] for v in HEAD.data.vertices])
+    _hz = J("head").z
+    _hm = _hv[np.abs(_hv[:, 2] - (_hz + 0.08)) < 0.03]
+    _head_w = float(np.quantile(_hm[:, 0], 0.995) - np.quantile(_hm[:, 0], 0.005)) if len(_hm) > 20 else 0.0
+    _za = min(J("upperarm_l").z, J("upperarm_r").z)
+    _sm = (co[:, 2] > _za - 0.01) & (co[:, 2] < _za + 0.03)   # (the shoulders' tops: arms held out lie lower)
+    _sw = float(np.quantile(co[_sm, 0], 0.995) - np.quantile(co[_sm, 0], 0.005)) if int(_sm.sum()) > 20 else 0.0
+    _want = SHOULDER_HEADS * _head_w
+    REP["shoulders_m"] = {"figure": round(_sw, 3), "head": round(_head_w, 3), "want": round(_want, 3)}
+    if _head_w > 0.1 and 0.1 < _sw < _want:
+        _dx = min(SHOULDER_WIDEN_MOST_M, (_want - _sw) / 2)
+        _d = co[:, 0] - cx
+        _a = np.abs(_d)
+        _out = np.clip((_a - SHOULDER_CORE_M) / SHOULDER_RAMP_M, 0.0, 1.0)          # (the neck and middle stay)
+        _z0, _z1 = J("spine_03").z, _za - 0.10                                      # (waist top -> armpit)
+        _up = np.clip((co[:, 2] - _z0) / max(_z1 - _z0, 1e-6), 0.0, 1.0)
+        _up = np.where(co[:, 2] > J("neck_02").z, 0.0, _up)                       # (the head as it is)
+        co[:, 0] = co[:, 0] + np.sign(_d) * _dx * _out * _up
+        REP["shoulders_m"].update(widened_each_side_m=round(float(_dx), 3), figure_after=round(_sw + 2 * _dx, 3))
 REP["scale"] = round(float(s), 4)
 REP["height_m"] = round(float(top_z), 3)
 # (how tall the figure itself stands on that body: a child's head tops the body's own, matched at the neck. The scene
@@ -2359,6 +2390,12 @@ for m in list(hands.modifiers):
     else:
         hands.modifiers.remove(m)
 HANDB = ("hand", "thumb", "index", "middle", "ring", "pinky")
+SLEEVE_FROM_M = 0.05        # the statue's arm is taken from this far down the arm from the shoulder joint (its cap stays)
+SLEEVE_TRUNK_MARGIN_M = 0.01  # ... what lies at least this much nearer the body's arm than its trunk
+SLEEVE_REACH_M = 0.12       # ... and within this of the body's arm
+SLEEVE_EASE_M = 0.02        # the body's arm carried as a sleeve stands this far out from its skin
+SLEEVE_SKIN_MOST = 0.5      # a statue arm more skin than this is a bare arm: kept as it is
+SLEEVE_WIDE_MOST_M = 0.10   # a statue sleeve standing this far off the arm is a wide one (a robe's): kept as it is
 YOKE = ("clavicle", "spine_04", "spine_05", "neck")
 gi = {g.index: g.name for g in hands.vertex_groups}
 keep = np.zeros(len(hands.data.vertices), bool)
@@ -2467,6 +2504,7 @@ for side, (S0_, ax_, c_) in CUFF.items():
                                           "opening_cm": lg_.get("_opening_cm"), "cap_cm": lg_.get("_cap_cm"),
                                           "figure_hand_cm": fh, "body_hand_cm": bh, "scale_by_station": ks}
 HAND_UV = None
+SLEEVES = {}
 if STATUE and JOINTED:
     # the statue's jointed hands: the body's hand on each fitted side, with a stub of its forearm reaching STUB back
     # under the statue's sleeve past the cut (overlap: no gap at the wrist from any side); that stub, and the
@@ -2479,6 +2517,9 @@ if STATUE and JOINTED:
     keep_s = np.zeros(len(BH), bool)
     lb = bmesh.new()
     lb.from_mesh(fig.data)
+    _oil = lb.verts.layers.int.new("orig_i")          # (each vertex's id before the cuts below, +1; 0 = made here)
+    for v_ in lb.verts:
+        v_[_oil] = v_.index + 1
     for side, J_ in JOINTED.items():
         sg = 1 if side == "l" else -1
         S0, ax, L, cut = J_["S0"], J_["ax"], J_["L"], J_["cut"]
@@ -2556,11 +2597,134 @@ if STATUE and JOINTED:
             "wrist_radius_cm": {"body": None if rb_ is None else round(rb_ * 100, 2),
                                 "statue_cut": None if not ring_v else round(rs_ * 100, 2)},
             "wrist_offset_cm": None if not ring_v else round(float(np.linalg.norm(cb_ - c_)) * 100, 2)})
+    # the body's arms as the sleeves (JOB "statue_body_arms"): a generated figure's sleeves are one sheet with its
+    # coat's sides, its outline runs from the shoulder to the hem and the hands come out of the coat at the hips;
+    # drawn over, the arms were lost and the shoulders ran to the elbows (the user, 12-10: "Sherlock and Helen are
+    # missing their arms", "the shoulders are not right... because of how the 3d figure is built"). On a jointed
+    # side the statue's arm (what lies nearer the body's arm than its trunk, from under the shoulder's cap to the
+    # wrist) goes, and the body's own upper and lower arm, with its own weights, is carried as the sleeve, eased
+    # out SLEEVE_EASE_M for the cloth and coloured as the statue's sleeve was. Not where the statue's arm is mostly
+    # skin (a bare arm) or a sleeve far wider than an arm (a robe's): those keep their own.
+    SLEEVES = {}
+    if JOB.get("statue_body_arms", True):
+        from mathutils import kdtree as _kdt
+        _ARMB = ("upperarm", "lowerarm")
+        _armv = np.array([n.startswith(_ARMB) for n in gmax_])
+        _trunkv = ~_armv & ~np.array([n.startswith(HANDB) for n in gmax_]) & \
+            np.array([not n.startswith(("thigh", "calf", "foot", "ball", "head", "neck")) for n in gmax_])
+        _kt = _kdt.KDTree(int(_trunkv.sum()))
+        for i_, q_ in zip(np.nonzero(_trunkv)[0], BH[_trunkv]):
+            _kt.insert(Vector(q_), int(i_))
+        _kt.balance()
+        lb.verts.ensure_lookup_table()
+        _LP = np.array([v_.co[:] for v_ in lb.verts])
+        _fl = lb.verts.layers.float_color.get("fcol")
+
+        def _lcol():                      # (the statue's colour at each vertex of the mesh as it now is)
+            return np.array([v_[_fl][:3] for v_ in lb.verts], float) if _fl is not None else np.zeros((len(lb.verts), 3))
+        _LC = _lcol()
+        REP["statue_arms"] = {}
+        for side, J_ in JOINTED.items():
+            sg = 1 if side == "l" else -1
+            S0, ax, L, cut = J_["S0"], J_["ax"], J_["L"], J_["cut"]
+            sidem = sg * (BH[:, 0] - J("pelvis").x) > 0
+            bpw_ = (BH - S0) @ ax - L
+            barm = _armv & sidem & (bpw_ < cut + 0.01)
+            if barm.sum() < 50:
+                REP["statue_arms"][side] = {"body_arm": False, "why": "no body arm on this side"}
+                continue
+            _ka = _kdt.KDTree(int(barm.sum()))
+            for i_, q_ in zip(np.nonzero(barm)[0], BH[barm]):
+                _ka.insert(Vector(q_), int(i_))
+            _ka.balance()
+            sp_ = (_LP - S0) @ ax
+            side_f = (sg * (_LP[:, 0] - J("pelvis").x) > 0) & (sp_ > SLEEVE_FROM_M) & (sp_ < L + cut)
+            d_a = np.array([_ka.find(Vector(q_))[2] if side_f[k_] else 9.0 for k_, q_ in enumerate(_LP)])
+            d_t = np.array([_kt.find(Vector(q_))[2] if side_f[k_] else 0.0 for k_, q_ in enumerate(_LP)])
+            sarm = side_f & (d_a + SLEEVE_TRUNK_MARGIN_M < d_t) & (d_a < SLEEVE_REACH_M)
+            # (and what the upper arm carries from the joint down, nearer the arm than the trunk: left above the
+            # line, the old sleeve's top stood up from the shoulder as a flap once the arm came down, 12-10)
+            _dl = lb.verts.layers.deform.active
+            if _dl is not None:
+                _gn = {g_.index: g_.name for g_ in fig.vertex_groups}
+                _upw = np.array([bool(v_[_dl]) and _gn.get(max(v_[_dl].items(), key=lambda kv: kv[1])[0], "")
+                                 .startswith("upperarm") for v_ in lb.verts])
+                _near = (sg * (_LP[:, 0] - J("pelvis").x) > 0) & (sp_ > 0.0) & (sp_ < L + cut)
+                _dan = np.array([_ka.find(Vector(q_))[2] if (_near[k_] and _upw[k_]) else 9.0 for k_, q_ in enumerate(_LP)])
+                _dtn = np.array([_kt.find(Vector(q_))[2] if (_near[k_] and _upw[k_]) else 0.0 for k_, q_ in enumerate(_LP)])
+                sarm |= _near & _upw & (_dan < _dtn) & (_dan < SLEEVE_REACH_M)
+            orig = np.nonzero(sarm)[0]
+            skin_share = float(is_skin(_LC[orig]).mean()) if len(orig) else 1.0
+            # (how far the statue's sleeve stands off the body's arm: its mid-arm half-breadth past the arm's)
+            wide = float(np.quantile(d_a[sarm], 0.9)) if sarm.sum() >= 30 else 0.0
+            why = None
+            if sarm.sum() < 100:
+                why = "no statue arm found apart from the trunk"
+            elif skin_share > SLEEVE_SKIN_MOST:
+                why = f"a bare arm ({skin_share:.0%} skin)"
+            elif wide > SLEEVE_WIDE_MOST_M:
+                why = f"a wide sleeve ({wide * 100:.0f} cm off the arm)"
+            if why:
+                REP["statue_arms"][side] = {"body_arm": False, "why": why, "statue_arm_verts": int(sarm.sum())}
+                continue
+            rgb = np.median(_LC[orig][~is_skin(_LC[orig])], 0).tolist() if (~is_skin(_LC[orig])).sum() >= 10 \
+                else np.median(_LC[orig], 0).tolist()
+            # (the statue's own sleeve texture, vertex by vertex, before it goes: each body arm vertex takes the
+            # place of the sleeve it lies under, and that place's colour; flat swatches in free corners of the atlas
+            # ran out or were written over, and a sleeve came out skin-coloured, 12-10)
+            _uvl = lb.loops.layers.uv.active
+            _src = [k_ for k_ in np.nonzero(sarm)[0] if lb.verts[int(k_)].link_loops]
+            _kss = _kdt.KDTree(len(_src))
+            for j_, k_ in enumerate(_src):
+                _kss.insert(lb.verts[int(k_)].co, j_)
+            _kss.balance()
+            _suv = np.array([lb.verts[int(k_)].link_loops[0][_uvl].uv[:] for k_ in _src], np.float32) \
+                if _uvl is not None else None
+            bmesh.ops.delete(lb, geom=[lb.verts[int(k_)] for k_ in np.nonzero(sarm)[0]], context="VERTS")
+            lb.verts.ensure_lookup_table()
+            _LP = np.array([v_.co[:] for v_ in lb.verts])
+            _LC = _lcol()
+            # the body's arm eased out along its own normals for the cloth
+            nrm_ = np.array([hands.data.vertices[int(i_)].normal[:] for i_ in np.nonzero(barm)[0]])
+            BH[barm] = BH[barm] + nrm_ * SLEEVE_EASE_M
+            keep_s |= barm
+            _bi = np.nonzero(barm)[0]
+            _buv = np.array([_suv[_kss.find(Vector(BH[i_]))[1]] for i_ in _bi], np.float32) if _suv is not None else None
+            SLEEVES[side] = {"rgb": [float(c_) for c_ in rgb], "verts": barm, "ids": _bi, "uv": _buv}
+            REP["statue_arms"][side] = {"body_arm": True, "statue_arm_verts_cut": int(sarm.sum()),
+                                        "body_arm_verts": int(barm.sum()), "sleeve_rgb": [round(c_, 3) for c_ in rgb],
+                                        "skin_share": round(skin_share, 3), "statue_sleeve_off_arm_m": round(wide, 3)}
+    lb.verts.ensure_lookup_table()
+    _was = np.array([v_[_oil] - 1 for v_ in lb.verts])
     lb.to_mesh(fig.data)
     lb.free()
     fig.data.update()
+    if SLEEVES and os.path.exists(os.path.join(OUT, "skirt_idx.npy")):
+        # (the loose cloth's ids, saved before: renumbered past the vertices the sleeves took)
+        _new_of = {int(o_): k_ for k_, o_ in enumerate(_was) if o_ >= 0}
+        _sk = np.load(os.path.join(OUT, "skirt_idx.npy"))
+        np.save(os.path.join(OUT, "skirt_idx.npy"),
+                np.array([_new_of[int(i_)] for i_ in _sk if int(i_) in _new_of], np.int32))
     hands.data.vertices.foreach_set("co", BH.ravel())
     hands.data.update()
+    if SLEEVES:                          # (marked through the trim below: which kept body vertex is a sleeve)
+        _sl = np.zeros(len(BH), np.int32)
+        for side, S_ in SLEEVES.items():
+            _sl[S_["verts"]] = 1 if side == "l" else 2
+        _sa = hands.data.attributes.new("sleeve_side", "INT", "POINT")
+        _sa.data.foreach_set("value", _sl)
+        _su = np.zeros((len(BH), 2), np.float32)
+        for side, S_ in SLEEVES.items():
+            if S_["uv"] is not None:
+                _su[S_["ids"]] = S_["uv"]
+        _sua = hands.data.attributes.new("sleeve_uv", "FLOAT2", "POINT")
+        _sua.data.foreach_set("vector", _su.ravel())
+        _bs = hands.data.attributes.get("body_skin")
+        if _bs is not None:              # (a sleeve is cloth, not the body's skin)
+            _bv = np.empty(len(BH), np.int32)
+            _bs.data.foreach_get("value", _bv)
+            _bv[_sl > 0] = 0
+            _bs.data.foreach_set("value", _bv)
     keep = keep_s
     # the colour: one even swatch per side written into a free corner of the statue's atlas (its one material: in
     # the engine the outfit's baked material, so the hands are the statue's own colour, not the MetaHuman's skin)
@@ -2594,6 +2758,16 @@ if HAND_UV:
     _hx = np.array([v.co.x for v in hands.data.vertices])
     _uv = np.array([HAND_UV["l" if (_hx[i] - J("pelvis").x) > 0 and "l" in HAND_UV else
                             ("r" if "r" in HAND_UV else "l")] for i in _li], np.float32)
+    _sa = hands.data.attributes.get("sleeve_side")
+    _sua = hands.data.attributes.get("sleeve_uv")
+    if _sa is not None and _sua is not None:    # (the sleeves at the statue's own sleeve texture, point by point)
+        _sv = np.empty(len(hands.data.vertices), np.int32)
+        _sa.data.foreach_get("value", _sv)
+        _su = np.empty(len(hands.data.vertices) * 2, np.float32)
+        _sua.data.foreach_get("vector", _su)
+        _su = _su.reshape(-1, 2)
+        _m = _sv[_li] > 0
+        _uv[_m] = _su[_li[_m]]
     _hu.data.foreach_set("uv", _uv.ravel())
     hands.data.uv_layers.active = _hu
 else:
