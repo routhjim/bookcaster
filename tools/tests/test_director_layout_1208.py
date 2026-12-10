@@ -105,3 +105,19 @@ def test_a_chair_beside_a_fireplace_stands_on_its_far_side_turned_to_the_hearth_
     fx, fy = t["facing"]
     to_front = [(-1.86 + 0.22 + 1.0) - t["xy"][0], 0.48 - t["xy"][1]]
     assert fx * to_front[0] + fy * to_front[1] > 0.9 * (to_front[0] ** 2 + to_front[1] ** 2) ** 0.5   # (turned to it)
+
+
+def test_what_stands_before_the_fire_goes_across_the_room_when_a_seat_is_set_beside_it():
+    # 12-10: the sitting room's desk stood at the hearth; the armchair set beside the fire was pushed past it
+    import place_build as PB
+    fit = {"things": {
+        "s1": {"xy": [-2.0, 0.5], "size_m": [1.1, 0.4, 1.1], "facing": [1.0, 0.0], "held": "built", "at_wall": "left"},
+        "p2": {"xy": [1.7, 1.4], "size_m": [0.8, 0.7, 1.1], "facing": [0.0, -1.0]},
+        "p3": {"xy": [-0.8, 0.8], "size_m": [1.25, 0.68, 0.85], "facing": [1.0, 0.0]},
+        "w3": {"xy": [-1.6, -0.4], "size_m": [0.3, 0.4, 0.37], "facing": [0.0, -1.0]}},
+        "stage": {"p2": {"to": "beside:s1", "said": "beside the fireplace"}}}
+    g = PB.fit_staged(fit, [4.5, 7.6, 2.6])
+    assert g["staged"]["p3"]["to"] == "clear:s1"
+    assert g["things"]["p3"]["xy"][0] > 1.5 and g["things"]["p3"]["facing"][0] < -0.9
+    assert "w3" not in g["staged"]                       # (a scuttle by the hearth stays)
+    assert g["things"]["p2"]["xy"][0] < -0.5
