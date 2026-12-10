@@ -1260,7 +1260,7 @@ class Story:
 
     def outfit(self, name: str, sid: str) -> dict | None:
         """The wardrobe row in force for this person at this shot's time; None = their usual look."""
-        return WD.in_force(self.wardrobe(name), WD.shot_time(sid, (self.plan.get(sid) or [{}])[0].get("t")))
+        return WD.at_shot(self.wardrobe(name), WD.shot_time(sid, (self.plan.get(sid) or [{}])[0].get("t")))
 
     def words_at(self, name: str, sid: str) -> dict:
         """The person's redraw words at this shot: their usual ones, or the outfit in force's (its dress, its sheet)."""

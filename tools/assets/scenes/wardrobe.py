@@ -50,6 +50,28 @@ def in_force(trows: list, t: float | None) -> dict | None:
     return rows[-1] if rows else None
 
 
+FIRST_ROW_BACK_S = 60.0     # a person's first row holds for shots up to this long before it starts
+CHANGE_IN_SHOT_S = 3.0      # a shot starting this soon after a change starts in the look before it
+
+
+def at_shot(trows: list, t: float | None) -> dict | None:
+    """The row a shot starting at t opens in (story_keys): as in_force, with two readings of a change's time.
+    Before a person's first row, within FIRST_ROW_BACK_S of it, they wear it already: the clothes the story gives
+    them when they are first described were on them a moment earlier (Helen, "heavily veiled, who had been sitting
+    in the window", was drawn unveiled until the line that names her veil, 12-10). A shot that starts within
+    CHANGE_IN_SHOT_S after a change is the shot the change happens in: it opens in the look before (the shot of her
+    raising her veil started unveiled, and she was animated putting one on: the user, 12-10)."""
+    if t is None:
+        return None
+    rows = [r for r in trows or [] if r["t"] <= t + 0.05]
+    if not rows:
+        first = (trows or [None])[0]
+        return first if first is not None and first["t"] - t <= FIRST_ROW_BACK_S else None
+    if len(rows) >= 2 and t - rows[-1]["t"] < CHANGE_IN_SHOT_S:
+        return rows[-2]
+    return rows[-1]
+
+
 def variant_at(trows: list, t: float | None) -> str:
     r = in_force(trows, t)
     return r["variant"] if r else "usual"
