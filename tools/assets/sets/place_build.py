@@ -3655,10 +3655,22 @@ def fit_staged(fit: dict | None, room=None) -> dict | None:
             if side == "north":              # (out from the back wall, to the side of it nearer the room's middle)
                 sg = -1.0 if ux_ > 0 else 1.0
                 xy = [ux_ + sg * (ue[0] + ex[0] + STAGE_OUT_M), uy_ - ue[1] - ex[1] - STAGE_OUT_M]
-            else:                            # (out from a side wall, to the side of it nearer the room's middle)
-                sg = -1.0 if uy_ > 0 else 1.0
+            else:                            # (out from a side wall, to its far side from the eye where there is room)
+                # (the side nearer the room's middle put the sitting room's armchair between the eye and the fire,
+                # its back to the camera; the user, 12-09: "I don't love how the chair is positioned")
                 out_ = 1.0 if side == "west" else -1.0
+                sg = 1.0 if uy_ + ue[1] + 2 * ex[1] + STAGE_OUT_M <= D / 2 else -1.0
                 xy = [ux_ + out_ * (ue[0] + ex[0] + STAGE_OUT_M), uy_ + sg * (ue[1] + ex[1] + STAGE_OUT_M)]
+            # ... and turned to what it is beside and the room: facing a point a metre out in front of that thing,
+            # as a chair by a fire is set (a seat facing the wall it stands out from gave its back to the room)
+            fr_ = {"north": [ux_, uy_ - ue[1] - 1.0], "west": [ux_ + ue[0] + 1.0, uy_], "east": [ux_ - ue[0] - 1.0, uy_]}[side]
+            fx_, fy_ = fr_[0] - xy[0], fr_[1] - xy[1]
+            if math.hypot(fx_, fy_) > 0.1:
+                yaw_ = math.degrees(math.atan2(fx_, -fy_)) % 360.0
+                t["yaw_deg"] = round(yaw_, 1)
+                t["facing"] = [round(math.sin(math.radians(yaw_)), 4), round(-math.cos(math.radians(yaw_)), 4)]
+                _, ax, h = _fit_rect(t)
+                ex = [sum(abs(ax[i][j]) * h[i] for i in (0, 1)) for j in (0, 1)]
         else:
             continue
         xy = [round(max(-W / 2 + ex[0], min(W / 2 - ex[0], xy[0])), 3), round(max(-D / 2 + ex[1], min(D / 2 - ex[1], xy[1])), 3)]
