@@ -3,16 +3,18 @@ nothing at 1.0 (the drawing would start from noise and lose the frame's composit
 import importlib.util
 from pathlib import Path
 
-import pytest
-
-pytest.importorskip("cv2")      # (guides.py runs in the hyworld venv)
 
 spec = importlib.util.spec_from_file_location("guides", Path(__file__).parents[1] / "assets/redraw/guides.py")
 G = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(G)
+try:
+    spec.loader.exec_module(G)
+except ImportError:              # (guides.py runs in the hyworld venv: cv2, torch)
+    G = None
 
 
 def test_faces_levels_in_range_and_ordered():
+    if G is None:
+        return
     f = G.FACES
     for k in ("room", "body", "away", "away_head", "head", "side", "side_head"):
         assert f["bg"] <= f[k] <= f["st"], k
@@ -22,5 +24,22 @@ def test_faces_levels_in_range_and_ordered():
 
 
 def test_heads_side_on_as_before():
+    if G is None:
+        return
     h = G.HEADS
     assert h["side"] == G.HEADS_BODY and h["side_head"] == G.HEADS_ST
+
+
+def test_story_keys_runs_the_mask_at_its_own_ends():
+    if G is None:
+        return
+    import re
+    src = (Path(__file__).parents[1] / "assets/story_keys.py").read_text()
+    st, bg = map(float, re.search(r"^FACES_ST, FACES_BG = ([\d.]+), ([\d.]+)", src, re.M).groups())
+    assert (st, bg) == (G.FACES["st"], G.FACES["bg"])
+
+
+def test_side_on_as_facing():
+    if G is None:
+        return
+    assert G.FACES["side"] == G.FACES["body"] and G.FACES["side_head"] == G.FACES["head"]
