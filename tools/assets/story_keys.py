@@ -3264,7 +3264,7 @@ class Story:
             # bodies at the people's share: guides.py FACES. Drawn wholly anew (1.0 everywhere) the close shots lost
             # their framing and the sitting people stood; at the people's share the figures' rough faces and the
             # set's plain dark walls came through)
-            run.update(strengths=[1.0], strength_bg=0.6, mask_people="faces")
+            run.update(strengths=[0.92], strength_bg=0.6, mask_people="faces")   # (guides.py FACES st, bg)
         return run
 
     def draw_phase(self, want: dict) -> dict:
