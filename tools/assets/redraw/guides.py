@@ -54,13 +54,18 @@ HEADS_ROOM, HEADS_BODY = 0.45, 0.60   # what the room and a facing body are redr
 # a person side-on (SIDE_DEG to 100 deg) as one facing: held lower (head 0.85, body 0.7) a key lost a man and drew
 # two as one, and no profile swung round at the facing share (12-10). (story_keys.py FACES_ST, FACES_BG: st, bg)
 FACES = {"st": 0.92, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_head": 0.8, "head": 0.92,
-         "side": 0.8, "side_head": 0.92}
+         "side": 0.8, "side_head": 0.92, "lying": 0.6, "lying_head": 0.8}
 # "faces_open" (12-11): the same for a place in the open drawn from its sheet, its ground and far land held at the
 # open's share (story_keys.py SHEET_BG): redrawn as a room is, a forge yard's keys moved its hearth and door and hung
 # lanterns the set does not have (11-18). Bodies and heads as "faces"
 FACES_OPEN = dict(FACES, bg=0.5, room=0.5)
 HEADS = {"st": HEADS_ST, "bg": HEADS_BG, "room": HEADS_ROOM, "body": HEADS_BODY, "away": HEADS_BG,
-         "away_head": HEADS_AWAY, "head": HEADS_ST, "side": HEADS_BODY, "side_head": HEADS_ST}
+         "away_head": HEADS_AWAY, "head": HEADS_ST, "side": HEADS_BODY, "side_head": HEADS_ST,
+         "lying": HEADS_BG, "lying_head": HEADS_BODY}
+# a body lying (a baby in a manger, a sleeper in a bed: scenes measure it "lying") and what it lies in, held near the
+# engine's frame: at a standing body's share the redraw put a newborn, 0.7% of the frame, on the floor beside the
+# manger he lay in, and the manger round him was redrawn at the room's (12-11). Its head a little more (a face)
+LYING_MARGIN = 0.6      # what it lies in: its mask grown by this share of its own box's larger side
 REGION_PX = 0.06        # a person's own region (their LoRA, their words) reaches this far (frame widths) past them
 JOINTS2D = ("head", "FACIAL_L_Eye", "FACIAL_R_Eye", "neck_01", "upperarm_l", "upperarm_r", "lowerarm_l",
             "lowerarm_r", "hand_l", "hand_r", "thigh_l", "thigh_r")
@@ -463,13 +468,24 @@ def one_scene(sd: Path, dev, things=None, day=None):
             # With the whole body at the people's strength a key moved the tool and what it struck; with all of
             # it low the head kept the figure's own rough hair and face (11-18, seven shots at three strengths)
             rows = torch.arange(h, device=dev, dtype=torch.float32)[:, None].expand(h, w)
+            lying = {}                                       # a body lying, grown over what it lies in
+            for key, v in people.items():
+                if ((res.get("subjects", {}).get(key) or {}).get("measured") or {}).get("lying") and v.get("box"):
+                    m = torch.from_numpy(cv2.imread(str(g / f"{cam}_mask_{key}.png"), 0) > 127).to(dev)
+                    bx = v["box"]
+                    k_ = int(LYING_MARGIN * max((bx[2] - bx[0]) * w, (bx[3] - bx[1]) * h)) // 2 * 2 + 1
+                    lying[key] = F.max_pool2d(m.float()[None, None], max(k_, 9), 1, max(k_, 9) // 2)[0, 0] > 0.5
             for mname, lv in (("heads", HEADS), ("faces", FACES), ("faces_open", FACES_OPEN)):
                 gv = lambda t, lv=lv: 255.0 * (t - lv["bg"]) / (lv["st"] - lv["bg"])     # noqa: E731
                 hd = torch.full_like(d, gv(lv["room"]))
+                for lm in lying.values():
+                    hd[lm] = gv(lv["lying"])
                 for key, v in people.items():
                     m = torch.from_numpy(cv2.imread(str(g / f"{cam}_mask_{key}.png"), 0) > 127).to(dev)
                     m = F.max_pool2d(m.float()[None, None], 9, 1, 4)[0, 0] > 0.5
                     away, side = bd(v) > 100, SIDE_DEG <= bd(v) <= 100
+                    if key in lying:                    # (held below, under the people in front of it)
+                        continue
                     hd[m] = gv(lv["away"]) if away else gv(lv["side"]) if side else gv(lv["body"])
                     j2 = v.get("joints2d") or {}
                     if "chin" in j2 and "head_top" in j2:
@@ -480,6 +496,13 @@ def one_scene(sd: Path, dev, things=None, day=None):
                         # rough hair stayed in the key as a white cap)
                         hd[F.max_pool2d(hm.float()[None, None], 9, 1, 4)[0, 0] > 0.5] = \
                             gv(lv["away_head"]) if away else gv(lv["side_head"]) if side else gv(lv["head"])
+                for key, lm in lying.items():               # (its face: over any neighbour's body share)
+                    j2 = people[key].get("joints2d") or {}
+                    if "chin" in j2 and "head_top" in j2:
+                        cx_, cy_ = (j2["chin"][0] + j2["head_top"][0]) / 2 * w, (j2["chin"][1] + j2["head_top"][1]) / 2 * h
+                        r_ = max(abs(j2["chin"][0] - j2["head_top"][0]) * w, abs(j2["chin"][1] - j2["head_top"][1]) * h, 4.0)
+                        cols = torch.arange(w, device=dev, dtype=torch.float32)[None, :].expand(h, w)
+                        hd[((cols - cx_) ** 2 + (rows - cy_) ** 2) <= r_ ** 2] = gv(lv["lying_head"])
                 save(hd.clamp(0, 255), g / f"{cam}_mask_{mname}.png")
         lines = F.max_pool2d(lines.float()[None, None], 3, 1, 1)[0, 0] > 0.5     # 3 px lines
         save(lines.float() * 255, g / f"{cam}_lines.png")
