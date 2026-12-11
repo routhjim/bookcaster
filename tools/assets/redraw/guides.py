@@ -49,7 +49,9 @@ HEADS_ROOM, HEADS_BODY = 0.45, 0.60   # what the room and a facing body are redr
 # wholly anew (the figures' rough faces came through at the people's share), the room well past the engine's plain
 # walls toward the sheet's finish, the bodies at the people's share (their pose and framing are the staging's).
 # (st, bg) = the mask's white and black; then room, facing body, turned-away body, turned-away head, facing head
-FACES = {"st": 1.0, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_head": 0.8, "head": 1.0}
+# (the head short of 1.0: at 1.0 the drawing starts from noise alone and nothing of the frame's composition is
+# kept; the close shots came out as the room drawing's wide view with the person standing in it, 12-10)
+FACES = {"st": 0.92, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_head": 0.8, "head": 0.92}
 HEADS = {"st": HEADS_ST, "bg": HEADS_BG, "room": HEADS_ROOM, "body": HEADS_BODY, "away": HEADS_BG,
          "away_head": HEADS_AWAY, "head": HEADS_ST}
 REGION_PX = 0.06        # a person's own region (their LoRA, their words) reaches this far (frame widths) past them
