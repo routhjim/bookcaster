@@ -56,6 +56,8 @@ COLOURS = {
 }
 
 
+UNSEEN_WIDE_K = 0.5       # a standing thing of the open no picture measured: its width a share of its longest side
+
 def kinds(path=None):
     """{kind: {synonyms, parent, size_m, needs, placement}} from the data file."""
     return json.loads(Path(path or KINDS_FILE).read_text())["kinds"]
@@ -669,7 +671,10 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
             spec.pop("yaw_deg")
             # (its front is the side the place's picture shows: as wide as seen there and less deep, which is what
             # the front rule turns the shape by. Given as a cube, the rule left the wall end on a second time)
-            w_, h_ = (float(seen[0]), float(seen[2])) if seen and len(seen) == 3 else (lng, lng)
+            # (unmeasured, it is taken as standing taller than it is wide: the layout stands it by this box before
+            # it is made. As wide and tall as its longest side, a ship's 12 m mast asked for a 12 x 7.2 m footprint
+            # on a 14 x 7.4 m deck, no place for it was found and the deck's set failed, 12-10)
+            w_, h_ = (float(seen[0]), float(seen[2])) if seen and len(seen) == 3 else (UNSEEN_WIDE_K * lng, lng)
             spec["size_m"] = [round(w_, 3), round(0.6 * w_, 3), round(h_, 3)]
             spec["longest_m"] = round(max(w_, h_), 3)
         if seen and len(seen) == 3 and kind == "work_piece":
