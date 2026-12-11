@@ -51,10 +51,10 @@ HEADS_ROOM, HEADS_BODY = 0.45, 0.60   # what the room and a facing body are redr
 # (st, bg) = the mask's white and black; then room, facing body, turned-away body, turned-away head, facing head
 # (the head short of 1.0: at 1.0 the drawing starts from noise alone and nothing of the frame's composition is
 # kept; the close shots came out as the room drawing's wide view with the person standing in it, 12-10)
-# a person side-on (SIDE_DEG to 100 deg) between the two: at the facing share a profile can swing round to face the
-# camera (11-11), so their head is drawn a little less and their body is held near the frame
+# a person side-on (SIDE_DEG to 100 deg) as one facing: held lower (head 0.85, body 0.7) a key lost a man and drew
+# two as one, and no profile swung round at the facing share (12-10). (story_keys.py FACES_ST, FACES_BG: st, bg)
 FACES = {"st": 0.92, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_head": 0.8, "head": 0.92,
-         "side": 0.7, "side_head": 0.85}
+         "side": 0.8, "side_head": 0.92}
 HEADS = {"st": HEADS_ST, "bg": HEADS_BG, "room": HEADS_ROOM, "body": HEADS_BODY, "away": HEADS_BG,
          "away_head": HEADS_AWAY, "head": HEADS_ST, "side": HEADS_BODY, "side_head": HEADS_ST}
 REGION_PX = 0.06        # a person's own region (their LoRA, their words) reaches this far (frame widths) past them

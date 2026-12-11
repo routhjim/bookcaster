@@ -183,6 +183,7 @@ def key_style(style: str, open_air: bool = False) -> str:
 SHEET_LAND_READ = 3         # how a sheet's land is read (concept.read_land): a sheet read another way is read again
 REAL_PROPS = os.environ.get("STORY_SOLID_PIECES", "0") != "1"    # a place's things: real props, else plain solids
 SHEET_BG_INSIDE = 0.65           # ... and of such a world indoors
+FACES_ST, FACES_BG = 0.92, 0.6     # ... and its keys under the "faces" mask: the white and black of guides.py FACES
 SHEET_BG = 0.5                   # ... of a world written from its own drawn sheet: the sheet is the keys' reference
                                  # and the engine's plain solids are painted over as it shows them (user, 11-29)
 ROOM_BG = 0.3                    # how far a room's background may be redrawn from the engine's frame
@@ -3256,15 +3257,15 @@ class Story:
             drawn = (self.d(place) / "world_sheet.json").exists() and (self.d(place) / "world_plan.json").exists()
             # (indoors every surface is near and plain: at the open's share the walls stayed the engine's blocks)
             run["strength_bg"] = (SHEET_BG_INSIDE if (ss.get("world") or {}).get("inside") else SHEET_BG) if drawn else ROOM_BG
+            if drawn and (ss.get("world") or {}).get("inside") and os.environ.get("STORY_KEYS_FACES") != "0":
+                # each facing head drawn nearly anew, the room well past the engine's walls toward its drawing, the
+                # bodies at the people's share (guides.py FACES). At the people's share the figures' rough faces and
+                # the set's plain dark walls came through; drawn wholly anew (1.0) the close shots lost their framing
+                # to the room's drawing and the sitting people stood (12-10, the sitting room's 30 keys at each)
+                run.update(strengths=[FACES_ST], strength_bg=FACES_BG, mask_people="faces")
             hero = self.d(place) / "concept.png"
             if hero.exists() and not run["extra_refs"]:
                 run["extra_refs"] = [str(hero)]
-        if os.environ.get("STORY_KEYS_FACES") == "1" and (ss.get("world") or {}).get("solid"):
-            # (a trial, 12-10: each facing head drawn wholly anew and the room well past the engine's walls, the
-            # bodies at the people's share: guides.py FACES. Drawn wholly anew (1.0 everywhere) the close shots lost
-            # their framing and the sitting people stood; at the people's share the figures' rough faces and the
-            # set's plain dark walls came through)
-            run.update(strengths=[0.92], strength_bg=0.6, mask_people="faces")   # (guides.py FACES st, bg)
         return run
 
     def draw_phase(self, want: dict) -> dict:
