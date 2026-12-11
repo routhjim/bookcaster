@@ -2332,8 +2332,15 @@ def shots_ready(book: Path, stem: str, log=print, status=lambda **k: None) -> No
     plan = json.loads((vd / "plan.json").read_text())   # then any sheet a changed look or outfit needs: each LoRA
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))   # learns from its sheet (10-25: one
     import registry as RG                                # trained on an old sheet); in the REFERENCE style, the
+    st = RG.Book(book).ref_style(vd.name)
     video.draw([], vd / "img", log=log, plan=plan,       # registry's (photographic when nobody chose one)
-               style=RG.Book(book).ref_style(vd.name))
+               style=st)
+    # every sheet checked against its look (age, gender, outfit, a cartoon face) before a LoRA or figure learns
+    # from it: a book planned before a question was added is asked it once here (12-11: Elsie's doll face was never
+    # caught, the plan's check had run before the question existed); a redrawn sheet retrains its LoRA and figure
+    bad = flow3d.check_sheets(plan, st, book / "work" / "video" / "refs", log)
+    if bad:
+        log(f"!!! shots: {len(bad)} sheet(s) still fail after their redraws (refs/sheet_checks.json): {bad}")
     # the LoRAs: shot_flow.run trains them on both cards beside the director (11-06, loras_beside)
 
 
