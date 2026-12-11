@@ -51,9 +51,12 @@ HEADS_ROOM, HEADS_BODY = 0.45, 0.60   # what the room and a facing body are redr
 # (st, bg) = the mask's white and black; then room, facing body, turned-away body, turned-away head, facing head
 # (the head short of 1.0: at 1.0 the drawing starts from noise alone and nothing of the frame's composition is
 # kept; the close shots came out as the room drawing's wide view with the person standing in it, 12-10)
-FACES = {"st": 0.92, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_head": 0.8, "head": 0.92}
+# a person side-on (SIDE_DEG to 100 deg) between the two: at the facing share a profile can swing round to face the
+# camera (11-11), so their head is drawn a little less and their body is held near the frame
+FACES = {"st": 0.92, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_head": 0.8, "head": 0.92,
+         "side": 0.7, "side_head": 0.85}
 HEADS = {"st": HEADS_ST, "bg": HEADS_BG, "room": HEADS_ROOM, "body": HEADS_BODY, "away": HEADS_BG,
-         "away_head": HEADS_AWAY, "head": HEADS_ST}
+         "away_head": HEADS_AWAY, "head": HEADS_ST, "side": HEADS_BODY, "side_head": HEADS_ST}
 REGION_PX = 0.06        # a person's own region (their LoRA, their words) reaches this far (frame widths) past them
 JOINTS2D = ("head", "FACIAL_L_Eye", "FACIAL_R_Eye", "neck_01", "upperarm_l", "upperarm_r", "lowerarm_l",
             "lowerarm_r", "hand_l", "hand_r", "thigh_l", "thigh_r")
@@ -462,8 +465,8 @@ def one_scene(sd: Path, dev, things=None, day=None):
                 for key, v in people.items():
                     m = torch.from_numpy(cv2.imread(str(g / f"{cam}_mask_{key}.png"), 0) > 127).to(dev)
                     m = F.max_pool2d(m.float()[None, None], 9, 1, 4)[0, 0] > 0.5
-                    away = bd(v) > 100
-                    hd[m] = gv(lv["away"]) if away else gv(lv["body"])
+                    away, side = bd(v) > 100, SIDE_DEG <= bd(v) <= 100
+                    hd[m] = gv(lv["away"]) if away else gv(lv["side"]) if side else gv(lv["body"])
                     j2 = v.get("joints2d") or {}
                     if "chin" in j2 and "head_top" in j2:
                         hh = max(j2["chin"][1] - j2["head_top"][1], 1e-3)
@@ -472,7 +475,7 @@ def one_scene(sd: Path, dev, things=None, day=None):
                         # (a head seen from behind too, a little less: left at the body's share, a made figure's
                         # rough hair stayed in the key as a white cap)
                         hd[F.max_pool2d(hm.float()[None, None], 9, 1, 4)[0, 0] > 0.5] = \
-                            gv(lv["away_head"]) if away else gv(lv["head"])
+                            gv(lv["away_head"]) if away else gv(lv["side_head"]) if side else gv(lv["head"])
                 save(hd.clamp(0, 255), g / f"{cam}_mask_{mname}.png")
         lines = F.max_pool2d(lines.float()[None, None], 3, 1, 1)[0, 0] > 0.5     # 3 px lines
         save(lines.float() * 255, g / f"{cam}_lines.png")
