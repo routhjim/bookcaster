@@ -45,6 +45,13 @@ SIDE_DEG = 60.0         # a body turned this far from the camera is side-on: dra
 HEADS_ST, HEADS_BG = 0.8, 0.3     # the "heads" mask's two strengths (story_keys' room redraw runs with these)
 HEADS_AWAY = 0.70                 # ... and the head of someone turned away
 HEADS_ROOM, HEADS_BODY = 0.45, 0.60   # what the room and a facing body are redrawn at under that mask
+# "faces" (12-10): the same shape for a room drawn from its own sheet, the other way about: each facing head drawn
+# wholly anew (the figures' rough faces came through at the people's share), the room well past the engine's plain
+# walls toward the sheet's finish, the bodies at the people's share (their pose and framing are the staging's).
+# (st, bg) = the mask's white and black; then room, facing body, turned-away body, turned-away head, facing head
+FACES = {"st": 1.0, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_head": 0.8, "head": 1.0}
+HEADS = {"st": HEADS_ST, "bg": HEADS_BG, "room": HEADS_ROOM, "body": HEADS_BODY, "away": HEADS_BG,
+         "away_head": HEADS_AWAY, "head": HEADS_ST}
 REGION_PX = 0.06        # a person's own region (their LoRA, their words) reaches this far (frame widths) past them
 JOINTS2D = ("head", "FACIAL_L_Eye", "FACIAL_R_Eye", "neck_01", "upperarm_l", "upperarm_r", "lowerarm_l",
             "lowerarm_r", "hand_l", "hand_r", "thigh_l", "thigh_r")
@@ -446,23 +453,25 @@ def one_scene(sd: Path, dev, things=None, day=None):
             # what they hold are the staging's). Greys for strengths HEADS_ST (white) down to HEADS_BG (black).
             # With the whole body at the people's strength a key moved the tool and what it struck; with all of
             # it low the head kept the figure's own rough hair and face (11-18, seven shots at three strengths)
-            gv = lambda t: 255.0 * (t - HEADS_BG) / (HEADS_ST - HEADS_BG)            # noqa: E731
-            hd = torch.full_like(d, gv(HEADS_ROOM))
             rows = torch.arange(h, device=dev, dtype=torch.float32)[:, None].expand(h, w)
-            for key, v in people.items():
-                m = torch.from_numpy(cv2.imread(str(g / f"{cam}_mask_{key}.png"), 0) > 127).to(dev)
-                m = F.max_pool2d(m.float()[None, None], 9, 1, 4)[0, 0] > 0.5
-                away = bd(v) > 100
-                hd[m] = 0.0 if away else gv(HEADS_BODY)
-                j2 = v.get("joints2d") or {}
-                if "chin" in j2 and "head_top" in j2:
-                    hh = max(j2["chin"][1] - j2["head_top"][1], 1e-3)
-                    y1 = (j2["chin"][1] + 0.25 * hh) * h                             # (the chin and the neck's top)
-                    hm = m & (rows <= y1)
-                    # (a head seen from behind too, a little less: left at the body's share, a made figure's rough
-                    # hair stayed in the key as a white cap)
-                    hd[F.max_pool2d(hm.float()[None, None], 9, 1, 4)[0, 0] > 0.5] = gv(HEADS_AWAY) if away else 255.0
-            save(hd, g / f"{cam}_mask_heads.png")
+            for mname, lv in (("heads", HEADS), ("faces", FACES)):
+                gv = lambda t, lv=lv: 255.0 * (t - lv["bg"]) / (lv["st"] - lv["bg"])     # noqa: E731
+                hd = torch.full_like(d, gv(lv["room"]))
+                for key, v in people.items():
+                    m = torch.from_numpy(cv2.imread(str(g / f"{cam}_mask_{key}.png"), 0) > 127).to(dev)
+                    m = F.max_pool2d(m.float()[None, None], 9, 1, 4)[0, 0] > 0.5
+                    away = bd(v) > 100
+                    hd[m] = gv(lv["away"]) if away else gv(lv["body"])
+                    j2 = v.get("joints2d") or {}
+                    if "chin" in j2 and "head_top" in j2:
+                        hh = max(j2["chin"][1] - j2["head_top"][1], 1e-3)
+                        y1 = (j2["chin"][1] + 0.25 * hh) * h                         # (the chin and the neck's top)
+                        hm = m & (rows <= y1)
+                        # (a head seen from behind too, a little less: left at the body's share, a made figure's
+                        # rough hair stayed in the key as a white cap)
+                        hd[F.max_pool2d(hm.float()[None, None], 9, 1, 4)[0, 0] > 0.5] = \
+                            gv(lv["away_head"]) if away else gv(lv["head"])
+                save(hd.clamp(0, 255), g / f"{cam}_mask_{mname}.png")
         lines = F.max_pool2d(lines.float()[None, None], 3, 1, 1)[0, 0] > 0.5     # 3 px lines
         save(lines.float() * 255, g / f"{cam}_lines.png")
         truth["shots"][cam] = {"still": sh["path"], "kind": sh.get("kind"), "camera": sh["camera"], "people": people,
