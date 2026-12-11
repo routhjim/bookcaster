@@ -328,7 +328,17 @@ def test_the_thing_they_are_at_is_offered_only_where_asked():
 
 
 def test_an_action_shots_fighter_may_show_the_camera_his_back():
-    assert not SP.face_rule_applies({"speaker": None, "shot_kind": "action"})
+    spec = {"characters": {"a": {"facing_to": "b"}}}
+    assert not SP.face_rule_applies({"speaker": None, "shot_kind": "action", "line_subject": "a", "kind": "medium"}, spec)
+    assert not SP.face_rule_applies({"speaker": None, "shot_kind": "action", "line_subject": "a", "kind": "medium"},
+                                    {"characters": {"a": {"facing_to": "rock"}}})
+
+
+def test_an_action_shots_subject_facing_nobody_shows_their_face_unless_wide():
+    spec = {"characters": {"a": {"facing_to": None}}}
+    assert SP.face_rule_applies({"shot_kind": "action", "line_subject": "a", "kind": "medium"}, spec)
+    assert SP.face_rule_applies({"shot_kind": "action", "line_subject": "a", "kind": "close"}, spec)
+    assert not SP.face_rule_applies({"shot_kind": "action", "line_subject": "a", "kind": "wide"}, spec)
     assert SP.face_rule_applies({"speaker": None, "shot_kind": "quiet"})
     assert not SP.face_rule_applies({"speaker": "a", "shot_kind": "talk"})    # (a speaker has the speaker's rules)
 
