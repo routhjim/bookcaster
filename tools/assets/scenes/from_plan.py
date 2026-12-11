@@ -58,10 +58,11 @@ FOCAL = {"full": 28, "medium": 50, "close": 85}
 
 
 def statue_framing(kind: str, subj, cast: dict) -> str:
-    """A close on a creature built as a statue (story_keys STATUE "standing") is framed as a medium: a close sizes a
-    person's head, and on a dog a metre tall it put the lens at its nose (the keys were a blur of its fur, 12-02)."""
+    """A close on someone built as a statue (story_keys STATUE: a creature "standing", a baby "lying") is framed as a
+    medium: a close sizes a person's head, and on a dog a metre tall it put the lens at its nose (the keys were a blur
+    of its fur, 12-02); on a baby in a manger, at the manger's edge (the key drew an empty trough, 12-11)."""
     st = next((c.get("statue") for c in cast.values() if c.get("key") == subj), None)
-    return "medium" if kind == "close" and st == "standing" else kind
+    return "medium" if kind == "close" and st in ("standing", "lying") else kind
 CARRIED_ON = ("head", "held")           # the things staged as objects: worn on the head, carried in a hand
 STAND_POSE = {"pose": "stand_relaxed", "params": {"weight_on": "l", "chest_deg": 0, "head_deg": 0, "head_tilt": 0,
                                                     "hand_at_lapel": False}}

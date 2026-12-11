@@ -43,12 +43,12 @@ def test_a_spec_with_no_structure_comes_back_as_it_was():
     assert L.take_structure(sp) == (sp, [])
 
 
-def test_a_close_on_a_standing_statue_is_a_medium():
+def test_a_close_on_a_statue_is_a_medium():
     cast = {"Old Eli's Dog": {"key": "d", "statue": "standing"}, "Baby Jesus": {"key": "a", "statue": "lying"},
             "Mary": {"key": "b"}}
     assert from_plan.statue_framing("close", "d", cast) == "medium"
     assert from_plan.statue_framing("full", "d", cast) == "full"
-    assert from_plan.statue_framing("close", "a", cast) == "close"
+    assert from_plan.statue_framing("close", "a", cast) == "medium"     # (a lying newborn too, 12-11)
     assert from_plan.statue_framing("close", "b", cast) == "close"
 
 
