@@ -724,9 +724,14 @@ def face_rule_applies(c: dict, spec: dict | None = None) -> bool:
     """Whether the face of whom a speakerless shot is about must be shown (subject_face_why): in a quiet shot, yes;
     in an action shot, no: a fighter turned to the enemy may show the camera his back (the user's rule, 11-17); nor
     when the subject faces someone else the shot shows (the two square up: one of them is seen from behind)."""
-    if c.get("speaker") or c.get("shot_kind") == "action":
+    if c.get("speaker"):
         return False
     to = (((spec or {}).get("characters") or {}).get(c.get("line_subject") or "") or {}).get("facing_to")
+    if c.get("shot_kind") == "action":
+        # ... unless they face nothing and nobody in particular, and the shot is not a wide: a girl alone with a
+        # candle was shown from behind in seven of her nine closer shots, the back of her head painted as a wig of
+        # paper strips (12-11). Facing someone or something (an enemy, a rock) they may still show their back
+        return not to and c.get("kind") not in ("wide", "full")
     return not (to and to in (c.get("listed") or c.get("show") or []))
 
 
