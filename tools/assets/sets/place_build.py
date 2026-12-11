@@ -4346,9 +4346,7 @@ def named_to_drawn(sp: dict) -> dict:
         # (what the piece is: its look's words up to the first comma or preposition. With the whole first clause,
         # "a tall wooden mast rising from the deck" named the deck: "in the centre of the deck" and "toward the
         # deck" went to the mast, and the ship's set had no room for its people round it, 12-10)
-        head = re.split(r"[,:;]| (?:with|of|from|on|in|at|by|near|beside|against|under|over|above|below|to) ",
-                        str(q.get("look") or "").lower(), 1)[0]
-        first = set(re.findall(r"[a-z]+", head))
+        first = look_head(q.get("look"))
         kk = of_word.get(w)
         return w in first or (kk is not None and (q.get("kind") == kk or kk.replace("_", " ") in first
                                                    or bool(first & {str(x).lower() for x in (K.get(kk) or {}).get("synonyms") or []})))
@@ -4714,6 +4712,73 @@ def world_marks(spec: dict, library) -> dict:
     looks = {p["id"]: p.get("look") or "" for p in spec.get("pieces") or []}
     return {pid: {"at": [mk["stand"][0] - st[0], mk["stand"][1] - st[1]], "toward": mk["toward"], "look": looks.get(pid, "")}
             for pid, mk in (w.get("marks_m") or {}).items() if pid in t["marks"] and pid in looks}
+
+
+WORLD_HAS_NEAR_M = 4.0     # a part of the solid world this near its stage's edge is the one the plan's piece names
+WORLD_HAS_INSET_M = 1.0    # ... and people sent to it stand this far inside the stage's edge
+
+
+def look_head(look) -> set:
+    """What a piece is, by its look: the words up to the first comma or preposition ("a tall wooden mast rising from
+    the deck" -> {a, tall, wooden, mast, rising}: not the deck it rises from)."""
+    head = re.split(r"[,:;]| (?:with|of|from|on|in|at|by|near|beside|against|under|over|above|below|to) ",
+                    str(look or "").lower(), maxsplit=1)[0]
+    return set(re.findall(r"[a-z]+", head))
+
+
+def solid_marks(spec: dict) -> dict:
+    """The pieces of a place in the open that its solid world already builds (sets/world_parts.py), by piece id, in
+    world_marks' form: where people sent to each stand (on the stage, at the thing or at the stage's edge nearest
+    it), which way the thing lies from there, and its look. A piece is the world's when its own noun (look_head) is
+    the noun of a part built at most WORLD_HAS_NEAR_M from the stage, the nearest such part. Asked for as a piece, a
+    ship deck's "tall wooden mast" was drawn as a whole boat, 12 m across, on the deck of a ship with three masts of
+    its own; it found no room on the 14 x 7.4 m deck and the set failed twice (12-10, 12-11)."""
+    plan = spec.get("_solid_world") or {}
+    if not plan.get("parts") or plan.get("inside"):
+        return {}
+    import world_parts as WP
+    try:
+        built = WP.build(plan)["structure"]
+    except (ValueError, KeyError):
+        return {}
+    W, D = (float(v) / 2 for v in (plan.get("stage_m") or [0, 0])[:2])
+    feet = []                                   # (noun, foot x, y) of each standing part near the stage
+    for s in built:
+        toks = [t for t in re.findall(r"[a-z]+", str(s.get("name") or "").lower())]
+        if not toks or s.get("kind") not in ("box", "pole", "beam"):
+            continue
+        noun = L.noun_stem(toks[-1])
+        if len(noun) < 3 or noun in GROUND_WORDS:
+            continue
+        if s["kind"] == "box" and isinstance(s.get("base"), list):
+            x, y = s["base"][:2]
+        elif isinstance(s.get("from"), list) and isinstance(s.get("to"), list):
+            lo = s["from"] if s["from"][2] <= s["to"][2] else s["to"]
+            x, y = (lo[:2] if s["kind"] == "pole" else
+                    [(s["from"][0] + s["to"][0]) / 2, (s["from"][1] + s["to"][1]) / 2])
+        else:
+            continue
+        if max(abs(x) - W, abs(y) - D) <= WORLD_HAS_NEAR_M:
+            feet.append((noun, float(x), float(y)))
+    if not feet:
+        return {}
+    spots = plan.get("spots") or {}
+    out = {}
+    for p in spec.get("pieces") or []:
+        if p.get("kind") in ("terrain", "bystander") or p.get("_real") or p.get("source") or p.get("id") in spots:
+            continue
+        words = {L.noun_stem(w) for w in look_head(p.get("look"))}
+        near = [(math.hypot(x, y), x, y) for n, x, y in feet if n in words]
+        if not near:
+            continue
+        _, x, y = min(near)
+        sx = max(-(W - WORLD_HAS_INSET_M), min(W - WORLD_HAS_INSET_M, x))
+        sy = max(-(D - WORLD_HAS_INSET_M), min(D - WORLD_HAS_INSET_M, y))
+        d = math.hypot(x - sx, y - sy)
+        out[p["id"]] = {"at": [round(sx, 3), round(sy, 3)],
+                        "toward": [round((x - sx) / d, 3), round((y - sy) / d, 3)] if d > 0.05 else None,
+                        "look": p.get("look") or "", "_on_stage": True}
+    return out
 
 
 def kit_for(period) -> dict:
@@ -5174,11 +5239,21 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
     spec, bases = L.take_bases(spec)
     # a doorframe, a door or a window named as a loose piece is part of the building: no free-standing mesh
     spec, structure = L.take_structure(spec)
+    # a thing the solid world already builds by the stage (solid_marks) is a place on the ground there: no piece
+    # of its own to make or lay out, and people sent to it stand by the world's own
+    smarks = solid_marks(spec) if spec.get("_open_top") else {}
+    if smarks:
+        spec = dict(spec, pieces=[p for p in spec.get("pieces") or [] if p.get("id") not in smarks],
+                    relations=[r for r in spec.get("relations") or [] if not {r.get("a"), r.get("b"), r.get("c")} & set(smarks)],
+                    named_places={ph: v for ph, v in (spec.get("named_places") or {}).items() if v not in smarks},
+                    _solid_marks_of=dict(spec.get("named_places") or {}))
+        print(f"the world builds them: {', '.join(f'{k} ({v['look'][:40]})' for k, v in smarks.items())}", file=sys.stderr)
     rec, res = records_for(spec, library)
     # (a made floor in the open, open_floor: laid out and built as a room, its world round it)
     open_top = bool(spec.get("_open_top"))
     spec0, world = spec, spec.get("kind") == "outdoors" and not open_top
     marks = world_marks(spec, library) if world else {}
+    marks = dict(marks, **smarks)
     if open_top:                              # (its world is not laid out: it lies round the floor)
         spec = dict(spec, pieces=[p for p in spec.get("pieces") or [] if p.get("kind") != "terrain"])
         # (nothing is overhead: a thing taller than the stage, a post or a tower on the floor, is no fault of the
@@ -5300,11 +5375,11 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
         for pid, mk in marks.items():
             x, y = mk["at"]
             r = math.hypot(x, y)
-            if r > half > 0:                  # (kept on the stage)
+            if r > half > 0 and not mk.get("_on_stage"):     # (kept on the stage; a solid mark is already)
                 x, y = x * half / r, y * half / r
             out["marks"].append({"name": f"land_{pid}", "position": [round(x, 3), round(y, 3)], "toward": mk["toward"],
                                  "look": mk["look"]})
-        for ph, v in (spec0.get("named_places") or {}).items():
+        for ph, v in (spec0.get("_solid_marks_of") or spec0.get("named_places") or {}).items():
             if v in marks:
                 ss["named_places"][ph] = f"land_{v}"
     if world:                                 # the land's places the ground map shows: places on the ground
