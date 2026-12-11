@@ -25,3 +25,14 @@ def test_what_names_no_drawn_thing_or_the_rug_itself_stays():
     n = PB.named_to_drawn(SP)["named_places"]
     assert n["in the left doorway"] == "p5" and n["on the rug"] == "p5"
     assert n["toward the centre of the picture"] == "floor" and n["on the sofa by the window"] == "p1"
+
+
+def test_the_places_own_ground_is_no_piece():
+    sp = {"pieces": [{"id": "p1", "kind": "landmark",
+                      "look": "A tall wooden mast rising from the deck, weathered grey-brown, with a compass housing"},
+                     {"id": "p2", "kind": "landmark", "look": "ship's lantern, a metal frame with glass panels"}],
+          "named_places": {"in the centre of the deck": "floor", "toward the deck": "floor",
+                           "by the mast in the background": "floor", "by the lantern": "floor"}}
+    n = PB.named_to_drawn(sp)["named_places"]
+    assert n["in the centre of the deck"] == "floor" and n["toward the deck"] == "floor"
+    assert n["by the mast in the background"] == "p1" and n["by the lantern"] == "p2"

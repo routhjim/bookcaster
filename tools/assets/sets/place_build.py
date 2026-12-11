@@ -4318,6 +4318,8 @@ def not_shown(sp: dict, depth: dict | None) -> set:
     return unseen
 
 
+GROUND_WORDS = ("floor", "deck", "ground", "room", "quay", "street", "yard", "field", "shore", "beach", "road", "lawn",
+                "courtyard", "square")   # a phrase's word for the place's own ground: never a piece's (named_to_drawn)
 FLOOR_KINDS = ("rug",)    # what a place phrase lands on when the plan had nothing else: the floor, or a rug on it
 
 
@@ -4341,7 +4343,12 @@ def named_to_drawn(sp: dict) -> dict:
                 of_word.setdefault(n, kk)
 
     def names(q, w):
-        first = set(re.findall(r"[a-z]+", re.split(r"[,:;]| with | of ", str(q.get("look") or "").lower(), 1)[0]))
+        # (what the piece is: its look's words up to the first comma or preposition. With the whole first clause,
+        # "a tall wooden mast rising from the deck" named the deck: "in the centre of the deck" and "toward the
+        # deck" went to the mast, and the ship's set had no room for its people round it, 12-10)
+        head = re.split(r"[,:;]| (?:with|of|from|on|in|at|by|near|beside|against|under|over|above|below|to) ",
+                        str(q.get("look") or "").lower(), 1)[0]
+        first = set(re.findall(r"[a-z]+", head))
         kk = of_word.get(w)
         return w in first or (kk is not None and (q.get("kind") == kk or kk.replace("_", " ") in first
                                                    or bool(first & {str(x).lower() for x in (K.get(kk) or {}).get("synonyms") or []})))
@@ -4349,7 +4356,7 @@ def named_to_drawn(sp: dict) -> dict:
     for ph, v in moved.items():
         for w in re.findall(r"[a-z]+", ph.lower()):
             if w in ("the", "of", "by", "on", "in", "near", "beside", "left", "right", "centre", "center", "picture",
-                     "toward", "towards", "before", "at", "a", "an"):
+                     "toward", "towards", "before", "at", "a", "an") or w in GROUND_WORDS:
                 continue
             hit = [q["id"] for q in pieces if q["id"] != v and kind.get(q["id"]) not in FLOOR_KINDS and names(q, w)]
             if hit:
