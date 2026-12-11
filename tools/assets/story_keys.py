@@ -3263,6 +3263,10 @@ class Story:
                 # the set's plain dark walls came through; drawn wholly anew (1.0) the close shots lost their framing
                 # to the room's drawing and the sitting people stood (12-10, the sitting room's 30 keys at each)
                 run.update(strengths=[FACES_ST], strength_bg=FACES_BG, mask_people="faces")
+            elif drawn and os.environ.get("STORY_KEYS_FACES") != "0":
+                # ... and in the open, the land held at the open's share (guides.py FACES_OPEN): the same rough
+                # Trellis faces came through in a field's close shots (12-11)
+                run.update(strengths=[FACES_ST], strength_bg=SHEET_BG, mask_people="faces_open")
             hero = self.d(place) / "concept.png"
             if hero.exists() and not run["extra_refs"]:
                 run["extra_refs"] = [str(hero)]

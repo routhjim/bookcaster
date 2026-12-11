@@ -43,3 +43,16 @@ def test_side_on_as_facing():
     if G is None:
         return
     assert G.FACES["side"] == G.FACES["body"] and G.FACES["side_head"] == G.FACES["head"]
+
+
+def test_the_open_holds_its_land_at_the_opens_share():
+    if G is None:
+        return
+    import re
+    src = (Path(__file__).parents[1] / "assets/story_keys.py").read_text()
+    sheet_bg = float(re.search(r"^SHEET_BG = ([\d.]+)", src, re.M).group(1))
+    o = G.FACES_OPEN
+    assert o["bg"] == o["room"] == sheet_bg             # (the land drawn no harder than before)
+    assert o["st"] == G.FACES["st"] and o["head"] == G.FACES["head"] and o["body"] == G.FACES["body"]
+    for k in ("room", "body", "away", "away_head", "head", "side", "side_head"):
+        assert o["bg"] <= o[k] <= o["st"], k

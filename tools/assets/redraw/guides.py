@@ -55,6 +55,10 @@ HEADS_ROOM, HEADS_BODY = 0.45, 0.60   # what the room and a facing body are redr
 # two as one, and no profile swung round at the facing share (12-10). (story_keys.py FACES_ST, FACES_BG: st, bg)
 FACES = {"st": 0.92, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_head": 0.8, "head": 0.92,
          "side": 0.8, "side_head": 0.92}
+# "faces_open" (12-11): the same for a place in the open drawn from its sheet, its ground and far land held at the
+# open's share (story_keys.py SHEET_BG): redrawn as a room is, a forge yard's keys moved its hearth and door and hung
+# lanterns the set does not have (11-18). Bodies and heads as "faces"
+FACES_OPEN = dict(FACES, bg=0.5, room=0.5)
 HEADS = {"st": HEADS_ST, "bg": HEADS_BG, "room": HEADS_ROOM, "body": HEADS_BODY, "away": HEADS_BG,
          "away_head": HEADS_AWAY, "head": HEADS_ST, "side": HEADS_BODY, "side_head": HEADS_ST}
 REGION_PX = 0.06        # a person's own region (their LoRA, their words) reaches this far (frame widths) past them
@@ -459,7 +463,7 @@ def one_scene(sd: Path, dev, things=None, day=None):
             # With the whole body at the people's strength a key moved the tool and what it struck; with all of
             # it low the head kept the figure's own rough hair and face (11-18, seven shots at three strengths)
             rows = torch.arange(h, device=dev, dtype=torch.float32)[:, None].expand(h, w)
-            for mname, lv in (("heads", HEADS), ("faces", FACES)):
+            for mname, lv in (("heads", HEADS), ("faces", FACES), ("faces_open", FACES_OPEN)):
                 gv = lambda t, lv=lv: 255.0 * (t - lv["bg"]) / (lv["st"] - lv["bg"])     # noqa: E731
                 hd = torch.full_like(d, gv(lv["room"]))
                 for key, v in people.items():
