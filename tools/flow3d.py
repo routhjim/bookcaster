@@ -204,6 +204,16 @@ CHARLORA_PY = Path.home() / "tts-ab" / ".venv-charlora-igpu" / "bin" / "python"
 CONDITION_WORDS = {"torn", "ripped", "ragged", "tattered", "burnt", "burned", "scorched", "singed", "ash", "ashen",
                    "stained", "bloody", "bloodied", "muddy", "dirty", "filthy", "wet", "soaked", "dented", "melted",
                    "broken", "cracked", "grey", "gray", "sooty", "charred", "frayed", "worn"}
+# a sheet drawn as a cartoon face (12-11: Elsie, "a girl of about 12, rosy face, blue eyes" in a "festive
+# watercolor", came out a picture-book doll with huge eyes; her LoRA, figure and every key followed it, beside a
+# captain drawn as a real man). The book's style stays: only the face's proportions are asked about.
+CARTOON_ASK = ("Which describes how this face is drawn: (a) realistic, a real person's proportions, as in a portrait "
+               "painting; (b) stylised cute, as in a children's picture book, anime or a doll. Answer a or b.")
+# (12-11, 95 sheets of four books: "is this a cartoon face... yes or no" answered no for Elsie too; this asks the
+# judge to choose, and only Elsie read b)
+CARTOON_FIX = ("{name} is drawn with a real person's face and proportions, natural-sized eyes, as in a realistic "
+               "portrait painted in this style: not a cartoon, anime or doll face")
+SHEET_CHECK_V = 2       # a sheet passed under an older set of questions is asked again (once)
 AGE_TOL = (5, 10)        # |read - look| under 25 / older (10-21 calibration: the judge reads young adults as ~25;
                          # Edric "about 19" -> 25 fails, Maren "about 20" -> 25 passes)
 
@@ -251,8 +261,14 @@ def _sheet_verdicts(items) -> dict:
                  "gender": "Is this person a man or a woman? Answer man or woman."}
         if f.get("infant"):       # a baby: a number of years is no answer, and nobody reads a baby's sex
             ask_h = {"infant": "Is this a tiny baby, an infant under two years old? Answer yes or no."}
+        else:                     # (a baby's face is round and large-eyed: not asked)
+            ask_h["cartoon"] = CARTOON_ASK
+        if f.get("style_only"):
+            ask_h = {"cartoon": CARTOON_ASK} if "cartoon" in ask_h else {}
+            if not ask_h:
+                continue
         q.append({"id": j["id"] + "|h", "image": j["path"], "crop": [0, 0, 0.5, 1], "ask": ask_h})
-        if f.get("dress"):
+        if f.get("dress") and not f.get("style_only"):
             # the outfit's SHORT name (10-21: the planner's long "...worn over his original jerkin" text made the judge
             # answer no to a correct armour sheet; pose/background swamp a pixel diff vs the base sheet)
             # what DISTINGUISHES the outfit from the base look (10-21: "is she wearing a dress?" passed Maren's
@@ -271,6 +287,8 @@ def _sheet_verdicts(items) -> dict:
         raise SystemExit("sheet check: the vision judge gave no answers (see the vl_batch line above)")
     for j, f in items:
         fl, h, b = [], ans.get(j["id"] + "|h", {}), ans.get(j["id"] + "|b", {})
+        if j["id"] + "|h" not in {x["id"] for x in q}:      # (nothing to ask of it)
+            continue
         if not h:
             fails[j["id"]] = ["not checked: no judge answer"]
             continue
@@ -284,6 +302,8 @@ def _sheet_verdicts(items) -> dict:
                 fl.append(f"age: reads {m.group()}, look {f['age']:.0f}")
         if not f.get("infant") and f.get("gender") in ("man", "woman") and h.get("gender") and f["gender"] not in str(h["gender"]).lower():
             fl.append(f"gender: reads {h['gender']}, look {f['gender']}")
+        if str(h.get("cartoon", "")).strip(" (").lower().startswith("b"):
+            fl.append("style: a cartoon face")
         if f.get("dress"):
             key_ = "dress2" if b.get("dress2") else "dress"      # the distinguishing question decides when asked
             if b.get(key_) and not str(b[key_]).lower().startswith("yes"):
@@ -348,10 +368,25 @@ def check_sheets(plan, style, refs, log=print, tries: int = 2) -> dict:
     seed and the failing facts stated, up to `tries` times; the attempt with the fewest failures is kept.
     -> {job id: still failing facts} (also refs/sheet_checks.json)."""
     from tts_reader import video
-    items = [(j, f) for j, f in _sheet_facts(plan, style, refs) if Path(j["path"]).exists()]
+    ck = refs / "sheet_checks.json"
+    try:
+        passed = json.loads(ck.read_text()).get("passed") or {}
+    except (OSError, ValueError):
+        passed = {}
+    try:            # (a book's sheets checked before the pass record: those that passed are asked the new question
+        old_fail = None if passed else set(json.loads(ck.read_text()).get("failing") or {})    # only, not their
+    except (OSError, ValueError):                 # age again - a judge's age wobbles, and a redrawn sheet retrains
+        old_fail = None                           # its LoRA and figure)
+    items = [(j, {**f, **({"style_only": True} if old_fail is not None and j["id"] not in old_fail else {})})
+             for j, f in _sheet_facts(plan, style, refs)
+             if Path(j["path"]).exists() and passed.get(j["id"]) != _sheet_sig(j["path"])]
+    if not items:                                 # every sheet passed these questions as it stands now
+        return {}
     fails = _sheet_verdicts(items)
+    items = [(j, {k: v for k, v in f.items() if k != "style_only"}) for j, f in items]   # a redraw: all asked
     path_of = {j["id"]: j["path"] for j, _ in items}
     hist = {i: [(len(v), Path(path_of[i]).read_bytes())] for i, v in fails.items()}
+    born = {i: Path(path_of[i]).stat().st_mtime for i in fails}     # (the sheet's time, kept if it is kept)
     for k in range(1, tries + 1):
         if not fails:
             break
@@ -370,6 +405,8 @@ def check_sheets(plan, style, refs, log=print, tries: int = 2) -> dict:
                             if a_ < 21 else "a young adult, smooth youthful skin, no lines" if a_ < 30 else
                             "an elderly person, deeply lined face, white or grey hair" if a_ >= 60 else
                             f"clearly {a_:.0f}, neither younger nor older"))
+                    elif x.startswith("style"):
+                        fix.append(CARTOON_FIX.format(name=f["name"]))
                     elif x.startswith("gender"):
                         fix.append(f"{f['name']} is clearly a {f['gender']}")
                     elif x.startswith("outfit"):
@@ -391,12 +428,25 @@ def check_sheets(plan, style, refs, log=print, tries: int = 2) -> dict:
             if j["id"] in fails:
                 hist[j["id"]].append((len(now.get(j["id"], [])), Path(j["path"]).read_bytes()))
         fails = now
-    for i, h in hist.items():                     # keep the best attempt in place
-        best = min(h, key=lambda t: t[0])
-        Path(path_of[i]).write_bytes(best[1])
-    (refs / "sheet_checks.json").write_text(json.dumps({"failing": fails, "checked": len(items),
-                                                        "redrawn": sorted(hist)}, indent=1))
+    for i, h in hist.items():                     # keep the best attempt in place (rewritten only when it is not
+        best = min(h, key=lambda t: t[0])         # the one there: the LoRA and figure follow the sheet's file)
+        if Path(path_of[i]).read_bytes() != best[1]:
+            Path(path_of[i]).write_bytes(best[1])
+        if best[1] == h[0][1]:                    # the sheet as it was: its time too (a failed redraw put it back)
+            os.utime(path_of[i], (born[i], born[i]))
+        fails = {k: v for k, v in fails.items() if k != i} if best[0] == 0 else fails
+    for j, _ in items:
+        if j["id"] not in fails:
+            passed[j["id"]] = _sheet_sig(j["path"])
+    ck.write_text(json.dumps({"failing": fails, "checked": len(items), "redrawn": sorted(hist),
+                              "passed": passed}, indent=1))
     return fails
+
+
+def _sheet_sig(path) -> str:
+    """The question set and the sheet's own bytes: a sheet passed under these questions as it stands now."""
+    import hashlib
+    return f"{SHEET_CHECK_V}:{hashlib.sha1(Path(path).read_bytes()).hexdigest()[:16]}"
 
 
 PLACE_FITTINGS_FROM = 1880          # a period before this year has none of these fitted to its buildings

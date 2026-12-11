@@ -2728,6 +2728,21 @@ class Story:
         norm = lambda t: " ".join(str(t).split()).rstrip(". ").lower()      # noqa: E731
         return bool(built) and norm(built) != norm(self.person(name)["look"])
 
+    def _sheet_changed(self, name) -> bool:
+        """Whether the person's sheet is not the one their figure was made from (a sheet redrawn in place by the
+        sheet check: 12-11, Elsie's cartoon face). A figure made before the record kept the sheet's bytes: the
+        sheet written after the figure's record."""
+        rec, sheet = self._figure_rec(name), Path(str(self.person(name).get("sheet") or ""))
+        if rec is None or not sheet.is_file():
+            return False
+        if rec.get("sheet_sig"):
+            import hashlib
+            return rec["sheet_sig"] != hashlib.sha1(sheet.read_bytes()).hexdigest()[:16]
+        try:
+            return sheet.stat().st_mtime > (C.LIBRARY / "character" / self.cast[name] / "character.json").stat().st_mtime
+        except (KeyError, OSError):
+            return False
+
     def _clothed_due(self, name, w) -> bool:
         """Whether the figure must be made again because the drawing it was shaped from is unclothed. A figure made
         before the check is asked about once (its record then says)."""
@@ -2920,6 +2935,8 @@ class Story:
                 remake = "the drawing its figure was shaped from is UNCLOTHED; it is not staged, and is drawn and shaped again"
             elif self._built(name) and self._look_changed(name):
                 remake = "the look changed after the figure was made; the figure is drawn and shaped again"
+            elif self._built(name) and self._sheet_changed(name):
+                remake = "its sheet was drawn again after the figure was made; the figure is drawn and shaped again"
             elif self._built(name) and hair_lost(w):
                 remake = "its hair was left out of its figure as panes of glass; the figure is drawn and shaped again"
             elif self._built(name) and self._face_blank(name, w):

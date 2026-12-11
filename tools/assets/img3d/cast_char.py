@@ -185,6 +185,12 @@ def build_words(ch: dict) -> str:
     return BUILD_WORDS.get(str((ch.get("scores") or {}).get("build") or ""), "")
 
 
+def sheet_sig(path) -> str:
+    """The sheet a figure is made from, by its bytes (a sheet is redrawn in place under the same name)."""
+    import hashlib
+    return hashlib.sha1(Path(path).read_bytes()).hexdigest()[:16]
+
+
 def log(m):
     print(f"[cast {time.strftime('%H:%M:%S')}] {m}", flush=True)
 
@@ -1433,6 +1439,8 @@ def main():
                 "hide_hair": bool(((json.loads((combo / "report.json").read_text()).get("hair_kept") or {}).get("verts")))
                 and not a.whole,
                 "note": f"Made by cast_char.py from the sheet: {a.look}", "made_by": "cast_char.py",
+                # the sheet's own bytes: a sheet redrawn in place (flow3d.check_sheets) makes the figure again
+                "sheet_sig": sheet_sig(a.sheet),
                 "choices": {"preset": ch["base"], "grooms": ch["grooms"], "drawing": Path(drawing).name},
                 # the vision model's word on the drawing the figure was shaped from (clothed.py); None: never asked
                 "clothed": drawing_clothed(gate_p, drawing),
