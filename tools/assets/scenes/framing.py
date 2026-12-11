@@ -51,6 +51,11 @@ LIE_EL_DEG = 18.0                                  # a lying person is seen from
 LIE_CLOSE_EL_DEG = 50.0                            # a close on one: from well above, the face turned up to the camera
 LIE_CLOSE_UP_M = 1.4                               # ... and no higher over the head than a room's ceiling leaves
 LIE_FRAME_H_M = {"close": 0.65, "medium": 1.25}     # frame height: head and shoulders; head to the hips
+# a small body lying (a baby, a child): whatever holds it has sides, a cradle's or a manger's, so it is seen from as
+# high as a close on a sleeper at any framing, and a medium is sized by its own length, the whole of it and what it
+# lies in. From 18 degrees the manger's side hid half the baby, and the key drew an empty trough (12-11)
+SMALL_LYING_M = 1.2
+SMALL_LYING_FRAME_K = 1.6                          # ... its medium's frame height, as a share of its length
 
 
 def lay(subject, lie, toward=None):
@@ -101,16 +106,20 @@ def shot(subject, kind, focal_mm, res=(1152, 640), az=0.0, el=0.0, screen_x=0.5)
         # lying: the frame is sized in metres along the bed (a head's height in z says nothing here), aimed at the
         # head, the chest or the body's middle, from above the bed's side
         ex, cx, px = subject["eye_xy"], subject["chest_xy"], subject["pelvis_xy"]
+        small = float((subject["lying"] or {}).get("length_m") or 9.0) < SMALL_LYING_M
         if kind == "close":
             fh, xy = LIE_FRAME_H_M["close"], ex
         elif kind == "medium":
             fh, xy = LIE_FRAME_H_M["medium"], [(ex[0] + cx[0]) / 2, (ex[1] + cx[1]) / 2]
+            if small:
+                fh = min(fh, max(LIE_FRAME_H_M["close"], SMALL_LYING_FRAME_K * float(subject["lying"]["length_m"])))
+                xy = px
         else:
             fh, xy = subject["lying"]["length_m"] * (1 + 2 * FULL_MARGIN) * res[1] / res[0] * 1.3, px
         cz = subject["waist_z"]
         # (from 18 degrees a close showed a profile behind the cover's hem, a third of the face: every close on a
         # sleeper failed its face check, 11-14)
-        el = max(el, LIE_CLOSE_EL_DEG if kind == "close" else LIE_EL_DEG)
+        el = max(el, LIE_CLOSE_EL_DEG if kind == "close" or small else LIE_EL_DEG)
     elif kind == "close":
         fh = CLOSE_HEADS * head_h
         cz = eye - fh * (0.5 - CLOSE_EYE_LINE)
@@ -128,7 +137,8 @@ def shot(subject, kind, focal_mm, res=(1152, 640), az=0.0, el=0.0, screen_x=0.5)
     else:
         raise ValueError(f"unknown shot kind {kind!r}")
     dist = fh / 2 / math.tan(vfov(focal_mm, res) / 2)
-    if subject.get("lying") and kind == "close" and dist * math.sin(math.radians(el)) > LIE_CLOSE_UP_M:
+    if subject.get("lying") and (kind == "close" or el >= LIE_CLOSE_EL_DEG) and \
+            dist * math.sin(math.radians(el)) > LIE_CLOSE_UP_M:
         near = LIE_CLOSE_UP_M / math.sin(math.radians(el))      # nearer with a wider lens, the frame the same
         focal_mm, dist = round(focal_mm * near / dist, 1), near
     # direction from the subject to the camera: its facing turned by az, counter-clockwise in plan (the frame is

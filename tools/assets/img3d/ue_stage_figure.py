@@ -175,12 +175,16 @@ def measure(a, f):
         # (pitched flat, its head lies at the end away from its facing: the cameras saw its feet first, 12-02)
         head_xy = [cx - fx * 0.38 * L, cy - fy * 0.38 * L]
         eye_z, chin_z = top - 0.03, top - 0.13 * L
+        # (and framed as a body lying, by its length along its axis: measured as standing 0.55 m tall, a close on
+        # the manger's newborn sized its "head" and stood the lens at the manger's edge, 12-11; framing.py
+        # SMALL_LYING_M)
+        lying = {"axis": [round(-fx, 4), round(-fy, 4)], "length_m": round(L, 4)}
         # its face is up: it is seen from its side, the side toward the room's middle (the cameras stood at its feet)
         px, py = -fy, fx
         if px * -cx + py * -cy < 0:
             px, py = -px, -py
         fx, fy = px, py
-    beast = {}
+    beast = {"lying": lying} if f.get("lie") else {}
     if f.get("beast"):
         head_xy, eye_z, chin_z, beast = beast_head(lo, hi, fx, fy)
     out = {"feet_z": feet, "head_top_z": top, "eye_z": eye_z, "chin_z": chin_z, "waist_z": feet + 0.60 * H,
