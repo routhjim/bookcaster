@@ -33,6 +33,16 @@ SIDE = 1280                                          # the side the pictures are
 SEEN_ASK = ("Is there a {n} in this picture? Answer yes or no.")
 
 
+def moge_model(cls):
+    """MoGe-2 from the copy on disk when there is one: the hub's repo moved its model.pt away (12-11: 404), its ref
+    moved with it, and the load failed with the checkpoint cached; a stable was laid out from its plan, unmeasured."""
+    from pathlib import Path as _P
+    from huggingface_hub import constants
+    on_disk = sorted((q for q in _P(constants.HF_HUB_CACHE).glob("models--Ruicheng--moge-2-vitl-normal/snapshots/*/model.pt")
+                      if q.exists()), key=lambda q: q.stat().st_mtime)
+    return cls.from_pretrained(str(on_disk[-1]) if on_disk else "Ruicheng/moge-2-vitl-normal")
+
+
 def names_of(shows: list) -> list:
     """[(name, count)] of the drawing's reading: "Plastic stool; 1; near, left; ..." -> ("plastic stool", 1)."""
     out = []
@@ -146,7 +156,7 @@ def main(argv: list) -> int:
         dev = "cuda" if torch.cuda.is_available() else "cpu"
         im = Image.open(argv[1]).convert("RGB")
         im = im.resize((im.width // 2, im.height // 2))
-        m = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal").to(dev).eval()
+        m = moge_model(MoGeModel).to(dev).eval()
         with torch.no_grad():
             out = m.infer(torch.tensor(np.asarray(im) / 255, dtype=torch.float32, device=dev).permute(2, 0, 1))
         n = out["normal"].cpu().numpy()
