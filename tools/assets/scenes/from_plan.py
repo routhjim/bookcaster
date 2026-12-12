@@ -317,8 +317,17 @@ def water_things(set_spec: dict) -> list:
             if w and w.get("runs")]
 
 
+def covers_stage(t: dict, room: list) -> bool:
+    """A thing whose footprint covers every place a person may stand on the stage (bounds): the land round it, not a thing to stand clear of. A far
+    hill-top village's box reached over the field, no floor point was clear of it, and every shepherd in 28
+    shots was stood on one fallback spot (12-11)."""
+    c, hf = t.get("center") or [], t.get("half") or []
+    return len(c) >= 2 and len(hf) >= 2 and all(abs(sx * (room[0] / 2 - 0.35) - c[0]) <= hf[0] and abs(sy * (room[1] / 2 - 0.35) - c[1]) <= hf[1]
+                                                for sx in (-1, 1) for sy in (-1, 1))
+
+
 def clear_of_fixtures(p: list, things: list, r: float = 0.0) -> bool:
-    return not any(t["kind"] == "fixture" and abs(p[0] - t["center"][0]) < t["half"][0] + 0.25 + r
+    return not any(t["kind"] == "fixture" and not t.get("_land") and abs(p[0] - t["center"][0]) < t["half"][0] + 0.25 + r
                    and abs(p[1] - t["center"][1]) < t["half"][1] + 0.25 + r for t in things)
 
 
@@ -1087,7 +1096,7 @@ def reach_place(tgt: dict, his: list, things: list, room: list, gap: float = 0.5
     for side, sx in (("l", 1.0), ("r", -1.0)):
         p = [tgt["position"][0] + sx * left[0] * gap + f[0] * 0.3, tgt["position"][1] + sx * left[1] * gap + f[1] * 0.3]
         bad = abs(p[0]) > W or abs(p[1]) > D or any(
-            t["kind"] == "fixture" and abs(p[0] - t["center"][0]) < t["half"][0] + 0.2
+            t["kind"] == "fixture" and not t.get("_land") and abs(p[0] - t["center"][0]) < t["half"][0] + 0.2
             and abs(p[1] - t["center"][1]) < t["half"][1] + 0.2 for t in things)
         cand = (bad, math.dist(p, his), [round(p[0], 3), round(p[1], 3)], side)
         best = cand if best is None or cand[:2] < best[:2] else best
@@ -1250,6 +1259,9 @@ def main():
     set_named = json.loads(np_path.read_text()) if np_path.exists() else {}
     set_spec_ = json.loads((set_dir / "spec.json").read_text())
     room = set_spec_["size_m"]
+    for t_ in things:                              # (the land round the stage: nobody is kept clear of it)
+        if t_["kind"] == "fixture" and covers_stage(t_, room):
+            t_["_land"] = True
     STAGE_DIR[:] = stage_dir(set_spec_)            # (a place built from one picture: its people stand across it)
     things += water_things(set_spec_)              # (a place in the open's water: nobody is stood in it)
     walled = bool(set_spec_.get("structure"))       # (a place in the open has none: no walls round its stage)
