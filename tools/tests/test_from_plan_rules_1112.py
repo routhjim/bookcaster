@@ -192,6 +192,18 @@ def test_the_shots_subject_is_the_speaker_else_the_first_person_listed(lib, tmp_
     assert c3["subject"] == "a" and c3["line_subject"] == "a"         # named first in the line
 
 
+def test_a_shot_of_one_person_whose_line_names_nobody_is_about_them(lib, tmp_path, monkeypatch):
+    # (a girl alone with a candle, her line "a candle is in the figure's hand": about nobody, the face rule passed
+    # her by and she showed the back of her head, 12-11)
+    shots = {"quiet-1": OPEN,
+             "action-2": shot("action", [person(A, "standing", "near the desk", "")], action="A candle is in the hand."),
+             "action-3": shot("action", [person(A, "standing", "near the desk", ""), person(B, "standing", "", "")],
+                              action="A candle is in the hand.")}
+    specs, _ = run(tmp_path, monkeypatch, shots)
+    assert cam_of(specs, "action-2")[1]["line_subject"] == "a"
+    assert cam_of(specs, "action-3")[1]["line_subject"] is None        # two people: the line picks, not the list
+
+
 # ------------------------------------------------------------------ actions: start posture, where a move ends
 def test_an_action_key_shows_the_start_posture(lib, tmp_path, monkeypatch):
     rise = shot("action", [person(B, "standing", "by the window", f"toward {A}")], action=f"{B} stands up.",
