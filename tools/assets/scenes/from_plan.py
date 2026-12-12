@@ -1693,6 +1693,11 @@ def main():
                                    line.find((look_phrase_of(look_txt.get(nm, ""), cast.get(nm)) or "\0").lower()))
                        if i >= 0] or [10 ** 6]) for nm, k_ in names.items() if k_ in state}
         line_subj = min(at, key=at.get) if at and min(at.values()) < 10 ** 6 else None
+        # a shot of one person alone whose line names nobody ("a candle is in the figure's hand"): it is about them.
+        # Taken as about nobody, the face rule passed it by, and a girl alone with a candle showed the camera the
+        # back of her head in eight of her ten shots of that kind (12-11)
+        if line_subj is None and not spk and listed and len(listed) == 1 and listed[0] in state:
+            line_subj = listed[0]
         # an action shot's subject turning toward a named thing: that thing is in the frame (04:58: he turned to
         # the desk with the desk behind the camera and a round table in view; the video walked him to the table)
         ft = (state.get(line_subj) or {}).get("facing_thing") if sh.get("kind") == "action" and line_subj else None
