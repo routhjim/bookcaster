@@ -68,10 +68,20 @@ SCALE_VOICES = 3             # tall or taller, a door at DOOR_M among them) only
 #                              the middle one: a single misjudged thing once shrank a whole place to 0.6 of itself
 
 
+def moge_model(cls):
+    """MoGe-2 from the copy on disk when there is one: the hub's repo moved its model.pt away (12-11: 404), its ref
+    moved with it, and the load failed with the checkpoint cached; a stable was laid out from its plan, unmeasured."""
+    from pathlib import Path as _P
+    from huggingface_hub import constants
+    on_disk = sorted((q for q in _P(constants.HF_HUB_CACHE).glob("models--Ruicheng--moge-2-vitl-normal/snapshots/*/model.pt")
+                      if q.exists()), key=lambda q: q.stat().st_mtime)
+    return cls.from_pretrained(str(on_disk[-1]) if on_disk else "Ruicheng/moge-2-vitl-normal")
+
+
 def infer(image: np.ndarray, device: str):
     import torch
     from moge.model.v2 import MoGeModel
-    model = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal").to(device).eval()
+    model = moge_model(MoGeModel).to(device).eval()
     t = torch.tensor(image / 255, dtype=torch.float32, device=device).permute(2, 0, 1)
     out = model.infer(t)
     pts, mask = out["points"].cpu().numpy(), out["mask"].cpu().numpy()

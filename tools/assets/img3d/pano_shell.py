@@ -37,6 +37,16 @@ GLASS_REGION = {"name": "pane", "material": "glass", "hsv": [[0.62, 0.70], [0.9,
 VIEW_PX = 512               # the side of each view the panorama is split into for the depth model
 
 
+def moge_model(cls):
+    """MoGe-2 from the copy on disk when there is one: the hub's repo moved its model.pt away (12-11: 404), its ref
+    moved with it, and the load failed with the checkpoint cached; a stable was laid out from its plan, unmeasured."""
+    from pathlib import Path as _P
+    from huggingface_hub import constants
+    on_disk = sorted((q for q in _P(constants.HF_HUB_CACHE).glob("models--Ruicheng--moge-2-vitl-normal/snapshots/*/model.pt")
+                      if q.exists()), key=lambda q: q.stat().st_mtime)
+    return cls.from_pretrained(str(on_disk[-1]) if on_disk else "Ruicheng/moge-2-vitl-normal")
+
+
 def depth_of(image: np.ndarray, device: str, with_mask: bool = False):
     """The panorama's distance map in metres (H x W); with_mask: (distance, where the depth model found a
     surface)."""
@@ -46,7 +56,7 @@ def depth_of(image: np.ndarray, device: str, with_mask: bool = False):
     from moge.model.v2 import MoGeModel
     from moge.utils.panorama import get_panorama_cameras, merge_panorama_depth, split_panorama_image
     h, w = image.shape[:2]
-    model = MoGeModel.from_pretrained("Ruicheng/moge-2-vitl-normal").to(device).eval()
+    model = moge_model(MoGeModel).to(device).eval()
     ext, intr = get_panorama_cameras()
     views = split_panorama_image(image, ext, intr, VIEW_PX)
     dist, masks = [], []
