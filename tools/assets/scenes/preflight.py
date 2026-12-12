@@ -58,6 +58,13 @@ def words_why(set_dir, things: list) -> list:
     return out
 
 
+def covers_stage(t: dict, room: list) -> bool:
+    """A thing whose footprint covers the whole stage (scenes/from_plan.py covers_stage): the land round it."""
+    c, hf = t.get("center") or [], t.get("half") or []
+    return len(c) >= 2 and len(hf) >= 2 and all(abs(sx * (room[0] / 2 - 0.35) - c[0]) <= hf[0] and abs(sy * (room[1] / 2 - 0.35) - c[1]) <= hf[1]
+                                                for sx in (-1, 1) for sy in (-1, 1))
+
+
 def _in_box(p, t, m=0.0) -> bool:
     c, h = t["center"], t["half"]
     return abs(p[0] - c[0]) < h[0] + m and abs(p[1] - c[1]) < h[1] + m
@@ -132,6 +139,11 @@ def check(specs_dir, set_dir, pass_p=None, people=()) -> list:
         things = []
         out.append("the set cannot be read: nothing checked against it")
     out += words_why(set_dir, things)
+    try:                                   # (the land round the stage, a box over the whole of it: nobody is inside it)
+        room = json.loads((Path(set_dir) / "spec.json").read_text())["size_m"]
+        things = [t for t in things if not (t.get("kind") == "fixture" and covers_stage(t, room))]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
     for f in sorted(Path(specs_dir).glob("pl_g*.json")):
         try:
             out += spec_why(json.loads(f.read_text()), things, set(people))
