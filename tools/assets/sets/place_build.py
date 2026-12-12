@@ -5391,7 +5391,16 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
         if lm:
             out["marks"] = list(out.get("marks") or []) + lm
             ss["named_places"].update(ln)
+    # a place the plan names at a piece that was not made (left out: no picture of it, no shape) is the floor where
+    # it would have stood. Held to nothing, one unmade broom on a stable's back wall stopped the whole stable, and
+    # none of its 46 shots was staged (12-11)
+    unmade = {p.get("id") for p in res["pieces"] if p["status"] != "library"}
+    on_floor = [ph for ph, v in ss["named_places"].items()
+                if not v and (spec.get("named_places") or {}).get(ph) in unmade]
+    for ph in on_floor:
+        ss["named_places"][ph] = "floor"
     report = {"pieces": res["summary"], "left_out": [p for p in res["pieces"] if p["status"] != "library"],
+              **({"places_on_floor": on_floor} if on_floor else {}),
               "layout_ok": lay["ok"], "unmet": lay["unmet"], "status": lay.get("status"),
               "ladder": lay.get("ladder"), "dropped": lay.get("dropped"), "reask": lay.get("reask"), "checks": L.check_layout(lay, spec),
               "named_places": ss["named_places"], **({"world": staged} if staged else {}),
