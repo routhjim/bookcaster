@@ -244,7 +244,8 @@ def words_of(spec: dict) -> str:
 
 def spot_ids(spec: dict) -> list:
     s = spec.get("sheet", spec)
-    return [p["id"] for p in s.get("pieces") or [] if p.get("id")]
+    # (a far-off piece is the land's, never given a spot on the stage: WP.far_off)
+    return [p["id"] for p in s.get("pieces") or [] if p.get("id") and not WP.far_off(p)]
 
 
 def beasts_of(spec: dict) -> dict:

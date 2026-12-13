@@ -954,7 +954,7 @@ FLAT_DRAWN_WORDS = ("The very {kind} that lies on the floor in the reference pic
 FLAT_FROM_CUT = False
 FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
-DEPTH_REV = 2              # 1: the back wall where the far points pile up, not past an open doorway
+DEPTH_REV = 3              # 1: the back wall where the far points pile up, not past an open doorway; 3: the front wall before the nearest seen floor (12-13)
 
 
 def fits_changed(had: dict, have: dict, todo: dict) -> bool:
@@ -1125,6 +1125,34 @@ def keep_looks(before: dict, spec: dict) -> int:
             else:
                 p.pop(k, None)
     return n
+
+
+def keep_pieces(before: dict, spec: dict) -> list:
+    """A place keeps the things it was built with when its spec is asked again for new shots (after keep_looks):
+    each piece of the spec before that the new one has not got (no piece with its look) is carried into it, named by
+    no phrase, unless it is far land (WP.far_off). Asked again when the song's shots were planned anew (12-11),
+    Savior's fields lost its animal pen and gate and was given one thing, a distant village; its world was planned
+    again round that and nothing of the fold its drawing has was left in its shots. A carried piece the drawing does
+    not show is left out by the set as any unnamed one is (place_build.left_unseen). -> the looks carried."""
+    if before.get("sheet", before).get("period_words") != spec.get("sheet", spec).get("period_words"):
+        return []
+    s = spec.get("sheet", spec)
+    old = [p for p in (before.get("sheet", before).get("pieces") or []) if isinstance(p, dict) and p.get("look")]
+    new = [p for p in (s.get("pieces") or []) if isinstance(p, dict)]
+    looks = {str(p.get("look")) for p in new}
+    sys.path.insert(0, str(HERE / "sets")) if str(HERE / "sets") not in sys.path else None
+    import world_parts as _WP_
+    ids = [int(m.group(1)) for p in new for m in [re.fullmatch(r"p(\d+)", str(p.get("id") or ""))] if m]
+    nxt, out = max(ids, default=0) + 1, []
+    for o in old:
+        if str(o["look"]) in looks or _WP_.far_off(o):
+            continue
+        new.append(dict(o, id=f"p{nxt}", phrases=[], _kept=True))
+        nxt += 1
+        out.append(str(o["look"])[:40])
+    if out:
+        s["pieces"] = new
+    return out
 
 
 class Story:
@@ -1367,6 +1395,9 @@ class Story:
         kept = keep_looks(before, sp)
         if kept:
             log(f"{place}: {kept} piece(s) keep the look they were first given")
+        carried = keep_pieces(before, sp)
+        if carried:
+            log(f"{place}: kept {len(carried)} piece(s) it was built with: {carried}")
         (d / "place_spec.json").write_text(json.dumps(sp, indent=1))
         return True
 

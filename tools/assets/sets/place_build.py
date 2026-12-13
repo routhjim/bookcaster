@@ -222,9 +222,12 @@ def dress(ss: dict, layout: dict, spec: dict, kit: dict) -> dict:
         # fifth of the picture where its drawing has a tenth, 12-05)
         ax = ((spec.get("_sheet_cam") or {}).get("camera") or {}).get("axes")
         fwd = [float(ax[0][2]), float(ax[1][2]), float(ax[2][2])] if ax and len(ax) == 3 else [0.0, 1.0, 0.0]
-        cams.append({"name": "wide_eye", "position": [round(float(eye[0]), 3), round(float(eye[1]), 3),
+        # (an eye that stands back from the room, its drawing a cut-away view: the camera at the room's front wall,
+        # looking as the eye looks, 12-13 concept_depth.seen_front)
+        ey_ = max(float(eye[1]), -D / 2 + 0.3) if not stage else float(eye[1])
+        cams.append({"name": "wide_eye", "position": [round(float(eye[0]), 3), round(ey_, 3),
                                                       round(float(eye[2]), 3)],
-                     "target": [round(float(eye[0]) + 5.0 * fwd[0], 3), round(float(eye[1]) + 5.0 * fwd[1], 3),
+                     "target": [round(float(eye[0]) + 5.0 * fwd[0], 3), round(ey_ + 5.0 * fwd[1], 3),
                                 round(float(eye[2]) + 5.0 * fwd[2], 3)],
                      "focal_mm": round(18.0 / math.tan(math.radians(max(20.0, min(100.0, hf)) / 2)), 1),
                      # (shot without the figure for scale: the drawing has none, and this view is set beside it and
@@ -3363,6 +3366,26 @@ def not_in_the_way(pieces: list, fit: dict | None) -> list:
 FIT_IOU_LEAST = 0.2     # a drawn thing's model on less of its outline than this is no fit of it
 
 
+FIT_OFF_MOST_M = 0.5     # a model this far off its drawn outline is no fit of it
+FIT_BELOW_MOST_M = 0.3   # ... nor one this far under the floor
+
+
+def good_fits(fit: dict | None) -> dict | None:
+    """The fit with every thing whose model is no fit of its drawing left out, whatever piece it is: on less than
+    FIT_IOU_LEAST of its outline, more than FIT_OFF_MOST_M off it, or sunk under the floor. Until 12-13 only the
+    drawing's own things were held to it: the stable's gate, a plan piece, was fitted on none of its outline 2.5 m
+    under the floor and stood as a partition across the room. A piece whose fit is left out stands by the plan (a
+    story piece) or is left out (fitted_or_out: a drawn one)."""
+    th = (fit or {}).get("things") or {}
+    bad = {k for k, t in th.items() if float(t.get("iou") or 0.0) < FIT_IOU_LEAST
+           or float(t.get("off_m") or 0.0) > FIT_OFF_MOST_M or float(t.get("z") or 0.0) < -FIT_BELOW_MOST_M}
+    for k in sorted(bad):
+        t = th[k]
+        print(f"fit: {k} is no fit of its drawing (on {float(t.get('iou') or 0):.2f} of its outline, "
+              f"{float(t.get('off_m') or 0):.2f} m off, at {float(t.get('z') or 0):.2f} m): not stood by it", file=sys.stderr)
+    return dict(fit, things={k: t for k, t in th.items() if k not in bad}) if bad else fit
+
+
 def fitted_or_out(pieces: list, fit: dict | None) -> list:
     """In a room stood by its drawing's things, a thing of the drawing's own that has no fit (its model was not
     made, or found no place on its outline) is left out, and said: stood by its box's measure, with whatever of
@@ -4126,6 +4149,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     if depth and len([k for k in (depth.get("things") or {}) if k.startswith("spec:")]) < MEASURED_LEAST:
         depth = None
     least = kind_least(sp.get("sheet", sp).get("kind"))
+    fit = good_fits(fit)
     fit = flat_on_wall(fit, depth)          # (before any rescaling: the fit and the measure in one frame)
     ks = said_scale(depth, fit) if depth else None
     if depth and ks is not None:
@@ -5442,6 +5466,8 @@ def main():
     a = sys.argv[1:]
     spec = json.loads(Path(a[0]).read_text())
     spec = spec.get("sheet", spec)
+    import world_parts as _WP_
+    spec = _WP_.without_far(spec) if spec.get("kind") == "outdoors" else spec
     spec = with_beds(spec)
     if "--style" in a:                                 # the book's art style: what its pieces are drawn in
         spec["_style"] = Path(a[a.index("--style") + 1]).read_text().strip().rstrip(".")
