@@ -1047,6 +1047,16 @@ def frame_open(style: str = "") -> str:
     return f"A frame from a period story, painted as {sty[0].lower() + sty[1:]}; real proportions and faces, not a cartoon."
 
 
+STANDING = "; standing there"
+
+
+def room_bare(room: str, cut: str = "") -> str:
+    """The place's words without its list of what stands there ("...; standing there: a cradle (...); a bucket"),
+    or, with cut and no such list, up to the first cut mark (a room's list after its first colon)."""
+    r = room.split(STANDING)[0] if STANDING in room else room.split(cut)[0] if cut else room
+    return r.rstrip(" .;")
+
+
 def image_prompt(kind: str, ppl: list, wear: str, room: str, trigger: str, things: str = "",
                  wear_back: str | None = None, with_body: bool = False, cast: dict | None = None,
                  look: str = "", speaker: str | None = None, shot: dict | None = None, facts: bool = False,
@@ -1062,9 +1072,12 @@ def image_prompt(kind: str, ppl: list, wear: str, room: str, trigger: str, thing
         # only "In the open air, <period>" was left of them; what stands there is named by the frame's things)
         # (with none of them in the frame, what stands in the place is not said at all: a close shot of a man, told
         # of the place's boulder, was drawn with a head of rough stone, 11-18)
-        (room.split('; standing there')[0].rstrip('.') + "." if outdoors and not things else f"The room: {room}" if not things
-         else f"{room.split('; standing there')[0].rstrip('.')}. {things.replace(', as in Picture 1', '')}" if outdoors
-         else f"{room.split(':')[0].rstrip('.')}. {things.replace(', as in Picture 1', '')}"),
+        # (a room's own list of what stands in it is not said either when none of it is in the frame: told "standing
+        # there: a cradle (manger ...)" in a close shot looking away from it, the drawing put an empty manger behind
+        # the speaker; the manger in the frame comes with the baby the set laid in it, 12-13)
+        (room_bare(room) + "." if outdoors and not things else f"The room: {room_bare(room)}." if not things
+         else f"{room_bare(room)}. {things.replace(', as in Picture 1', '')}" if outdoors
+         else f"{room_bare(room, ':')}. {things.replace(', as in Picture 1', '')}"),
         look or "Real skin and hair, woven cloth with natural folds, natural light, film grain."] if x)
 
 
