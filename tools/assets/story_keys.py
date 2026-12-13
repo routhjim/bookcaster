@@ -369,6 +369,43 @@ def surface_prompt(part: str, said: str) -> str:
             f"no corner, no skirting, no shadows, no perspective, no text.")
 
 
+def lay_tile(place, k, f, tile) -> bool:
+    """A surface drawn alone (f) laid as a seamless tile: its light evened, mirrored two by two so each edge meets its
+    own mirror (no seam in the repeat). One too uneven to be a bare surface (something drawn on it) is not laid."""
+    from PIL import Image, ImageOps
+    im, spread = even_surface(Image.open(f).convert("RGB"))
+    if spread > SURFACE_UNEVEN:
+        log(f"{place}: its {k} drawn as a surface is uneven ({spread:.2f}: something on it): not worn")
+        tile.unlink(missing_ok=True)
+        return False
+    w, h = im.size
+    out = Image.new("RGB", (2 * w, 2 * h))
+    out.paste(im, (0, 0))
+    out.paste(ImageOps.mirror(im), (w, 0))
+    out.paste(ImageOps.flip(im), (0, h))
+    out.paste(ImageOps.flip(ImageOps.mirror(im)), (w, h))
+    out.save(tile)
+    return True
+
+
+def material_prompt(words: str, on: list) -> str:
+    """The words a material built in the open is drawn alone by, the place's drawing beside them as the reference."""
+    of = ", ".join(on[:3])
+    return (f"The surface of the {words}{' of the ' + of if of else ''} in the reference picture, alone: a flat view "
+            f"of about two metres of that same surface, seen straight on, filling the whole frame edge to edge. The "
+            f"same material, the same colours and as dark as it is in the reference picture, evenly lit, as light at "
+            f"its edges as in its middle. Only that bare surface, with nothing on it or before it: no objects, no "
+            f"plants, no window, no door, no corner, no edge, no sky, no shadows, no perspective, no text.")
+
+
+# the materials built in the open that are drawn from the place's drawing (sheet_materials): what walls, buildings,
+# roofs and cloth are made of. Not the land's (coloured from the drawing's own pixels), nor a lamp's glow, nor what
+# a beast or a sheaf is (those are pieces made from their own pictures)
+DRAWN_MATERIALS = {"planks", "timber", "painted_timber", "tarred_timber", "stone", "plaster", "brick", "slate",
+                   "tile", "thatch", "canvas", "rough_wall"}
+MATERIALS_DRAWN_MOST = 5           # this many of them a place, the most built of first
+
+
 SURFACE_UNEVEN = 0.55      # a drawn surface whose sixteen parts differ by more than this share of its middle light
                            # is no surface (something lies on it): not worn
 
@@ -1683,28 +1720,71 @@ class Story:
                  "refs": [str(sheet)], "prompt": surface_prompt(k, WLD.said_statement(said, k))}) + "\n"
                 for k, f in todo.items()))
             draw_jobs([jf], f"surfaces_{self.places[place]['slug']}", d)
-        from PIL import Image, ImageOps
         for k, f in want.items():
             tile = sw / f"{k}_tile.png"
             if not f.exists():
                 tile.unlink(missing_ok=True)       # (not drawn: the cut patch, as before)
                 continue
-            # laid mirrored two by two: each edge meets its own mirror, no seam in the repeat
-            im, spread = even_surface(Image.open(f).convert("RGB"))
-            if spread > SURFACE_UNEVEN:
-                log(f"{place}: its {k} drawn as a surface is uneven ({spread:.2f}: something on it): its cut patch is worn")
-                tile.unlink(missing_ok=True)
-                continue
-            w, h = im.size
-            out = Image.new("RGB", (2 * w, 2 * h))
-            out.paste(im, (0, 0))
-            out.paste(ImageOps.mirror(im), (w, 0))
-            out.paste(ImageOps.flip(im), (0, h))
-            out.paste(ImageOps.flip(ImageOps.mirror(im)), (w, h))
-            out.save(tile)
+            lay_tile(place, k, f, tile)
         got = [k for k in want if (sw / f"{k}_tile.png").exists()]
         if got:
             log(f"{place}: its {' and '.join(got)} drawn as surface(s) from its drawing")
+
+    def sheet_materials(self, place) -> None:
+        """A world in the open: each material its plan builds most of (walls, huts, roofs, cloth: DRAWN_MATERIALS),
+        drawn alone as a flat surface from the place's drawing and laid as a seamless tile,
+        world_sheet_swatches/mat_<material>_tile.png, which the set's solids of it wear (sets/place_build.py
+        solid_world_stage), as a room's walls and floor wear theirs (sheet_surfaces). (In their kit's flat colour, a
+        sheepfold's drystone walls and two stone huts stood smooth pink boxes, 12-13.) Drawn once a sheet."""
+        d = self.d(place)
+        sheet, wp, sw = d / "world_sheet.png", d / "world_plan.json", d / "world_sheet_swatches"
+        if not (sheet.exists() and wp.exists()):
+            return
+        plan = json.loads(wp.read_text())
+        if plan.get("inside"):
+            return
+        sys.path.insert(0, str(HERE / "sets")) if str(HERE / "sets") not in sys.path else None
+        import world_parts as _WP_
+        try:
+            w = _WP_.build(plan)
+        except Exception as exc:          # (a plan that cannot be built here is not drawn for)
+            log(f"{place}: its materials were not drawn ({type(exc).__name__}: {str(exc)[:100]})")
+            return
+        own = plan.get("materials") or {}
+        area, on = {}, {}
+        for e in w["structure"]:
+            m = str(e.get("material") or "")
+            base = m if m in DRAWN_MATERIALS else str((own.get(m) or {}).get("like") or "")
+            sz = [float(v) for v in e.get("size_m") or []]
+            if base not in DRAWN_MATERIALS or not sz:
+                continue
+            a = 2 * (sz[0] + sz[1]) * sz[2] + sz[0] * sz[1] if len(sz) >= 3 else sz[0] * sz[1] if len(sz) == 2 else sz[0]
+            area[m] = area.get(m, 0.0) + a
+            nm = re.sub(r"(_(roof|gable|north|south|east|west|\d+))+$", "", str(e.get("name") or "")).replace("_", " ")
+            if nm and nm not in on.setdefault(m, []):
+                on[m].append(nm)
+        most = sorted(area, key=lambda m: -area[m])[:MATERIALS_DRAWN_MOST]
+        if not most:
+            return
+        words = {m: _WP_.MATERIAL_WORDS.get(m) or _WP_.MATERIAL_WORDS.get(str((own.get(m) or {}).get("like") or ""), m)
+                 for m in most}
+        mark = {m: hashlib.sha1(sheet.read_bytes()[:65536] + f"material {SURFACE_REV} {m} {words[m]}".encode()).hexdigest()[:10]
+                for m in most}
+        want = {m: sw / f"mat_{m}_drawn_{mark[m]}.png" for m in most}
+        todo = {m: f for m, f in want.items() if not f.exists()}
+        if todo:
+            sw.mkdir(parents=True, exist_ok=True)
+            jf = d / "sheet_materials.jsonl"
+            jf.write_text("".join(json.dumps(
+                {"id": f"material_{self.places[place]['slug']}_{m}", "seed": 7, "path": str(f), "size": [1024, 1024],
+                 "refs": [str(sheet)], "prompt": material_prompt(words[m], on.get(m) or [])}) + "\n"
+                for m, f in todo.items()))
+            draw_jobs([jf], f"materials_{self.places[place]['slug']}", d)
+        got = [m for m, f in want.items() if f.exists() and lay_tile(place, m, f, sw / f"mat_{m}_tile.png")]
+        for m in set(most) - set(got):
+            (sw / f"mat_{m}_tile.png").unlink(missing_ok=True)
+        if got:
+            log(f"{place}: its {', '.join(got)} drawn as surface(s) from its drawing")
 
     def step_concept(self, place):
         d = self.d(place)
@@ -2236,6 +2316,7 @@ class Story:
         # from plain solids, as every piece was for a while (STORY_SOLID_PIECES=1: solids first again)
         if REAL_PROPS:
             (d / "solid_pieces.json").unlink(missing_ok=True)
+            self.sheet_materials(place)
             self.sheet_props(place)
             self.flat_pieces(place)
             self._build(place, "--emit", d / "place_spec_c.json")
@@ -2299,17 +2380,26 @@ class Story:
         self.wide_check(place)
         return True
 
+    def eye_stills(self, place) -> list:
+        """The set's stills to measure against its drawing: its drawing-eye still, or, for a set with none (a world
+        in the open, not measured from its drawing), its wide stills together. (Without, an open field at night was
+        never measured: its ground stood lit as by day under a black sky while its drawing is dark and firelit,
+        12-13.)"""
+        ue = self.set_dir(place) / "ue"
+        eye = sorted(ue.glob("*_wide_eye.png"))
+        return eye[:1] or sorted(q for q in ue.glob("*_wide_[0-9].png"))
+
     def light_off(self, place) -> float | None:
         """By how many stops the set's drawing-eye still is lighter than the place's drawing (sets/set_match.py
         ev_off), or None where there is nothing to compare."""
-        eye = next(iter(sorted((self.set_dir(place) / "ue").glob("*_wide_eye.png"))), None)
+        eyes = self.eye_stills(place)
         sheet = self.d(place) / "world_sheet.png"
-        if not eye or not sheet.exists():
+        if not eyes or not sheet.exists():
             return None
         try:
             sys.path.insert(0, str(HERE / "sets"))
             import set_match as SM
-            return SM.ev_off(sheet, eye)
+            return round(sum(SM.ev_off(sheet, e) for e in eyes) / len(eyes), 2)
         except Exception as exc:             # (a measure that cannot be made changes nothing)
             log(f"{place}: its set's light was not measured ({type(exc).__name__}: {str(exc)[:100]})")
             return None
@@ -2349,12 +2439,12 @@ class Story:
     def colour_off(self, place) -> float | None:
         """How much warmer the set's drawing-eye still is than the place's drawing: its middle red over its middle
         blue, over the drawing's (1.0: as warm), or None where there is nothing to compare."""
-        eye = next(iter(sorted((self.set_dir(place) / "ue").glob("*_wide_eye.png"))), None)
+        eyes = self.eye_stills(place)
         sheet = self.d(place) / "world_sheet.png"
-        if not eye or not sheet.exists():
+        if not eyes or not sheet.exists():
             return None
         try:
-            return warmth(eye) / warmth(sheet)
+            return sum(warmth(e) for e in eyes) / len(eyes) / warmth(sheet)
         except Exception as exc:             # (a measure that cannot be made changes nothing)
             log(f"{place}: its set's colour was not measured ({type(exc).__name__}: {str(exc)[:100]})")
             return None
