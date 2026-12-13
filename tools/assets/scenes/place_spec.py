@@ -814,6 +814,10 @@ def crowd_size(place: str, spec: dict, psg: str, url: str, cache: Path) -> tuple
         # (a handful of others is the answer's guess when neither the passage nor the set sheet has anyone else
         # there: guessed, a stable was given "a few other shepherds" who walked into its shots, 12-01)
         return "none", ""
+    if size == "none" and str(spec.get("_director_crowd") or "").strip():
+        # (... and the director's own sheet standing people there is not overruled by a passage that does not say
+        # so: a song's lines sung on deck name no one, and the whole crew of its chorus stood nowhere, 12-13)
+        return "few", str(spec["_director_crowd"]).strip()
     return size, who
 
 
