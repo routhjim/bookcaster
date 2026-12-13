@@ -295,6 +295,29 @@ def across(p: list, others: list) -> bool:
     return True
 
 
+FACE_ROOM_M = 2.2          # someone working at a thing: a camera on their face stands about this far before it
+FACE_ROOM_COST = 2.0       # ... a mark with no floor there (or, on a stage of one picture, turned from its cameras)
+
+
+def face_room_cost(p: list, target: list, room: list) -> float:
+    """What a mark at a thing costs when the person stands turned to the thing and their face is wanted: their face
+    looks over the thing, so a camera on it stands FACE_ROOM_M beyond them that way; none can where that is off the
+    floor, nor, on a stage of one picture (STAGE_DIR), where they are turned away from the side its cameras stand
+    on. (A girl at a table at the deck's end faced the sea, and in six shots about her every camera on her face
+    stood over the water: every key showed her back, 12-12.)"""
+    u = [target[0] - p[0], target[1] - p[1]]
+    n = math.hypot(*u)
+    if n < 1e-6:
+        return 0.0
+    u = [u[0] / n, u[1] / n]
+    W, D = bounds(room, 0.0, True)
+    c = [p[0] + FACE_ROOM_M * u[0], p[1] + FACE_ROOM_M * u[1]]
+    cost = FACE_ROOM_COST if (abs(c[0]) > W or abs(c[1]) > D) else 0.0
+    if STAGE_DIR and u[0] * STAGE_DIR[0] + u[1] * STAGE_DIR[1] > 0.0:
+        cost += FACE_ROOM_COST
+    return cost
+
+
 def bounds(room: list, own_r: float = 0.0, walls: bool = True) -> tuple:
     """How far from the middle a placed middle may go: inside the walls by 0.35 m and, with walls, by a creature's
     reach too. A place in the open has no walls: a creature's body may reach past the stage's edge onto the ground
@@ -364,7 +387,7 @@ def before(p: list, target: list, front, off: float = 0.0) -> bool:
 
 def free_marks(target: list, others: list, things: list, room: list, near=(0.6, 1.6), n: int = 12,
                own_r: float = 0.0, fix_r: float | None = None, walls: bool = True, front=None,
-               front_off: float = 0.0) -> list:
+               front_off: float = 0.0, faces: bool = False) -> list:
     """Every allowed mark for a place given only as a relation or a region ("beside him", "near the desk"): free
     floor points within the place's reach, best first (free_mark's order); the camera rules choose among them."""
     W, D = bounds(room, own_r, walls)
@@ -378,7 +401,8 @@ def free_marks(target: list, others: list, things: list, room: list, near=(0.6, 
                 continue
             if not clear_of_fixtures(p, things, fr) or not dry(p, things):
                 continue
-            out.append((r + 0.3 * math.hypot(*p) / max(W, D), [round(p[0], 3), round(p[1], 3)]))
+            out.append((r + 0.3 * math.hypot(*p) / max(W, D) + (face_room_cost(p, target, room) if faces else 0.0),
+                        [round(p[0], 3), round(p[1], 3)]))
     if not own_r and any(across(p, others) for _, p in out):   # (a stage of one picture: its marks across it,
         out = [x for x in out if across(x[1], others)]         # where there are any)
     out.sort(key=lambda x: x[0])
@@ -393,7 +417,7 @@ def free_marks(target: list, others: list, things: list, room: list, near=(0.6, 
 
 def free_mark(target: list, others: list, things: list, room: list, near=(0.6, 1.6), own_r: float = 0.0,
               fix_r: float | None = None, walls: bool = True, front=None, front_off: float = 0.0,
-              _stage: bool | None = True) -> list:
+              _stage: bool | None = True, faces: bool = False) -> list:
     """The nearest free floor point to the target thing's middle, between near[0] and near[1] m from it, clear of
     fixtures (their footprint + 0.25 m) and other people (too_near), inside the room, toward the room's middle; a
     creature (own_r: its reach round its middle) keeps that much more clear of walls and people, and fix_r (by
@@ -403,7 +427,8 @@ def free_mark(target: list, others: list, things: list, room: list, near=(0.6, 1
     if _stage and STAGE_DIR and not own_r and others:
         # a stage of one picture: across it from the people already there (across()), within a little of the
         # place's reach; where no such point is free, the place as anywhere else
-        got = free_mark(target, others, things, room, near, own_r, fix_r, walls, front, front_off, _stage=None)
+        got = free_mark(target, others, things, room, near, own_r, fix_r, walls, front, front_off, _stage=None,
+                        faces=faces)
         if got:
             return got
     best = None
@@ -423,7 +448,8 @@ def free_mark(target: list, others: list, things: list, room: list, near=(0.6, 1
             # nearer the thing, then nearer the middle; and with whoever is already at the place rather than across
             # it (two men sent to one craft stood on opposite sides of it, the craft between them)
             score = r + 0.3 * math.hypot(*p) / max(W, D, 0.1) + 0.15 * min((math.dist(p, o[:2]) for o in others),
-                                                                         default=0.0)
+                                                                         default=0.0) \
+                + (face_room_cost(p, target, room) if faces else 0.0)
             if best is None or score < best[0]:
                 best = (score, p, r)
         if best and r >= best[2] + 1.0:                           # a metre past the first free ring, then the best
@@ -1540,8 +1566,12 @@ def main():
                     fro_off = BASE_CLEAR_M
                 # (a part of the land in the water itself, a ford, by the ground map's judge: the water is no bar)
                 th_ = [t_ for t_ in things if t_["kind"] != "water"] if (thing or {}).get("wet") else things
+                # (someone sent to a thing with no front of its own stands where their face, turned to it, is
+                # open to a camera: face_room_cost)
+                faces_ = bool(thing) and not (rel and rel in state) and k not in crt and fro is None \
+                    and (thing or {}).get("kind") == "fixture"
                 entry.update(seat=None, position=free_mark(tgt, others, th_, room, near, own_r, fix_r, walled, fro,
-                                                           fro_off))
+                                                           fro_off, faces=faces_))
                 ln_ = (thing or {}).get("line") or []
                 if (thing or {}).get("apart") and len(ln_) == 2:
                     # (off the line of the two they watch, to its side: behind one of them they are hidden from
@@ -1557,7 +1587,8 @@ def main():
                 # camera rules may move the person among them (an exact place, a seat, never moves for the camera)
                 entry["marks"] = [entry["position"]] + [m for m in free_marks(tgt, others, th_, room, near,
                                                                               own_r=own_r, fix_r=fix_r, walls=walled,
-                                                                              front=fro, front_off=fro_off)
+                                                                              front=fro, front_off=fro_off,
+                                                                              faces=faces_)
                                                         if math.dist(m, entry["position"]) > 0.2]
             old_ = state.get(k) or {}
             if old_.get("foe") in state and old_.get("position") and entry.get("pose") == old_.get("pose") == "standing":
