@@ -350,11 +350,13 @@ def piece_mask(path, nbox: list, w: int, h: int) -> np.ndarray:
     return m
 
 
-def person_prompt(who: dict, look: str, wear_add: str | None, facing: str, style: str) -> str:
-    """Words for one person alone, from their own facts only."""
+def person_prompt(who: dict, look: str, wear_add: str | None, facing: str, style: str, opener: str = "") -> str:
+    """Words for one person alone, from their own facts only; opener: the book's own style (redraw.frame_open)."""
+    sys.path.insert(0, str(HERE))
+    import redraw as R
     wear = "; ".join(x for x in (who.get("wear", ""), look, wear_add or "") if x)
     trig = f" ({who['trigger']})" if who.get("trigger") else ""
-    return (f"A photographed frame from a period film. A head-and-shoulders view of one {who.get('noun', 'man')}{trig}: "
+    return (f"{R.frame_open(opener)} A head-and-shoulders view of one {who.get('noun', 'man')}{trig}: "
             f"{wear}. {facing} Nobody else is in the picture. {style}").replace("  ", " ").strip()
 
 
@@ -395,7 +397,8 @@ def plan(run: dict, accepted: dict, dry: bool, pieces: str) -> tuple:
             d = out / kid
             j = {"id": f"{kid}__d_{p['key']}", "seed": int(run.get("seed", 7)), "size": [SIZE, SIZE],
                  "path": str(d / f"{p['key']}_draw.png"),
-                 "prompt": person_prompt(who, look, wv.get("wear_add"), facing, run.get("look", "")),
+                 "prompt": person_prompt(who, look, wv.get("wear_add"), facing, run.get("look", ""),
+                                                 run.get("style", "")),
                  "refs": [x for x in (who.get("sheet"), None if wv.get("face_covered") else who.get("face_ref")) if x],
                  "loras": [[who["lora"], one_w, [0.0, 0.0, 1.0, 1.0]]] if who.get("lora") else [],
                  "init": {"image": str(d / f"{p['key']}_in.png"), "strength": STRENGTH,
@@ -428,7 +431,7 @@ def plan(run: dict, accepted: dict, dry: bool, pieces: str) -> tuple:
             d = out / kid
             j = {"id": f"{kid}__p_{t['name']}", "seed": int(run.get("seed", 7)), "size": list(size),
                  "path": str(d / f"piece_{t['name']}_draw.png"),
-                 "prompt": f"A photographed frame from a period film. {t['words'][0].upper() + t['words'][1:]}, "
+                 "prompt": f"{R.frame_open(run.get('style', ''))} {t['words'][0].upper() + t['words'][1:]}, "
                            f"{t.get('place') or 'in the room'}. Only this one piece of furniture fills the picture. "
                            f"{run.get('look', '')}".strip(),
                  "refs": [], "loras": [],

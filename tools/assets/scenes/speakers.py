@@ -623,6 +623,8 @@ def framing_why(cam, kind, speaker, listener, ots, show, subjects, res, shot=Non
     for k in (subjects if listed else ()):   # someone present whom the plan does not list for the shot: out of it
         if k in listed or k in (speaker, listener) or k not in facts or not in_picture(facts[k]):
             continue
+        if (subjects[k].get("measured") or {}).get("lying"):   # (laid in its bed, the baby in the manger: it is
+            continue                                           # part of the place, in every shot that sees it)
         hs = head_share(cam, subjects[k]["measured"], res)
         if hs is None or hs >= SLIVER:
             why.append(f"{k} (not in the shot's plan) is in the picture")

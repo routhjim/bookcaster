@@ -197,6 +197,8 @@ def resolve(spec, cams_wanted=None):
                          # (a lying statue is laid flat: its picture was drawn from above, so its mesh stands up
                          # as the picture did; standing in the manger it read as a robed figure, 12-02)
                          **({"lie": True} if c.get("statue") == "lying" else {}),
+                         # (and the set piece it lies in: the drawing says it there, redraw.laid_in_view)
+                         **({"bed": c["_lie"]["bed"]} if (c.get("_lie") or {}).get("bed") else {}),
                          # (a creature built as a statue is measured as a creature: its head at its front end, the
                          # cameras at its own eye height; from a man's eye height a dog was the ground, 12-02)
                          **({"beast": True} if c.get("statue") == "standing" else {})}

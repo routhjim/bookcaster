@@ -100,8 +100,44 @@ def people(shot: dict, poses: dict | None = None) -> list:
             "lying on the back on top of the made bed, no bedclothes over the body" if "lying" in (poses.get(k) or "") else
             "sitting" if any(w in (poses.get(k) or "") for w in ("sit", "seat")) else "standing",
             v.get("body_to_camera_deg", v.get("head_to_camera_deg", 0.0)), v.get("nearer_shoulder"))
-           for k, v in shot["people"].items() if v.get("box") and v.get("area", 0) > 0.002]
+           for k, v in shot["people"].items() if v.get("box") and v.get("area", 0) > 0.002
+           and k not in poses.get("_laid", ())]
+    out += laid_in_view(shot, poses)
     return sorted(out, key=lambda x: (x[1][0] + x[1][2]) / 2)
+
+
+LAID_BOX = 0.03          # half the side of the box a laid figure is said by, round its head
+
+
+def laid_in_view(shot: dict, poses: dict) -> list:
+    """The laid figures (a baby in a manger: a statue laid down) whose head lies inside a thing in the frame, said
+    lying in it however little of them shows. Left to the share of the frame they cover, a baby hidden by the
+    manger's sides, or small in a wide, was not said, and the drawing showed the manger empty (12-11: the baby in 5
+    of the 20 keys with its manger in view)."""
+    out = []
+    for k in poses.get("_laid", ()):
+        v = shot["people"].get(k) or {}
+        j2 = v.get("joints2d") or {}
+        hd = [j2[n][:2] for n in ("head_top", "chin") if n in j2]
+        if not hd:
+            continue
+        hx, hy = sum(q[0] for q in hd) / len(hd), sum(q[1] for q in hd) / len(hd)
+        named = (poses.get("_bed") or {}).get(k)
+        things = [t for t in shot.get("things") or [] if t.get("box") and (not named or t.get("name") == named)]
+        if named and things:              # its own bed in the frame: it lies there, its head in the frame or not
+            b_ = things[0]["box"]
+            hx, hy = min(max(hx, b_[0]), b_[2]), min(max(hy, b_[1]), b_[3])
+        if not (0.0 <= hx <= 1.0 and 0.0 <= hy <= 1.0):
+            continue
+        beds = [t for t in things if t["box"][0] <= hx <= t["box"][2]
+                and t["box"][1] - LAID_BOX <= hy <= t["box"][3] + LAID_BOX]
+        if not beds and not (v.get("box") and v.get("area", 0) > 0):
+            continue                      # (its bed out of the frame and nothing of it seen: not in this shot)
+        bed = min(beds, key=lambda t: abs((t["box"][0] + t["box"][2]) / 2 - hx)
+                  + abs((t["box"][1] + t["box"][3]) / 2 - hy)) if beds else None
+        box = [max(0.0, hx - LAID_BOX), max(0.0, hy - LAID_BOX), min(1.0, hx + LAID_BOX), min(1.0, hy + LAID_BOX)]
+        out.append((k, box, 0.0, f"lying in {bed['words']}" if bed else "lying", 0.0, None))
+    return out
 
 
 SEAT_WORDS = ("chair", "sofa", "settee", "stool", "bench", "seat")
@@ -206,6 +242,10 @@ def scene_poses(sd: Path) -> dict:
         a = C.LIBRARY / f.get("id", "") / "asset.json"
         tags = json.loads(a.read_text()).get("tags", []) if a.exists() else []
         out[k] = "seated" if "seated" in tags else ""
+        if f.get("lie"):                  # (a statue laid down: a baby in its manger)
+            out[k] = "lying"
+            out.setdefault("_laid", []).append(k)
+            out.setdefault("_bed", {})[k] = f.get("bed")
     return out
 
 
@@ -798,13 +838,18 @@ def people_words(ppl: list, with_body: bool = False, cast: dict | None = None, s
         w = ws[i]
         who = nm[k][0].upper() + nm[k][1:]
         placed = nm[k] != f"the {w['noun']}"           # the name already says where they are
-        if w.get("statue") == "lying":     # (a statue's scene gives it no pose: it is laid down by being one)
-            post = "lying"
-        elif w.get("statue") == "aloft":   # (a winged being staged high over the ground)
+        if w.get("statue") == "aloft":   # (a winged being staged high over the ground)
             post = "high in the air above the ground, hovering, great wings spread wide"
+        bed = post.partition("lying in ")[2]
+        if w.get("statue") == "lying" and not bed:
+            post = "lying"
         if w.get("noun") == "baby" and "lying" in post:
             # (a baby laid down is not a grown person on a made bed)
-            post = "a tiny newborn lying on its back where it has been laid, small beside the grown people"
+            post = ("a tiny newborn lying on its back where it has been laid"
+                    + (f", in {bed}, plainly seen in it" if bed else "") + ", small beside the grown people")
+        if w.get("statue") == "lying":     # (laid down: where it lies, never how it is turned to the camera)
+            parts.append(f"{who} is {post}" + ("." if bed else f" {place_words(box)}."))
+            continue
         if w.get("creature"):               # a creature: what of it shows, where, and how it is turned
             parts.append(beast_words(w["noun"], ((shot or {}).get("people") or {}).get(k) or {"box": box},
                                      (shot or {}).get("camera")))
@@ -992,13 +1037,23 @@ def wear_words(ppl: list, wear: str, wear_back: str | None, cast: dict | None = 
     return " ".join(x for x in out if x)
 
 
+def frame_open(style: str = "") -> str:
+    """A picture's first words: the book's own way of painting when it has one, else a photographed frame. Opened
+    as "a photographed frame from a period film" with the book's watercolour said only at the end, every key of a
+    watercolour book came out as a painted photograph (12-11)."""
+    sty = (style or "").strip().rstrip(".")
+    if not sty:
+        return "A photographed frame from a period film."
+    return f"A frame from a period story, painted as {sty[0].lower() + sty[1:]}; real proportions and faces, not a cartoon."
+
+
 def image_prompt(kind: str, ppl: list, wear: str, room: str, trigger: str, things: str = "",
                  wear_back: str | None = None, with_body: bool = False, cast: dict | None = None,
                  look: str = "", speaker: str | None = None, shot: dict | None = None, facts: bool = False,
-                 outdoors: bool = False) -> str:
+                 outdoors: bool = False, style: str = "") -> str:
     cast = cast or {"*": {"trigger": trigger}}
     return " ".join(x for x in [
-        f"A photographed frame from a period film. "
+        f"{frame_open(style)} "
         f"{beast_shot(ppl, cast, shot, outdoors) or (SHOT_OPEN if outdoors else SHOT)[kind]}",
         people_words(ppl, with_body, cast, speaker, shot),
         limb_words(ppl, shot, cast) if facts and shot else "",
@@ -1256,7 +1311,7 @@ def main():
                                                 " ".join(x for x in (run.get("room_surfaces", ""), lights,
                                                                      run.get("look", "")) if x),
                                                 sh.get("speaker"), sh, run.get("facts", False),
-                                                run.get("outdoors", False)) + edge_words(edge, cast)
+                                                run.get("outdoors", False), run.get("style", "")) + edge_words(edge, cast)
                          # (a close shot of a person has their face and nothing of the place: told of the thing
                          # they look at, the drawing put it on their head, a shimmering stone as a glow in the hair)
                          + setting_words(sd, cam, face_only=kind == "close" and bool(ppl))
