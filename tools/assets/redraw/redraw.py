@@ -1081,6 +1081,23 @@ def image_prompt(kind: str, ppl: list, wear: str, room: str, trigger: str, thing
         look or "Real skin and hair, woven cloth with natural folds, natural light, film grain."] if x)
 
 
+# 12-13 (user): a key is the engine's frame and the people's LoRAs, and that is all. Told the room's words, its list
+# of pieces, its finish, the shot's notes and the room's own drawing beside the frame, the drawing painted what the
+# words and the drawing had (an empty manger behind a speaker looking away from it, a second manger, the drawing's
+# corner of the room) and not what the frame shows. The frame says what is where; the words say only who.
+PLAIN = __import__("os").environ.get("BOOKCASTER_KEYS_PLAIN", "1") != "0"
+
+
+def plain_prompt(kind: str, ppl: list, cast: dict | None, speaker: str | None, shot: dict | None,
+                 outdoors: bool = False, style: str = "") -> str:
+    """The book's way of painting, the shot's size, and who is in it: where each one is, which way they face, what
+    they wear (their LoRA's own words). Nothing of the place: the frame shows it."""
+    return " ".join(x for x in [
+        f"{frame_open(style)} {beast_shot(ppl, cast, shot, outdoors) or (SHOT_OPEN if outdoors else SHOT)[kind]}",
+        people_words(ppl, False, cast, speaker, shot),
+        wear_words(ppl, "", None, cast)] if x)
+
+
 FACE_SEEN_DEG = 115          # a head turned less than this from the camera shows its face
 FACE_SHEET_HEAD = 0.09       # a face this tall in the frame or taller (crown to chin, of the frame's height) is read
 
@@ -1318,7 +1335,9 @@ def main():
                 for st, seed in [(a, b) for a in run.get("strengths", [0.7]) for b in (run.get("seeds") or [seed])]:
                     tag = f"__s{int(round(st * 100))}" + (f"__r{seed}" if run.get("seeds") else "")
                     j = {"id": f"{sd.name}__{cam}{tag}",
-                         "prompt": image_prompt(kind, ppl, run.get("wear", ""), room, run.get("trigger", ""),
+                         "prompt": plain_prompt(kind, ppl, cast or None, sh.get("speaker"), sh,
+                                                run.get("outdoors", False), run.get("style", "")) if PLAIN else
+                         image_prompt(kind, ppl, run.get("wear", ""), room, run.get("trigger", ""),
                                                 set_words(sh, run.get("outdoors", False)) if run.get("set_facts")
                                                 else "", run.get("wear_back"), run.get("body_words", False), cast or None,
                                                 " ".join(x for x in (run.get("room_surfaces", ""), lights,
@@ -1332,7 +1351,8 @@ def main():
                          + facing_to_words(sd, ppl, cast) + wears_words(sd, cam, ppl, cast) + laid_words(sd, cam, ppl)
                          + holds_words(sd, cam, ppl, cast, kind),
                          "seed": seed, "path": str(out / f"{sd.name}__{cam}{tag}.png"),
-                         "size": [1152, 640], "refs": sheets + faces(ppl, cast) + list(run.get("extra_refs") or [])
+                         "size": [1152, 640], "refs": sheets + faces(ppl, cast) if PLAIN else
+                         sheets + faces(ppl, cast) + list(run.get("extra_refs") or [])
                          + [crops[t["name"]] for t in sorted(sh.get("things") or [], key=lambda t: -t.get("mask_area", 0))
                             if t["name"] in crops and t.get("mask")][:run.get("max_piece_refs", 2)],
                          "loras": loras,
