@@ -582,10 +582,40 @@ def bed_nouns(spec: dict) -> set:
             continue
         if p.get("kind") and p["kind"] not in ("work_piece", "landmark"):
             out.add(str(p["kind"]).lower())
-        head = re.split(r"[,;:(]", str(p.get("look") or ""))[0].strip().lower().split()
-        if head and head[-1] not in ("a", "an", "the"):
-            out.add(head[-1].rstrip("."))
+        # (each of its look's first two clauses names it: "manger, a rectangular wooden feeding trough for
+        # livestock" is a manger and a trough; the plan built a "wooden trough" beside it, 12-12)
+        for cl in re.split(r"[,;:(]", str(p.get("look") or ""))[:2]:
+            head = re.split(r"\b(?:for|of|with|in|on|from|that|which|where)\b", cl.strip().lower())[0].split()
+            if head and head[-1] not in ("a", "an", "the"):
+                out.add(head[-1].rstrip("."))
     return out
+
+
+SURFACE_WORDS = re.compile(r"\b(walls?|floors?|ceilings?|roofs?|ground|timbers?|beams?|plaster|stones?work)\b", re.I)
+
+
+# (a surface named only as where a thing stands, "against the right wall", tells of the thing, not the wall)
+SURFACE_AT = re.compile(r"\b(?:against|near|beside|by|along|on|onto|of|from|to|toward|across|under|over|in)\s+the\s+"
+                        r"(?:[a-z-]+\s+){0,2}(?:walls?|floors?|ceilings?|roofs?|ground|timbers?|beams?)\b", re.I)
+
+
+SUBJECT_WORDS = 4
+
+
+def finish_words(said: str, inside: bool) -> str:
+    """How the place is finished, in its drawing's own words: indoors, the last two of its sentences that tell its
+    walls, floor or ceiling (its last two sentences were taken as they came, and the stable's were "A small clay
+    manger ... near the right wall" and its walls': every key of the stable was told of a manger by the right wall,
+    and drew one there beside the story's own, three mangers in a room, the baby in one, 12-12). Outdoors its last."""
+    ss = [x for x in re.split(r"(?<=[.!?])\s+", said.strip()) if x]
+    if not inside:
+        return " ".join(ss[-1:])[:400]
+    def tells(x: str) -> bool:
+        # (its subject a surface: one named, not as where a thing stands, within its first words; a sentence that
+        # ends "... covers the central floor" or "... lines both side walls" tells of the rug or the tables)
+        head = " ".join(SURFACE_AT.sub(" ", x).split()[:SUBJECT_WORDS])
+        return bool(SURFACE_WORDS.search(head))
+    return " ".join([x for x in ss if tells(x)][-2:])[:400]
 
 
 def not_twice(plan, spec: dict) -> list:
@@ -1088,8 +1118,7 @@ def main():
                 print(f"world plan: the room's finish was not taken from its sheet ({type(exc).__name__}: {str(exc)[:160]})")
     if isinstance(plan, dict) and concept and concept.get("shows"):
         # how the place is finished, in its drawing's own words: the keys paint the plain solids as that
-        said = re.split(r"(?<=[.!?])\s+", str(concept.get("said") or "").strip())
-        plan["finish"] = " ".join(said[-2:] if is_inside(spec) else said[-1:])[:400]
+        plan["finish"] = finish_words(str(concept.get("said") or ""), is_inside(spec))
     if not fl and concept and concept.get("land") and not is_inside(spec):
         import world_land as WL             # (the land its sheet shows: its rolling and what grows, laid by rule)
         try:
