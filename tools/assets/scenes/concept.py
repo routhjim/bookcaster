@@ -1670,7 +1670,7 @@ def model_stills(set_spec: dict, blocks: dict, library: Path) -> dict:
     asset = {it.get("name"): it.get("asset") for it in (set_spec.get("fixtures") or []) + (set_spec.get("props") or [])}
     out = {}
     for pid, b in (blocks or {}).items():
-        a_ = asset.get(b.get("name"))
+        a_ = asset.get(b.get("set_name") or b.get("name"))
         if not a_:
             continue
         nm = Path(str(a_)).name
@@ -1864,9 +1864,11 @@ def main():
     if sys.argv[1] == "--set-like":          # concept.py --set-like SHEET.png SET_DIR LIBRARY OUT_DIR OUT.json
         sd = Path(sys.argv[3])
         rep = json.loads((sd / "place_build_report.json").read_text())
-        st = model_stills(json.loads((sd / "spec.json").read_text()), rep.get("blocks") or {}, Path(sys.argv[4]))
+        # (a world in the open has no measured blocks: the boxes its things were cut from, place_build cut_blocks)
+        bl = rep.get("blocks") or rep.get("cut_blocks") or {}
+        st = model_stills(json.loads((sd / "spec.json").read_text()), bl, Path(sys.argv[4]))
         try:
-            res = set_like(Path(sys.argv[2]), rep.get("blocks") or {}, st, CH.vl_ask, Path(sys.argv[5]))
+            res = set_like(Path(sys.argv[2]), bl, st, CH.vl_ask, Path(sys.argv[5]))
         finally:
             CH.vl_close()
         Path(sys.argv[6]).write_text(json.dumps(res, indent=1))

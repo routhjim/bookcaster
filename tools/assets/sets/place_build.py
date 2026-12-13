@@ -1734,7 +1734,10 @@ def world_stage(out: dict, spec: dict, library) -> dict:
 # the place's own pieces are (places/pieces.py), and stands where the plan has it. Until its model is in the
 # library its plain solid stands for it, and a build makes only a few new ones: a set gains detail build by build
 # and is usable at every one.
-PROP_KINDS = ("block", "barrel", "bench", "table", "jars", "cart", "stack", "sheaf", "beast")
+PROP_KINDS = ("block", "barrel", "bench", "table", "jars", "cart", "stack", "sheaf", "beast", "building")
+# ... a building only where the place's drawing shows it: made from its own picture cut from the drawing, or kept the
+# plan's plain walls and roof (12-13: two drawn stone huts stood pink boxes)
+DRAWN_ONLY_KINDS = ("building",)
 PROP_NEAR_M = 6.0                # ... those within this of the stage's edge (what is far stays a solid)
 PROP_LEAST_M = (0.4, 0.25)       # ... at least this long, and this high (a mat on the floor is no prop)
 PROPS_NEW = 6                    # how many props not yet in the library one build asks for, the nearest first
@@ -2147,6 +2150,10 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
         off = max(abs(at[0]) - float(st[0]) / 2, abs(at[1]) - float(st[1]) / 2)
         if max(sz) < PROP_LEAST_M[0] or sz[2] < PROP_LEAST_M[1] or off > PROP_NEAR_M:
             continue
+        if p["kind"] in DRAWN_ONLY_KINDS and not (sp.get("_sheet_png") and (
+                sources is None or (sources or {}).get(f"w{i}") and Path(str(sources[f"w{i}"])).exists())):
+            # (listed to be looked for in the drawing; built only where it was found there)
+            continue
         name = str(p["name"]).strip()
         words = PROP_WORDS.get(p["kind"], "{name}").format(name=name, lying=", lying down" if p.get("lying") else "")
         said_ = sheet_words(sp.get("_sheet_shows"), name)
@@ -2164,7 +2171,7 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
             piece["source"] = str(sources[piece["id"]])
         ready = P.generation_request(piece, K)["asset_id"] in have
         found.append((math.hypot(at[0], at[1]), ready, i, piece))
-    new, pieces, gone = 0, [], set()
+    new, pieces, gone, meanwhile = 0, [], set(), {}
     for _, ready, i, piece in sorted(found, key=lambda t: (t[0], t[2])):
         if ready or piece["kind"] != "work_piece":     # (a thing of a known kind: the library's, or made as one)
             pieces.append(piece)
@@ -2172,6 +2179,7 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
         elif new < PROPS_NEW:
             new += 1
             pieces.append(piece)                                   # (asked for now; its solid stands meanwhile)
+            meanwhile[i] = piece["id"]
     # a plain solid the plan stands on a part now made a piece is that piece's own (its model has it): the plan's
     # mantel shelf stood a box inside the study's fireplace model, its clock in the opening (12-04)
     parts_ = plan.get("parts") or []
@@ -2179,7 +2187,9 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
     gone |= {j for j, p in enumerate(parts_) if j not in gone and p.get("kind") != "room" and _raised(p) is not None
              and isinstance(p.get("at"), list) and any(_within_pad(p["at"], h, ON_PAD_M) for h in made)
              and (L.PK.get((_thing_words(p.get("name") or "") or [""])[-1]) or {}).get("placement") != "surface"}
-    return pieces, dict(plan, parts=[p for i, p in enumerate(parts_) if i not in gone])
+    # (a solid standing meanwhile says whose: it goes when its piece is laid after all, solid_world_stage)
+    return pieces, dict(plan, parts=[dict(p, _piece=meanwhile[i]) if i in meanwhile else p
+                                     for i, p in enumerate(parts_) if i not in gone])
 
 
 def _within_pad(at: list, host: dict, pad: float) -> bool:
@@ -4572,6 +4582,24 @@ INSIDE_CAMERA_OFF_M = 3.0        # ... of a place indoors: this far beyond its f
 WORLD_MAT = "world_"             # the world's materials in the set, apart from the period kit's of the same name
 
 
+def drawn_materials(mats: dict, png, plan: dict) -> dict:
+    """A world in the open: each of its materials drawn from the place's drawing as a surface (story_keys
+    sheet_materials: world_sheet_swatches/mat_<material>_tile.png) worn in place of its kit's flat colour, as a
+    drawn room's walls wear theirs (bare_walls). (12-13: a sheepfold's drystone walls and two stone huts stood smooth
+    pink boxes.)"""
+    if not png or plan.get("inside"):
+        return mats
+    sw = Path(png).with_name("world_sheet_swatches")
+    out = dict(mats)
+    for k, m in mats.items():
+        t = sw / f"mat_{k}_tile.png"
+        if t.exists():
+            out[k] = dict(m, preset="picture", texture=str(t), tile_m=SURFACE_TILE_M)
+            out[k].pop("color", None)
+            out[k].pop("color2", None)
+    return out
+
+
 def solid_world_stage(out: dict, spec: dict) -> dict:
     """A place of a solid world on its stage: the world's solids in place of the floor and of any picture, a real
     sky and ground out to the horizon, the world's own lamps beside the pieces' own; the set is good from every
@@ -4579,6 +4607,7 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
     import world_parts as WP
     plan = spec["_solid_world"]
     w = WP.build(plan)
+    w["materials"] = drawn_materials(w["materials"], spec.get("_sheet_png"), plan)
     tod = spec.get("_time") or ("night" if plan.get("night") else "day")
     dark = tod in DARK_TIMES
     st = [dict(e, material=WORLD_MAT + e["material"]) for e in w["structure"]]
@@ -5381,6 +5410,14 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
                and not q.get("flat") and L.overlap(q["rect"], b["rect"])]
         if on_:
             next(d for d in based if d["id"] == b["id"])["stands_on_it"] = on_
+    if spec0.get("_solid_world"):
+        # a solid that stood for a piece meanwhile (world_props) goes where that piece is laid: one made under another
+        # name than asked was found in the library, and a sheaf's model stood inside the plan's sheaf of cones and
+        # sticks, a yellow hourglass in the field (12-13)
+        laid = {q.get("id") for q in lay["pieces"] if q.get("asset") and q.get("position")}
+        sw_ = spec0["_solid_world"]
+        spec0 = dict(spec0, _solid_world=dict(sw_, parts=[p for p in sw_.get("parts") or []
+                                                         if not (p.get("_piece") and p["_piece"] in laid)]))
     staged = solid_world_stage(out, spec0) if spec0.get("_solid_world") else \
         world_stage(out, spec0, library) if world else open_floor_stage(out, spec0, library) if open_top else None
     drawn_lights(out, lay, spec)
@@ -5438,9 +5475,27 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
                  if lay.get("refused") else {})}
     if spec.get("_sheet_boxes") and spec.get("_sheet_cam"):
         report["blocks"] = blocks_seen(lay, spec)
+    elif spec.get("_cut_boxes"):
+        report["cut_blocks"] = cut_blocks(lay, spec)
     if fitted:
         report["fitted"] = fitted
     return out, ss["named_places"], report
+
+
+def cut_blocks(lay: dict, spec: dict) -> dict:
+    """{piece id: {"name", "set_name", "box"}}: each laid piece cut from a drawing not measured (a world in the
+    open), its box in the drawing, for its model to be set beside its picture there (story_keys set_like). Its name
+    is what it is, from its look ("barley bundle"), not its kind: a work piece by its kind's name was passed over,
+    and a sheaf made as a yellow hourglass of sticks stood in a field unseen (12-13)."""
+    looks = {str(p.get("id")): str(p.get("look") or "") for p in spec.get("pieces") or []}
+    out = {}
+    for q in lay.get("pieces") or []:
+        b = (spec.get("_cut_boxes") or {}).get(q.get("id"))
+        if not b or not q.get("name"):
+            continue
+        what = re.split(r"[,;:(]| of ", looks.get(str(q["id"])) or "", maxsplit=1)[0].strip()
+        out[q["id"]] = {"name": what or q["name"], "set_name": q["name"], "box": b}
+    return out
 
 
 def blocks_seen(lay: dict, spec: dict) -> dict:
@@ -5486,6 +5541,10 @@ def main():
         if shp.exists():                               # (what its drawing was read to show: each thing's words)
             spec["_sheet_shows"] = json.loads(shp.read_text()).get("shows") or []
             spec["_sheet_png"] = str(shp.with_suffix(".png"))
+        bxp = Path(str(next(iter(srcs.values())))).with_name("boxes.json") if srcs else None
+        if bxp and bxp.exists():                       # (where the drawing shows each thing cut from it)
+            spec["_cut_boxes"] = {k: v["box"] for k, v in (json.loads(bxp.read_text()).get("spec") or {}).items()
+                                  if isinstance(v, dict) and v.get("box")}
         fitp = Path(a[a.index("--sheet-fit") + 1]) if "--sheet-fit" in a else None
         spec = with_world(spec, json.loads(Path(a[a.index("--world-plan") + 1]).read_text()), sources=srcs,
                           depth=dep, fit=json.loads(fitp.read_text()) if fitp and fitp.exists() else None)
