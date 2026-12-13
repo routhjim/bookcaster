@@ -571,6 +571,36 @@ def _usual_size(name) -> list | None:
     return [float(v) for v in best[1]] if best else None
 
 
+def bed_nouns(spec: dict) -> set:
+    """The words of the pieces someone in the story lies in (the manger the baby is laid in): the piece's kind and
+    the last word of its look's first clause ("manger, a rectangular wooden feeding trough..." -> manger)."""
+    s = spec.get("sheet", spec)
+    lying = set(s.get("_lying_phrases") or [])
+    out = set()
+    for p in s.get("pieces") or []:
+        if not (isinstance(p, dict) and lying & set(p.get("phrases") or [])):
+            continue
+        if p.get("kind") and p["kind"] not in ("work_piece", "landmark"):
+            out.add(str(p["kind"]).lower())
+        head = re.split(r"[,;:(]", str(p.get("look") or ""))[0].strip().lower().split()
+        if head and head[-1] not in ("a", "an", "the"):
+            out.add(head[-1].rstrip("."))
+    return out
+
+
+def not_twice(plan, spec: dict) -> list:
+    """The parts that build again a piece someone lies in, left out: the stable's world plan added two "wooden manger
+    trough" blocks beside the story's own manger, and the baby lay in one of three mangers, the other two drawn
+    empty in every shot that saw them (12-11). Returns the names left out."""
+    nouns = bed_nouns(spec)
+    if not (nouns and isinstance(plan, dict) and isinstance(plan.get("parts"), list)):
+        return []
+    twice = lambda q: isinstance(q, dict) and bool(nouns & set(re.findall(r"[a-z]+", str(q.get("name") or "").lower())))  # noqa: E731
+    gone = [q.get("name") for q in plan["parts"] if twice(q)]
+    plan["parts"] = [q for q in plan["parts"] if not twice(q)]
+    return gone
+
+
 def mend(plan):
     """A plan's unknown material names made known ones: the table's own word in the name, else the nearest (LIKE),
     else the part's own default. Returns what was changed, for the log."""
@@ -969,6 +999,9 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
                 log(f"world plan: material {d}")
             for d in settle(plan, spec):
                 log(f"world plan: {d}")
+            gone = not_twice(plan, spec)
+            if gone:
+                log(f"world plan: what someone lies in is the story's own piece, built once: left out {gone}")
             if is_inside(spec) and isinstance(plan.get("parts"), list):
                 gone = mend_inside(plan)
                 if gone:
@@ -1000,6 +1033,7 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
         plan["posts"] = True
         mend(plan)
         settle(plan, spec)
+        not_twice(plan, spec)
         if drawn and isinstance(plan.get("parts"), list):
             plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
         fl = faults(plan, spec)
