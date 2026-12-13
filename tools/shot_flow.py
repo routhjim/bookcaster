@@ -4747,7 +4747,7 @@ def ltx(book: Path, stem: str, es: list, shots: list, log=print, redo: set | Non
                             str(BEAT_DRUMS(book)), "-ac", "2", "-ar", "48000", "-af",
                             f"adelay={int(TALK_PRE / FPS * 1000)}:all=1,apad=whole_dur={nn / FPS:.4f}", str(pad)],
                            check=True)
-            bp = _offscreen(cx, s, figurative(s["action"] or "") + _pose_hold(cx, s), only=False).strip()   # (no
+            bp = _offscreen(cx, s, figurative(s.get("action") or "") + _pose_hold(cx, s), only=False).strip()   # (no
             # "the crowd stays still": the crowd moves to the beat too)
             bp = f"Static camera, the framing does not change. {bp} No text anywhere in the picture."
             emb = f"b_{mid}_{MF._h(bp)}"
@@ -4764,7 +4764,7 @@ def ltx(book: Path, stem: str, es: list, shots: list, log=print, redo: set | Non
                 _chain_state(L, s, key)
                 chains.append(s["id"])
         elif s["kind"] == "action":
-            act = with_facts(_offscreen(cx, s, figurative(s["action"]) + _pose_hold(cx, s), only=False) +
+            act = with_facts(_offscreen(cx, s, figurative(s.get("action") or "") + _pose_hold(cx, s), only=False) +
                              STILL_CROWD * bool(s.get("crowd")), s)
             emb = f"x_{s['id']}_{MF._h(act + MF.FIGHT_NEG)}"
             enc_dev += [{"name": emb, "prompt": act}, {"name": emb + "__neg", "prompt": neg + MF.FIGHT_NEG}]
@@ -4783,7 +4783,7 @@ def ltx(book: Path, stem: str, es: list, shots: list, log=print, redo: set | Non
                             "guider": GUIDER, "aguider": GUIDER, "images": img, "held": hd,
                             "people": None if s.get("crowd") else len(s.get("who") or []) + len(s.get("others") or [])})
         else:
-            p_ = _offscreen(cx, s, figurative(s["action"] or "Small, natural movements; the camera holds still.") +
+            p_ = _offscreen(cx, s, figurative(s.get("action") or "Small, natural movements; the camera holds still.") +
                             _pose_hold(cx, s)) + STILL_CROWD * bool(s.get("crowd"))
             p_ = with_facts(p_, s)
             emb = f"qd_{s['id']}_{MF._h(p_)}"     # (10-28: the dev model's connector - "q_" were the distilled's)
