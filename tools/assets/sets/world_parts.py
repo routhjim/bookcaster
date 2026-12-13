@@ -1509,3 +1509,32 @@ def for_place(world: dict, place: str) -> dict | None:
             **({"all_round": True} if pl.get("all_round") else {}),
             **({"materials": world["materials"]} if world.get("materials") else {})}
 
+
+
+# 12-13: a place's piece that is far off is its land, never a thing on its stage. Savior's fields spec gave its one
+# piece as "A stone village ... on the distant horizon", 80 m: given a spot, it was built as one solid on the stage,
+# over the drawing's huts and walls, a grey lump in every shot (the plan's own "town" part is the village, far off)
+import re as _re_  # noqa: E402
+import sys as _sys_  # noqa: E402
+FAR_LANDMARK_M = 25.0        # a landmark longer than this is land, not a thing to stand by
+FAR_WORDS = _re_.compile(r"\b(distant|distance|horizon|far[- ]off|far away|afar|faraway)\b", _re_.I)
+
+
+def far_off(p: dict) -> bool:
+    """Is this spec piece far land (a landmark beyond the stage) and not a thing that stands on it?"""
+    if not isinstance(p, dict) or p.get("kind") != "landmark":
+        return False
+    lm = p.get("longest_m")
+    return (isinstance(lm, (int, float)) and lm > FAR_LANDMARK_M) or bool(FAR_WORDS.search(str(p.get("look") or "")))
+
+
+def without_far(spec: dict) -> dict:
+    """The spec with its far-off pieces left to the land (far_off): each place phrase that named one names the
+    floor, as a phrase naming the land does."""
+    far = {p.get("id") for p in spec.get("pieces") or [] if far_off(p)}
+    if not far:
+        return spec
+    named = {ph: ("floor" if v in far else v) for ph, v in (spec.get("named_places") or {}).items()}
+    print(f"far off, left to the land: {', '.join(sorted(far))}", file=_sys_.stderr)
+    return dict(spec, pieces=[p for p in spec["pieces"] if p.get("id") not in far], named_places=named,
+                _far_left_out=sorted(far))

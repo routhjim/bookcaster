@@ -56,7 +56,8 @@ def test_the_room_and_a_thing_in_it_come_out_of_the_pictures_depth():
     W, D, H = r["room_m"]
     assert abs(r["scale"] - 1.0) < 0.1                         # the door is 2 m: the metres stand
     assert abs(W - 2 * SIDE) < 0.4 and abs(H - CEIL) < 0.3
-    assert D >= BACK                                         # the back wall, and room behind the eye
+    # (12-13: from FRONT_SEEN_M before the nearest floor the picture shows to the back wall, not behind the eye)
+    assert CD.ROOM_DEPTH_LEAST_M <= D < BACK
     t = r["things"]["spec:p1"]
     assert abs(t["size_m"][0] - 0.8) < 0.15 and abs(t["size_m"][2] - 0.9) < 0.15
     eye = r["eye"]

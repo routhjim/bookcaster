@@ -45,6 +45,12 @@ OFF_FLOOR_M = 0.4            # a thing whose own points are this much nearer tha
                              # not standing there: it hangs on a wall or from the roof, or stands on another thing
 RAISED_MOST_M = 1.0          # ... unless its bottom is no higher than this: it stands on a raised part of the floor
 FRONT_M = 1.2                # the room reaches at least this far behind the eye (the picture's front wall is unseen)
+# 12-13: a room's front wall stands this far before the nearest floor its drawing shows, not behind the eye: the
+# drawing's eye stands back from the room (a picture's own cut-away view), and the floor between it and the picture's
+# lower edge is no part of the drawn room. Counted in, the stable (4.3 m wide, its floor seen 3.9 m deep) was built
+# 8 m deep and every wide of it looked down a corridor
+FRONT_SEEN_M = 1.0
+ROOM_DEPTH_LEAST_M = 3.0     # ... a room no shallower than this, however little floor is seen
 STAND = (0.3, 2.0)           # the height band (m) whose points mark where the walls are
 # A made floor in the open (a deck, a pier, a rooftop: scenes/concept.py "ground": "built") has no walls to end it:
 # it ends where the floor itself ends. Measured as a room is, by everything at standing height across the whole
@@ -735,6 +741,18 @@ def back_wall(y) -> float:
     # (a pile well short of the 92nd percentile is the wall; one past it is the wall too; the two near: either)
     return min(wall, p92) if wall < p92 else p92
 
+def seen_front(q: np.ndarray, front: float, back: float) -> float:
+    """Where a room's front wall stands (room frame, the picture's metres; the eye at 0): FRONT_SEEN_M before the
+    nearest floor the picture shows, when that is before the eye (it stands back from the room); kept ROOM_DEPTH_LEAST_M short
+    of the back wall at the most. With too little floor seen, the given front."""
+    on = q[(np.abs(q[:, 2]) <= FLOOR_ON_M) & (q[:, 1] > 0.0)]
+    if len(on) < 200:
+        return front
+    near = float(np.percentile(on[:, 1], 2)) - FRONT_SEEN_M
+    # (only where the eye stands back from the room: one whose floor is seen from near its feet stands in it)
+    return max(front, min(near, back - ROOM_DEPTH_LEAST_M)) if near > 0 else front
+
+
 def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None = None, open_top: bool = False,
               real_m: dict | None = None) -> dict:
     """The room and its things from the picture's points (see the module's words). boxes: {key: (box, kind)}.
@@ -824,6 +842,8 @@ def room_from(pts, mask, intr, boxes: dict, kinds_size: dict, keep: dict | None 
     if not doors and not open_top:
         scale = kinds_scale(things, kinds_size, scale)
     front = -max(FRONT_M, 0.2 * back)
+    if not open_top:
+        front = seen_front(q, front, back)
     if open_top:
         scale = things_scale(things, real_m or {}, scale)
         left, right, back = floor_span(q) or (left, right, back)

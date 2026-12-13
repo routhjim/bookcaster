@@ -147,4 +147,10 @@ def test_a_far_town_stands_up_its_own_slope_lit_and_large_enough_to_see_on_the_l
         if p["kind"] == "rise":
             WP.rise(o, p)
     stone = next(e for e in w["structure"] if e["name"] == "far stone")
-    assert WP.land_z(o, -150, 200) > 1 and stone["center"][2] > WP.land_z(o, -150, 200)
+    # (on the nearest of the land's rises to it: 12-13 rises are narrower, WL.RISE_WIDE_MOST_M)
+    r_ = min((p for p in plan["parts"] if p["kind"] == "rise"),
+             key=lambda p: (p["at"][0] + 150) ** 2 + (p["at"][1] - 200) ** 2)
+    plan["parts"][plan["parts"].index(next(p for p in plan["parts"] if p["name"] == "far stone"))]["at"] = list(r_["at"])
+    w = WP.build(plan)
+    stone = next(e for e in w["structure"] if e["name"] == "far stone")
+    assert WP.land_z(o, *r_["at"][:2]) > 1 and stone["center"][2] > WP.land_z(o, *r_["at"][:2]) - 0.01

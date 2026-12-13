@@ -22,6 +22,7 @@ import sys
 COLS = ("left", "centre", "right")
 ROWS = ("near", "middle", "far")
 # a row of the picture as a ring round the stage's middle: from and to, in metres beyond the stage's edge
+RISE_WIDE_MOST_M = 160.0   # a rise of the land is no wider than this (wider, it reads as a slab, not a hill)
 RINGS = {"near": (0.0, 18.0), "middle": (18.0, 80.0), "far": (80.0, 420.0)}
 # how the land lies, as metres of height in each ring
 LIES = {"level": (0, 0, 0), "slope": (0.6, 4, 18), "low hills": (1.2, 8, 35), "high hills": (1.8, 16, 80)}
@@ -495,6 +496,19 @@ def _lit(hexc: str, least: float = 70.0) -> str:
     return hexc if k <= 1 else "#%02x%02x%02x" % tuple(min(255, int(x * k)) for x in v)
 
 
+BUILT_SAT_KEEP = 0.35      # how much of its colour's strength the drawing's pixel gives what is built of stone
+
+
+def _plain(hexc: str, keep: float = BUILT_SAT_KEEP) -> str:
+    """A colour with its strength (saturation) cut to `keep`, its lightness and hue kept: the drawing's pixel is the
+    stone as its light shows it, and a firelit night drawing made every stone wall, hut and fire ring of Savior's
+    fields red-brown (#974932) where its words say grey stone (12-13)."""
+    import colorsys
+    r, g, b = (int(hexc[i:i + 2], 16) / 255 for i in (1, 3, 5))
+    h, l_, s_ = colorsys.rgb_to_hls(r, g, b)
+    return "#%02x%02x%02x" % tuple(int(round(v * 255)) for v in colorsys.hls_to_rgb(h, l_, s_ * keep))
+
+
 def _sector(col: str, back: bool):
     """A column of the picture as a span of bearings (degrees, counter-clockwise from east) round the stage."""
     a0, a1 = {"left": (120.0, 180.0), "centre": (60.0, 120.0), "right": (0.0, 60.0)}[col]
@@ -561,7 +575,9 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
                         d = lo + (r1 - lo) * (0.35 + 0.5 * r())
                         # (a rise never reaches onto the stage: neither way wider than its middle's way to it)
                         most = 2 * (d - math.hypot(st[0], st[1]) / 2 - STAGE_CLEAR_M) * 0.95
-                        wide = min((r1 - r0) * (0.9 + 0.5 * r()), most)
+                        # (no wider than RISE_WIDE_MOST_M: the far ring's rises were 300-500 m wide and a fifth of
+                        # that high at most, sunk to flat caps, and stood as grey slabs on the skyline, 12-13)
+                        wide = min((r1 - r0) * (0.9 + 0.5 * r()), most, RISE_WIDE_MOST_M)
                         deep = min(wide * (0.7 + 0.5 * r()), most)
                         if wide < 3:
                             continue
@@ -604,7 +620,7 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
     for m in BUILT_ROUGH:
         if m not in mats:
             mats[m] = {"panel_m": [0, 0, 0], "grime": 0.35,
-                       **({"color": _lit(built, 95.0), "color2": _lit(built, 80.0)} if built else {})}
+                       **({"color": _plain(_lit(built, 95.0)), "color2": _plain(_lit(built, 80.0))} if built else {})}
     # (rises first: what grows stands on them)
     return dict(plan, ground=ground, materials=mats,
                 parts=keep + [p for p in parts if p["kind"] == "rise"] + [p for p in parts if p["kind"] == "cover"])
