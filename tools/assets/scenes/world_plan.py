@@ -631,6 +631,33 @@ def not_twice(plan, spec: dict) -> list:
     return gone
 
 
+def bed_drawn_once(drawn: list, spec: dict, boxes: dict) -> list:
+    """The things of a room's drawing that are what someone lies in, made one: the story's own bed (the piece a lying
+    phrase is at) is the first of them, by its box, when no drawn thing is it yet; the rest are left out. The
+    stable's drawing showed two "wooden trough"s that no piece was found to be, each built as a thing of its own
+    beside the story's manger, and the keys drew three mangers, the baby in one (12-12). Returns the names left
+    out; `drawn` and `boxes` are changed in place."""
+    nouns = bed_nouns(spec)
+    s = spec.get("sheet", spec)
+    lying = set(s.get("_lying_phrases") or [])
+    bed = next((p["id"] for p in s.get("pieces") or [] if isinstance(p, dict) and lying & set(p.get("phrases") or [])),
+               None)
+    if not (nouns and bed and isinstance(drawn, list)):
+        return []
+    import concept as CO
+    hits = [t for t in drawn if isinstance(t, dict) and not t.get("of") and CO.thing_heads(t.get("name")) & nouns]
+    if not hits:
+        return []
+    if not any(isinstance(t, dict) and t.get("of") == bed for t in drawn):
+        hits[0]["of"] = bed
+        if hits[0].get("box"):
+            boxes[bed] = hits[0]["box"]
+        hits = hits[1:]
+    drop = {id(t) for t in hits}
+    drawn[:] = [t for t in drawn if id(t) not in drop]
+    return [t.get("name") for t in hits]
+
+
 def mend(plan):
     """A plan's unknown material names made known ones: the table's own word in the name, else the nearest (LIKE),
     else the part's own default. Returns what was changed, for the log."""

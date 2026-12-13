@@ -2187,6 +2187,10 @@ class Story:
                 dp["asked"] = sorted(bj.get("_spec_kinds") or {})      # (every piece the drawing was looked through for)
                 dp["drawn"] = bj.get("things") or []          # (everything the drawing shows, thing by thing)
                 dp["drawn"] = _CO_.said_anew(dp["drawn"], _CO_.things_lines(d / "world_sheet.png"))
+                import world_plan as _WP_                     # (what someone lies in, built once: the story's own)
+                gone = _WP_.bed_drawn_once(dp["drawn"], s, dp["boxes"])
+                if gone:
+                    log(f"{place}: what someone lies in is the story's own piece, built once: left out {gone}")
             except (OSError, ValueError):
                 pass
             out.write_text(json.dumps(dp, indent=1))
