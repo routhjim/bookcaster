@@ -414,12 +414,21 @@ class Book:
     def direction(self) -> str:
         """The author's own direction for the film, verbatim, and the recording's style notes (a song made by
         tts_reader/song.py: song.json "direction" and "tags"), as one block for the planning prompts; "" for a book.
-        11-08: the user's "more festive and merry ..." reached no prompt, and the song's own tags none either."""
+        11-08: the user's "more festive and merry ..." reached no prompt, and the song's own tags none either.
+        <book>/direction.txt: the user's own direction for the film (its theme, what its places look like), any
+        book, written by hand; first, before a song's (12-14: a song's direction says only how it sounds, and its
+        film's places were drawn with none of what the song is about)."""
+        own = ""
+        try:
+            own = " ".join((self.book / "direction.txt").read_text().split())
+        except OSError:
+            pass
         try:
             s = json.loads((self.book / "song.json").read_text())
         except (OSError, ValueError):
-            return ""
+            s = {}
         d, t = str(s.get("direction") or "").strip(), str(s.get("tags") or "").strip()
+        d = " ".join(x for x in (own, d) if x)
         return ((f"THE AUTHOR'S DIRECTION for this film, in their own words (follow it; how is yours to decide): "
                  f"\"{d}\"\n" if d else "") +
                 (f"The song recording's own style notes: {t}\n" if t else ""))
