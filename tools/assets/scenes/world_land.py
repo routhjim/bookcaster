@@ -544,12 +544,23 @@ def said_cover(words: str):
     return next((k for k, rx in SAID_COVERS if re.search(rx, low)), None)
 
 
-def water_side(ground: list, wet: set, half: float) -> list:
+BUILT_FLOORS = ("planks", "timber", "tarred_timber", "painted_timber", "deck")
+
+
+def built_floor(g: dict, mats: dict) -> bool:
+    """A ground that is a built floor (a ship's deck, a boarded stage): its material, or the material it is like."""
+    m = str(g.get("material") or "")
+    like = str((mats.get(m) or {}).get("like") or "")
+    return any(m == b or m.endswith("_" + b) or like == b for b in BUILT_FLOORS) or "deck" in str(g.get("name") or "")
+
+
+def water_side(ground: list, wet: set, half: float, mats: dict | None = None) -> list:
     """The plan's grounds with its land cut back from the water the drawing shows. Every ground reaches the horizon
     unless it says otherwise, so a quay's cobbles at the stage's level lay over the harbour's water below them out to
     the horizon, and the harbour was built as a dry stony plain with no sea (12-13). With water read in the near or
     middle ground, each land ground standing above the water (one without a centre or extent of its own) ends at the
     stage's edge on the water's side: the side of the water cells' bearings, as the nearest of the four ways."""
+    mats = mats or {}
     water = [x for x in ground if "water" in str(x.get("material") or "")]
     if not water or x_none(ground) or not any(r in ("near", "middle") for r, _ in wet):
         return ground
@@ -560,6 +571,11 @@ def water_side(ground: list, wet: set, half: float) -> list:
     off = LAND_EXTENT_M / 2 - half
     out = []
     for x in ground:
+        if built_floor(x, mats):
+            # (a deck written as a ground is the stage's floor, not land: as wide as the stage. Cut back from the
+            # water as land is, a ship's deck ran 6 km off to the horizon behind it, 12-14)
+            out.append(dict(x, extent_m=round(2 * half, 2), center=[0.0, 0.0]))
+            continue
         if x in water or float(x.get("z_m", -0.1)) <= wz or x.get("center") or x.get("extent_m"):
             out.append(x)
             continue
@@ -766,7 +782,7 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
     keep = afloat(keep, plan.get("ground") or [], wet, half)
     keep = sails_as_drawn(keep, read)
     g = land.get(("near", "centre")) or {}
-    ground = water_side([dict(x) for x in plan.get("ground") or []], wet, half)
+    ground = water_side([dict(x) for x in plan.get("ground") or []], wet, half, plan.get("materials") or {})
     if ground and ("near", "centre") in cols and COVERS.get(g.get("cover"), (0, "earth"))[1] != "water":
         like = ground[0].get("material", "earth")
         ground[0]["material"] = mat("near", "centre", mats.get(like, {}).get("like", like) if like.startswith("land_") else like)

@@ -78,3 +78,11 @@ def test_a_ship_whose_drawing_shows_no_sail_is_built_with_bare_masts():
     rigged = WL.lay(p, dict(cells(), shows=["Mast with furled sails; 1; middle"]), cols={})
     sails = lambda q: [s for s in WP.build(q)["structure"] if str(s.get("name")).endswith("_sail")]  # noqa: E731
     assert sails(rigged) and not sails(bare)
+
+
+def test_a_deck_written_as_a_ground_is_the_stages_floor_not_land_to_the_horizon():
+    p = plan()
+    p["ground"] = [{"name": "ship deck", "material": "tarred_timber", "z_m": 0},
+                   {"name": "sea", "material": "water", "z_m": -5}]
+    deck = next(g for g in WL.lay(p, cells(), cols={})["ground"] if g["name"] == "ship deck")
+    assert deck["extent_m"] == 14 and deck["center"] == [0.0, 0.0]

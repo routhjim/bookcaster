@@ -26,3 +26,9 @@ def test_a_part_that_cannot_be_built_is_named_with_what_it_was_given():
     with pytest.raises(ValueError) as e:
         WP.build(plan("big"))
     assert 'part "boulder" (rock)' in str(e.value) and '"size_m": "big"' in str(e.value)
+
+
+def test_a_rock_sized_every_way_is_that_shape_not_a_ball_of_its_largest():
+    w = WP.build(plan([150, 25, 4]))
+    rock = next(s for s in w["structure"] if s.get("name") == "boulder")
+    assert rock["size_m"] == [150, 25, 4]
