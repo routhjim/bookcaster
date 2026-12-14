@@ -36,8 +36,8 @@ def test_a_place_at_a_made_piece_with_no_room_for_it_is_the_floor(tmp_path, monk
                     T.piece("p2", "work_piece", ["by the ropes"])], [],
                    {"at the table": "p1", "by the ropes": "p2"})
 
-    def records_for(spec, library):          # (the rope is made, but far bigger than the room)
-        rec = {p["id"]: {"asset": f"{p['kind']}_x", "size_m": [0.6, 0.6, 0.95] if p["id"] != "p2" else [40, 40, 1]}
+    def records_for(spec, library):          # (the rope is made, but far longer than the room)
+        rec = {p["id"]: {"asset": f"{p['kind']}_x", "size_m": [0.6, 0.6, 0.95] if p["id"] != "p2" else [0.5, 40, 1]}
                for p in spec["pieces"]}
         res = P.resolve(spec["pieces"], [])
         for r in res["pieces"]:              # (every piece made: found in the library)

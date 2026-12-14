@@ -851,7 +851,9 @@ SETTLE_STEP_M = 0.2        # a thing in the people's middle is moved out by step
 SETTLE_MOST_M = 3.0        # ... no farther than this
 SPOT_IN_M = 0.3            # a spot written off the stage stands this far inside its edge
 STANDS_ALONE = ("block", "stack", "sheaf", "beast", "barrel", "bench", "table", "jars", "cart", "rock", "tree", "fire",
-                "tent", "lamp", "building")     # the kinds that stand at one "at" and can be moved as they are
+                "tent", "lamp", "building", "ship", "hull", "mast")     # the kinds that stand at one "at" and can be moved
+# as they are (a ship: its rail 0.1 m inside the people's middle, it was asked about three times and then left out,
+# and a harbour stood with no ship and no sea, 12-13)
 
 
 def clear_r(plan) -> float:
