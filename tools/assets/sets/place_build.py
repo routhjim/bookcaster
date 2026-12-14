@@ -4779,6 +4779,65 @@ def look_head(look) -> set:
     return set(re.findall(r"[a-z]+", head))
 
 
+SAID_SIZE_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(?:-\s*\d+(?:\.\d+)?\s*)?m\b")
+NAME_STOPS = {"with", "of", "on", "in", "and", "for", "at", "by"}
+
+
+def said_sizes(spec: dict) -> dict:
+    """A landmark the spec gave no size is as big as the place's drawing was read to show it (its "shows": "Coiled
+    heaving rope; 1; near, left deck; ~1 m; ..."), found by the drawn thing's own noun in the landmark's words:
+    at its kind's own size, a coil of rope on a ship's deck was made a 4 m block round the people (12-13)."""
+    shows = spec.get("_sheet_shows") or []
+    if not shows:
+        return spec
+    heads = []
+    for ln in shows:
+        f_ = [x.strip() for x in str(ln).split(";")]
+        if len(f_) < 4:
+            continue
+        name = re.split(r"\b(?:" + "|".join(NAME_STOPS) + r")\b", f_[0].lower(), maxsplit=1)[0]
+        w = re.findall(r"[a-z]+", name)
+        m = SAID_SIZE_RE.search(f_[3])
+        if w and m:
+            heads.append((w[-1].rstrip("s"), float(m.group(1))))
+    out = []
+    for p in spec.get("pieces") or []:
+        if p.get("kind") == "landmark" and not isinstance(p.get("longest_m"), (int, float)):
+            words = [x.rstrip("s") for x in re.findall(r"[a-z]+", re.split(r"[,;:]", str(p.get("look") or "").lower(), maxsplit=1)[0])]
+            hit = min(((words.index(h), m) for h, m in heads if h in words), default=None)
+            if hit and hit[1] > 0:
+                p = dict(p, longest_m=round(hit[1], 2), _size_said=True)
+        out.append(p)
+    return dict(spec, pieces=out)
+
+
+def larger_than_the_place(spec: dict, rec: dict) -> tuple:
+    """(the spec, the ids left out): a piece whose made thing cannot stand in the place however it is turned (wider
+    and longer than the room or the stage) is the place itself or the whole of which the place is a part, never a
+    thing in it; each place phrase that named it names the floor. (12-13: a starfighter's cockpit, 5 by 8.6 m, stood
+    a model of the whole craft, 8 by 12 m, and every camera in it looked into its hull.) A place in the open is
+    sized round its largest piece instead (build), and keeps it."""
+    rm = spec.get("_room_m")
+    if spec.get("kind") == "outdoors" and not spec.get("_open_top") or not (isinstance(rm, list) and len(rm) >= 2):
+        return spec, []
+    room = sorted(float(v) for v in rm[:2])
+    big = []
+    for p in spec.get("pieces") or []:
+        r = rec.get(p.get("id")) or {}
+        sz = r.get("size_m") or []
+        if p.get("kind") in ("terrain", "bystander") or len(sz) < 2:
+            continue
+        a, b = sorted(float(v) for v in sz[:2])
+        if a > room[0] and b > room[1]:
+            big.append(p["id"])
+    if not big:
+        return spec, []
+    named = {ph: ("floor" if v in big else v) for ph, v in (spec.get("named_places") or {}).items()}
+    return dict(spec, pieces=[p for p in spec["pieces"] if p["id"] not in big], named_places=named,
+                relations=[r for r in spec.get("relations") or [] if not {r.get("a"), r.get("b"), r.get("c")} & set(big)],
+                _too_big=big), big
+
+
 def solid_marks(spec: dict) -> dict:
     """The pieces of a place in the open that its solid world already builds (sets/world_parts.py), by piece id, in
     world_marks' form: where people sent to each stand (on the stage, at the thing or at the stage's edge nearest
@@ -4818,7 +4877,9 @@ def solid_marks(spec: dict) -> dict:
     spots = plan.get("spots") or {}
     out = {}
     for p in spec.get("pieces") or []:
-        if p.get("kind") in ("terrain", "bystander") or p.get("_real") or p.get("source") or p.get("id") in spots:
+        # (one with its own picture cut from the drawing too: the world builds it all the same. A ship's deck stood a
+        # second mast, made from its drawn picture as a lump 10 by 6 m, round the people's spot, 12-13)
+        if p.get("kind") in ("terrain", "bystander") or p.get("_real") or p.get("id") in spots:
             continue
         words = {L.noun_stem(w) for w in look_head(p.get("look"))}
         near = [(math.hypot(x, y), x, y) for n, x, y in feet if n in words]
@@ -5301,7 +5362,11 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
                     named_places={ph: v for ph, v in (spec.get("named_places") or {}).items() if v not in smarks},
                     _solid_marks_of=dict(spec.get("named_places") or {}))
         print(f"the world builds them: {', '.join(f'{k} ({v['look'][:40]})' for k, v in smarks.items())}", file=sys.stderr)
+    spec = said_sizes(spec)
     rec, res = records_for(spec, library)
+    spec, too_big = larger_than_the_place(spec, rec)
+    if too_big:
+        print(f"larger than the place itself, left out: {', '.join(too_big)}", file=sys.stderr)
     # (a made floor in the open, open_floor: laid out and built as a room, its world round it)
     open_top = bool(spec.get("_open_top"))
     spec0, world = spec, spec.get("kind") == "outdoors" and not open_top
