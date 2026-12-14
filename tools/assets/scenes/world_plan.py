@@ -484,32 +484,56 @@ def faults(plan, spec: dict) -> list:
             f.append(f'spot "{i}" at [{x:g}, {y:g}] is inside the solid whose middle is at [{hit[0]:g}, {hit[1]:g}]: '
                      f'a spot is where a thing of its own stands, beside what you build, never in it. Put it at '
                      f'about [{to[0]:g}, {to[1]:g}], or build no part there if the part is that same thing')
-    f += spots_apart(spots, spot_ids(spec), clear_r(plan))
+    f += spots_apart(spots, spot_ids(spec), clear_r(plan), (hw, hd))
     return f
 
 
 SPOTS_APART_M = 0.6        # two things' spots nearer than this stand one in the other
 
 
-def spots_apart(spots: dict, ids, cr: float) -> list:
-    """Spots that stand things in one another or in the people's middle. A ship's deck had all twelve of its things
-    (two masts, a capstan, a hatch, a barrel, coils of rope, lanterns) at [0, 0], and they were built there, one in
-    the other, a great lump where the people stand (12-14)."""
+def spots_apart(spots: dict, ids, cr: float, half=None) -> list:
+    """Spots that stand things in one another or in the people's middle, each said with the nearest free point (on
+    the stage, out of the middle, clear of the spots before it): what the writer does not mend is moved there
+    (without_faulty). A ship's deck had all twelve of its things (two masts, a capstan, a hatch, a barrel, coils of
+    rope, lanterns) at [0, 0], and they were built there, one in the other, a great lump where the people stand;
+    told without a point, three were still on one spot after three asks and the whole plan was lost (12-14)."""
     f, seen = [], []
+    hw, hd = half or (1e9, 1e9)
+
+    def free(x, y):
+        return (math.hypot(x, y) >= cr and abs(x) <= hw - SPOT_IN_M and abs(y) <= hd - SPOT_IN_M
+                and all(math.hypot(x - a, y - b) >= SPOTS_APART_M for _, (a, b) in seen))
+
+    def nearest_free(x, y):
+        r0 = math.hypot(x, y)
+        a0 = math.atan2(y, x) if r0 > 0.05 else math.pi / 2           # (at the very middle: toward the back first)
+        for k in range(1, 40):
+            r = k * SPOTS_APART_M
+            for j in range(16):
+                a = a0 + (j // 2 + 1) * (math.pi / 8) * (1 if j % 2 else -1) if j else a0
+                cx, cy = (x + r * math.cos(a), y + r * math.sin(a)) if r0 >= cr else \
+                    ((cr + r - SPOTS_APART_M + 0.1) * math.cos(a), (cr + r - SPOTS_APART_M + 0.1) * math.sin(a))
+                if free(cx, cy):
+                    return round(cx, 2), round(cy, 2)
+        return None
+
     for i in ids:
         sp = spots.get(i)
         if not (isinstance(sp, dict) and isinstance(sp.get("at"), list) and len(sp["at"]) >= 2
                 and all(_num(v) for v in sp["at"][:2])):
             continue
         x, y = float(sp["at"][0]), float(sp["at"][1])
-        if math.hypot(x, y) < cr:
-            f.append(f'spot "{i}" at [{x:g}, {y:g}] is in the people\'s middle (within {cr:g} m of the origin): each '
-                     f'thing stands where it stands in the place, round the people, not where they stand')
+        mid = math.hypot(x, y) < cr
         same = [j for j, (a, b) in seen if math.hypot(x - a, y - b) < SPOTS_APART_M]
-        if same:
+        to = nearest_free(x, y) if (mid or same) else None
+        put = f" Put it at about [{to[0]:g}, {to[1]:g}]" if to else ""
+        if mid:
+            f.append(f'spot "{i}" at [{x:g}, {y:g}] is in the people\'s middle (within {cr:g} m of the origin): each '
+                     f'thing stands where it stands in the place, round the people, not where they stand.{put}')
+        elif same:
             f.append(f'spot "{i}" at [{x:g}, {y:g}] is where spot "{same[0]}" is: every thing has a spot of its own, '
-                     f'at least {SPOTS_APART_M:g} m from any other')
-        seen.append((i, (x, y)))
+                     f'at least {SPOTS_APART_M:g} m from any other.{put}')
+        seen.append((i, to if to else (x, y)))
     return f
 
 
