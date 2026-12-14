@@ -3222,7 +3222,8 @@ class Story:
             return False
         shutil.rmtree(d / "specs", ignore_errors=True)
         sh([PY, HERE / "scenes" / "from_plan.py", self.plan_p, d / "shots.txt", d / "cast.json", d / "specs",
-            "--pass", d / "pass.json", "--looks", self.look_p, "--carried", self.carried(place)], d / "from_plan.log")
+            "--pass", d / "pass.json", "--looks", self.look_p, "--carried", self.carried(place),
+            "--set", self.places[place]["set"]], d / "from_plan.log")
         return bool(list((d / "specs").glob("pl_g*.json")))
 
     def carried(self, place) -> Path:
@@ -3948,7 +3949,8 @@ class Story:
                 now = d / "drift_specs"
                 shutil.rmtree(now, ignore_errors=True)
                 sh([PY, HERE / "scenes" / "from_plan.py", self.plan_p, snap / "shots.txt", snap / "cast.json", now,
-                    "--pass", snap / "pass.json", "--looks", self.look_p, "--carried", snap / "carried.json"],
+                    "--pass", snap / "pass.json", "--looks", self.look_p, "--carried", snap / "carried.json",
+                    "--set", self.places[place]["set"]],
                    d / "drift.log")
                 moved = PK.drift(snap / "specs", now)
                 (d / "drift.json").write_text(json.dumps(moved, indent=1))

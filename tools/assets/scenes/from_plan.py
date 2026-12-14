@@ -1277,6 +1277,10 @@ def main():
     set_id, sets = pick_set(first, library)
     questions.append(q_set(first, sets))
     set_id = answers.get("set", set_id)
+    # the set built for this book's place (story_keys knows it): two books with a place of the same name ("Ship Deck
+    # (outside)") each have their own set, and the library search by name took the other book's (12-13: a book's
+    # deck was staged in another book's deck, everyone stood at its middle and a stranger filled every frame)
+    set_id = a[a.index("--set") + 1] if "--set" in a else set_id
     set_dir = library / "set" / set_id
     things = setfacts.things(set_dir)
     # a set built from a place spec maps every plan phrase to its item (place_build.py); a phrase found there is
