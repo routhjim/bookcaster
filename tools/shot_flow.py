@@ -3609,6 +3609,11 @@ def breakdown(book: Path, stem: str, tl: list, chars: list, places: list, nar: s
         sc[0]["start"] = 0.0
     for a, b in zip(sc, sc[1:] + [{"start": end}]):
         a["start"], a["end"] = float(a.get("start") or 0), float(b["start"])
+        # (who the scene lists that is no one of the cast: a group, "the whole crew", "every deckhand": kept, for
+        # the place's set sheet to stand them there as its crowd, place_sheets. Dropped, a song's chorus on deck
+        # written as "the whole crew takes the chorus" was cast and drawn as its lead alone, 12-13)
+        a["others"] = [str(x).strip() for x in a.get("who") or [] if str(x).strip()
+                       and not MF._cast_name(x, chars, [])]
         a["who"] = [w for w in (MF._cast_name(x, chars, []) for x in a.get("who") or []) if w]
         a["cutaways"] = [c for c in a.get("cutaways") or [] if isinstance(c, dict) and c.get("place")
                          and c["place"] != a["place"]]
@@ -3647,7 +3652,7 @@ The place: {place}
 {period}The people of the book: {people}
 What happens there (the director's shots, in order):
 {shots}
-The story's words there: {said}
+The story's words there: {said}{others}
 
 Reply with JSON only:
 {{"room": "two sentences: the FIXED things of this place and where each stands (the hearth with its chimney hood at
@@ -3655,6 +3660,22 @@ the back wall, the bellows on its left, ...). Never a person or creature, nothin
 bring; no weather or sky; for a place indoors, nothing seen outside it.",
  "fixtures": ["2 to 5 short names of things BUILT INTO this place a viewer must see in every wide picture of it"],
  "crowd": "the UNNAMED people always there (about twenty courtiers in dark robes along both walls), or \"\" when none"}}"""
+
+
+def scene_groups(book: Path, stem: str, log=print) -> dict:
+    """{place key: the groups the director's scenes there list that are no one of the cast ("the whole crew")}."""
+    try:
+        sc = scene_list(book, stem, log)
+    except Exception as exc:             # noqa: BLE001  (no breakdown: no groups, the sheets as before)
+        log(f"the scenes' groups were not read ({type(exc).__name__}: {str(exc)[:100]})")
+        return {}
+    out = {}
+    for a in sc:
+        for g in a.get("others") or []:
+            k = RG.place_key(a.get("place") or "")
+            if g.lower() not in {x.lower() for x in out.setdefault(k, [])}:
+                out[k].append(g)
+    return out
 
 
 def place_sheets(book: Path, stem: str, es: list, by: dict, log=print, keep_llm: bool = False) -> dict:
@@ -3679,13 +3700,19 @@ def place_sheets(book: Path, stem: str, es: list, by: dict, log=print, keep_llm:
             at.setdefault(sh["place"], []).append((e, sh))
     sd = shot_dir(book, stem) / "scenes"
     sd.mkdir(parents=True, exist_ok=True)
+    groups = scene_groups(book, stem, log)
     got_all, todo = {}, []
     for w, xs in at.items():
         shots = "\n".join(f"- {sh.get('picture') or ', '.join(sh.get('who') or [])}" for _, sh in xs
                           if sh.get("kind") != "talk")[:3000] or "(people talking)"
         said = " ".join(z for e, _ in xs for _, z in timed(tl, float(e["t"]), float(e["dur"])))[:2500]
+        og = groups.get(RG.place_key(w)) or []
         q = SET_ASK.format(place=w, period=period + RG.Book(book).direction(), people=", ".join(chars), shots=shots,
-                           said=said)        # (the author's direction, a song's: the set and its crowd may follow it)
+                           said=said,    # (the author's direction, a song's: the set and its crowd may follow it)
+                           others=("\nBesides the book's people, the director's scenes there also list: " +
+                                   "; ".join(og) + ". Those of them that are a number of unnamed people there (a "
+                                   "crew, guests, soldiers) are the place's crowd; an animal or one single person "
+                                   "is not.") if og else "")
         sid = "set_" + re.sub(r"[^a-z0-9]+", "_", w.lower()).strip("_")
         cp, k = sd / f"{sid}.json", MF._h(q)
         got = json.loads(cp.read_text()) if cp.exists() else {}
