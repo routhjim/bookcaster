@@ -53,6 +53,7 @@ origin a camera may stand (off the floor too: on the quay, out over the water); 
 `build(plan)` -> {"structure": [...], "lights": [...], "materials": {...}, "solids": [...]}: `solids` are the
 boxes people and cameras cannot pass through, [cx, cy, hx, hy, z0, z1, yaw_deg], for the staging facts.
 """
+import json
 import math
 
 SCHEMA = "world/1"
@@ -770,8 +771,17 @@ def _rock(o, name, c, w, mat):
         o.solids.append([round(c[0], 3), round(c[1], 3), w * 0.45, w * 0.45, round(c[2], 3), round(c[2] + w * 0.65, 3), 0.0])
 
 
+def _one_size(v, default: float = 1.0) -> float:
+    """A size given as one number, or as several ([w, d, h] or [least, most]): the largest (a plan gave a rock's
+    size as [w, d, h], the build failed on it three times, and a ship's deck was built without its world, 12-14)."""
+    if isinstance(v, (list, tuple)):
+        nums = [float(x) for x in v if isinstance(x, (int, float))]
+        return max(nums) if nums else default
+    return float(v if v is not None else default)
+
+
 def rock(o, p):
-    _rock(o, p["name"], _at(p), float(p.get("size_m", 1.0)), p.get("material", "stone"))
+    _rock(o, p["name"], _at(p), _one_size(p.get("size_m", 1.0)), p.get("material", "stone"))
 
 
 def rocks(o, p):
@@ -1461,7 +1471,14 @@ def build(plan: dict) -> dict:
             raise ValueError(f"unknown part kind {p.get('kind')!r}")
     # (the land's rises first, then what stands on the land, then what grows round what stands)
     for p in sorted(parts, key=lambda q: {"rise": 0, "cover": 2}.get(q["kind"], 1)):
-        KINDS[p["kind"]](o, _on_land(o, p) if o.rises and p["kind"] not in LAND_KINDS else p)
+        try:
+            KINDS[p["kind"]](o, _on_land(o, p) if o.rises and p["kind"] not in LAND_KINDS else p)
+        except (KeyError, TypeError, ValueError, IndexError) as exc:
+            # (said with the part and what it was given: a bare "TypeError float() argument ... not 'list'" told the
+            # plan's writer nothing to mend, and it failed the same way twice more, 12-14)
+            given = {k: v for k, v in p.items() if not str(k).startswith("_") and k not in ("kind", "name")}
+            raise ValueError(f'part "{p.get("name")}" ({p["kind"]}) cannot be built from {json.dumps(given)[:300]}: '
+                             f'{type(exc).__name__} {exc}') from exc
     if plan.get("posts"):               # (a plan the model wrote; a world written by hand hangs things as it says)
         _posts(o, plan.get("parts") or [])
     mats = {m: dict(MATERIALS[m]) for m in sorted(o.used) if m in MATERIALS}
