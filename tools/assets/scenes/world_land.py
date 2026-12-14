@@ -610,6 +610,27 @@ def afloat(parts: list, ground: list, wet: set, half: float) -> list:
     return out
 
 
+SAIL_RX = r"\bsails?\b|\bcanvas\b"
+
+
+def sails_as_drawn(parts: list, read: dict) -> list:
+    """A vessel's sails as its drawing shows them: none where the drawing was read through and shows no sail (a deck
+    drawn with bare masts and rigging was built with great white sails, 12-14). A drawing not read leaves them."""
+    shows = (read or {}).get("shows")
+    if not shows:
+        return parts
+    if any(re.search(SAIL_RX, str(ln).split(";")[0].lower()) for ln in shows):
+        return parts
+    out = []
+    for p in parts:
+        if p.get("kind") in SHIP_KINDS:
+            p = dict(p, sails=None)
+        elif p.get("kind") == "mast" and isinstance(p.get("yards"), list):
+            p = dict(p, yards=[dict(y, sail=None) if isinstance(y, dict) else y for y in p["yards"]])
+        out.append(p)
+    return out
+
+
 def under_the_stage(p: dict, length: float, beam: float) -> bool:
     """A vessel whose deck holds the stage's middle (the origin within its length and beam, turned by its yaw):
     the people stand on it."""
@@ -743,6 +764,7 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
     keep = [p for p in plan.get("parts") or [] if not p.get("_land")
             and not (p.get("kind") == "hill" and any(q["kind"] == "rise" for q in parts))]
     keep = afloat(keep, plan.get("ground") or [], wet, half)
+    keep = sails_as_drawn(keep, read)
     g = land.get(("near", "centre")) or {}
     ground = water_side([dict(x) for x in plan.get("ground") or []], wet, half)
     if ground and ("near", "centre") in cols and COVERS.get(g.get("cover"), (0, "earth"))[1] != "water":

@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets" / "scenes"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets" / "sets"))
 import world_land as WL  # noqa: E402
 
 GROUND = [{"name": "cobblestone quay", "material": "stone", "z_m": 0},
@@ -67,3 +68,13 @@ def test_the_ship_whose_deck_is_the_stage_stays_where_it_is():
     p["parts"] = [{"kind": "ship", "name": "trawler", "at": [0.5, 0, 0], "length_m": 30, "beam_m": 7.5}]
     ship = next(s for s in WL.lay(p, cells(), cols={})["parts"] if s["kind"] == "ship")
     assert ship["at"] == [0.5, 0, 0] and "yaw_deg" not in ship
+
+
+def test_a_ship_whose_drawing_shows_no_sail_is_built_with_bare_masts():
+    import world_parts as WP
+    p = plan()
+    p["parts"] = [{"kind": "ship", "name": "trawler", "at": [0, 0, 0], "length_m": 20, "beam_m": 5, "sails": "set"}]
+    bare = WL.lay(p, dict(cells(), shows=["Mast; 1; middle; centre; about 10 m", "Barrel; 1; near"]), cols={})
+    rigged = WL.lay(p, dict(cells(), shows=["Mast with furled sails; 1; middle"]), cols={})
+    sails = lambda q: [s for s in WP.build(q)["structure"] if str(s.get("name")).endswith("_sail")]  # noqa: E731
+    assert sails(rigged) and not sails(bare)
