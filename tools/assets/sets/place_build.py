@@ -4150,6 +4150,7 @@ def as_fitted(lay: dict, spec: dict, rec: dict, fit: dict | None) -> list:
 
 OPEN_EDGE_IN_M = 0.3        # a thing measured off the stage stands this far inside its edge
 OPEN_RAISED_M = 0.3        # a thing measured this far off the ground or more stands raised (a hung lantern)
+OPEN_EYE_BACK_M = 3.0      # the drawing's eye stands this far behind the people's middle
 
 
 def measured_in_the_open(depth: dict, plan: dict) -> dict:
@@ -4162,11 +4163,20 @@ def measured_in_the_open(depth: dict, plan: dict) -> dict:
         depth = scaled(depth, ks)
     st = plan.get("stage_m") or [14, 14]
     hw, hd = float(st[0]) / 2 - OPEN_EDGE_IN_M, float(st[1]) / 2 - OPEN_EDGE_IN_M
+    # (the measure's own frame is a room's, centred on what it took for the room: in the open a 34 m "room" whose
+    # middle was 15 m off the drawing's eye, and every thing stood at the stage's edge, 12-14. Each thing is taken
+    # from the eye instead: as far ahead and aside as the drawing sees it, the eye OPEN_EYE_BACK_M behind the
+    # people's middle, looking +y, so the people stand in the drawing's foreground and its things beyond)
+    eye = [float(v) for v in (depth.get("eye") or [0.0, 0.0])[:2]]
+    look = math.radians(90.0 - float(depth.get("eye_yaw_deg") or 0.0))
     out = {}
     for k, t in (depth.get("things") or {}).items():
         if not k.startswith("spec:") or not isinstance(t, dict) or len(t.get("xy") or []) < 2:
             continue
-        x, y = (max(-hw, min(hw, float(t["xy"][0]))), max(-hd, min(hd, float(t["xy"][1]))))
+        rx, ry = float(t["xy"][0]) - eye[0], float(t["xy"][1]) - eye[1]
+        r, b = math.hypot(rx, ry), math.atan2(ry, rx) - look
+        x, y = -r * math.sin(b), r * math.cos(b) - OPEN_EYE_BACK_M
+        x, y = max(-hw, min(hw, x)), max(-hd, min(hd, y))
         rec = {"at_xy": [round(x, 3), round(y, 3)]}
         if len(t.get("size_m") or []) == 3 and all(float(v) > 0 for v in t["size_m"]):
             # (made at that size every way, as a fitted thing is: at its kind's own, a "landmark" barrel was 4 m)
