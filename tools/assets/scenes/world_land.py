@@ -554,16 +554,9 @@ def water_side(ground: list, wet: set, half: float) -> list:
     if not water or x_none(ground) or not any(r in ("near", "middle") for r, _ in wet):
         return ground
     wz = min(float(x.get("z_m", -0.1)) for x in water)
-    ux = uy = 0.0
-    for row, col in wet:
-        if row == "far":
-            continue
-        for back in (False, True):
-            a = math.radians(sum(_sector(col, back)) / 2)
-            ux, uy = ux + math.cos(a), uy + math.sin(a)
-    if abs(ux) < 1e-6 and abs(uy) < 1e-6:
+    way = water_way(wet)
+    if not way:
         return ground                       # (water all round, or as much each way: no one side to cut back)
-    way = (1.0 if ux > 0 else -1.0, 0.0) if abs(ux) >= abs(uy) else (0.0, 1.0 if uy > 0 else -1.0)
     off = LAND_EXTENT_M / 2 - half
     out = []
     for x in ground:
@@ -572,6 +565,58 @@ def water_side(ground: list, wet: set, half: float) -> list:
             continue
         out.append(dict(x, extent_m=LAND_EXTENT_M, center=[round(-way[0] * off, 2), round(-way[1] * off, 2)]))
     return out
+
+
+SHIP_KINDS = ("ship", "boat")
+SHIP_CLEAR_M = 0.6          # a vessel moved afloat lies this far off the stage's edge (the quay's face)
+SHIP_DRAUGHT = 2 / 3        # the water stands this share up a hull, keel to deck (sets/world_parts.py ship)
+
+
+def afloat(parts: list, ground: list, wet: set, half: float) -> list:
+    """The plan's vessels on the water. Written onto the stage, a harbour's moored ship stood on the quay's cobbles,
+    a dark box on dry land, once the land was cut back to show the water (12-14). A ship or boat whose middle is not
+    out over the water is laid alongside the stage's edge on the water's side, its length along that edge, its deck
+    at its waterline's height above the water; one already out on the water keeps its place, at its waterline."""
+    water = [x for x in ground if "water" in str(x.get("material") or "")]
+    way = water_way(wet)
+    if not water or not way:
+        return parts
+    wz = min(float(x.get("z_m", -0.1)) for x in water)
+    out = []
+    for p in parts:
+        at = p.get("at")
+        if p.get("kind") not in SHIP_KINDS or not (isinstance(at, list) and len(at) >= 2):
+            out.append(p)
+            continue
+        L = float(p.get("length_m") or 8.0)
+        B = float(p.get("beam_m") or max(2.0, L / 4.2))
+        depth = float(p.get("depth_m") or max(1.2, L * 0.13))
+        z = round(wz + depth * (1 - SHIP_DRAUGHT), 2)
+        if at[0] * way[0] + at[1] * way[1] > half:
+            # (out beyond the stage on the water's side already: where it is, at its waterline; written at the
+            # stage's height, a ship out on the harbour hung 4 m over the water, 12-14)
+            out.append(dict(p, at=[at[0], at[1], z]))
+            continue
+        off = half + B / 2 + SHIP_CLEAR_M
+        along = max(-half, min(half, float(at[1] if way[0] else at[0])))
+        x, y = (way[0] * off, along) if way[0] else (along, way[1] * off)
+        out.append(dict(p, at=[round(x, 2), round(y, 2), z], yaw_deg=90.0 if way[0] else 0.0))
+    return out
+
+
+def water_way(wet: set):
+    """The one of the four ways the near and middle water lies, from the stage (the mean of its cells' bearings,
+    front and back): (x, y) unit, or None when there is none or as much each way."""
+    ux = uy = 0.0
+    for row, col in wet:
+        if row == "far":
+            continue
+        for back in (False, True):
+            a = math.radians(sum(_sector(col, back)) / 2)
+            ux, uy = ux + math.cos(a), uy + math.sin(a)
+    if abs(ux) < 1e-6 and abs(uy) < 1e-6:
+        return None
+    return (1.0 if ux > 0 else -1.0, 0.0) if abs(ux) >= abs(uy) else (0.0, 1.0 if uy > 0 else -1.0)
 
 
 def x_none(ground: list) -> bool:
@@ -680,6 +725,7 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
         return plan
     keep = [p for p in plan.get("parts") or [] if not p.get("_land")
             and not (p.get("kind") == "hill" and any(q["kind"] == "rise" for q in parts))]
+    keep = afloat(keep, plan.get("ground") or [], wet, half)
     g = land.get(("near", "centre")) or {}
     ground = water_side([dict(x) for x in plan.get("ground") or []], wet, half)
     if ground and ("near", "centre") in cols and COVERS.get(g.get("cover"), (0, "earth"))[1] != "water":

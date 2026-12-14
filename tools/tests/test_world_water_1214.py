@@ -48,3 +48,15 @@ def test_a_rough_ground_keeps_its_stones_and_land_without_water_reaches_the_hori
     out = WL.lay(plan(), cells(wet_right=False, ground_words="rough rocky ground"), cols={})
     assert any(p.get("form") == "stones" for p in out["parts"] if p.get("_land"))
     assert all("center" not in g for g in out["ground"])
+
+
+def test_a_ship_written_onto_the_quay_lies_alongside_it_afloat_and_one_out_on_the_water_sits_at_its_waterline():
+    p = plan()
+    p["parts"] = [{"kind": "ship", "name": "moored", "at": [-4, 3, 1.2], "length_m": 9, "beam_m": 3, "depth_m": 1.5},
+                  {"kind": "ship", "name": "out", "at": [20, -5, 1.5], "length_m": 9, "beam_m": 3, "depth_m": 1.5}]
+    ships = {s["name"]: s for s in WL.lay(p, cells(), cols={})["parts"] if s["kind"] == "ship"}
+    # (water on +x: alongside the stage's +x edge, half its beam and a clearance out, its length along y)
+    assert ships["moored"]["at"][0] == round(7 + 1.5 + WL.SHIP_CLEAR_M, 2) and ships["moored"]["at"][1] == 3
+    assert ships["moored"]["yaw_deg"] == 90.0
+    assert ships["moored"]["at"][2] == ships["out"]["at"][2] == round(-2.5 + 1.5 / 3, 2)
+    assert ships["out"]["at"][:2] == [20, -5]
