@@ -1,0 +1,50 @@
+"""A drawn harbour keeps its water (tools/assets/scenes/world_land.py water_side, lay).
+
+Every ground of a world plan reaches the horizon unless it says otherwise, so a quay's cobbles at the stage's level
+lay over the harbour's water out to the horizon and the harbour was built as a dry stony plain; the trees seen past
+the water stood on it as bushes, and the cobbles were laid as a field of loose grey-white stones (12-13).
+"""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "assets" / "scenes"))
+import world_land as WL  # noqa: E402
+
+GROUND = [{"name": "cobblestone quay", "material": "stone", "z_m": 0},
+          {"name": "harbour water", "material": "water", "z_m": -2.5}]
+
+
+def cells(wet_right=True, ground_words="Stone (cobblestone), grey"):
+    land = []
+    for row in ("near", "middle", "far"):
+        for col in ("left", "centre", "right"):
+            water = wet_right and col == "right"
+            land.append({"row": row, "col": col, "cover": "water" if water else "stones", "thick": "thick",
+                         "lies": "level", "also": "trees" if water else "stones"})
+    return {"land": land, "ground": ground_words, "horizon": 0.48}
+
+
+def plan():
+    return {"schema": "world/1", "stage_m": [14, 14, 12], "ground": [dict(g) for g in GROUND], "parts": []}
+
+
+def test_land_stops_at_the_stages_edge_on_the_waters_side():
+    out = WL.lay(plan(), cells(), cols={})
+    quay = next(g for g in out["ground"] if g["name"] == "cobblestone quay")
+    water = next(g for g in out["ground"] if g["name"] == "harbour water")
+    assert "center" not in water and "extent_m" not in water
+    # (water on the right of the picture: +x; the land's square ends at x = +7, the stage's edge)
+    assert abs(quay["center"][0] + quay["extent_m"] / 2 - 7.0) < 1e-6 and quay["center"][1] == 0
+
+
+def test_nothing_stands_scattered_on_water_and_paving_is_not_loose_stones():
+    out = WL.lay(plan(), cells(), cols={})
+    covers = [p for p in out["parts"] if p.get("_land") and p["kind"] == "cover"]
+    assert not any("right" in p["name"] for p in covers)
+    assert not any(p.get("form") == "stones" for p in covers)
+
+
+def test_a_rough_ground_keeps_its_stones_and_land_without_water_reaches_the_horizon():
+    out = WL.lay(plan(), cells(wet_right=False, ground_words="rough rocky ground"), cols={})
+    assert any(p.get("form") == "stones" for p in out["parts"] if p.get("_land"))
+    assert all("center" not in g for g in out["ground"])
