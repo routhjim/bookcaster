@@ -491,6 +491,23 @@ def cut_mark(path, look: str = "") -> str:
     return _CUT_MARKS[key]
 
 
+SIZE_REMAKE_K = 1.6        # a made thing this many times bigger or smaller than asked is made again at the size asked
+
+
+def made_longest(aid: str):
+    """The longest side, as measured, of the library's model made under this id; None when there is none."""
+    f = Path(C.LIBRARY) / "prop" / f"{aid}_tr" / "asset.json"
+    try:
+        j = json.loads(f.read_text())
+    except (OSError, ValueError):
+        return None
+    dims = (j.get("blender") or {}).get("dims_m") or j.get("size_m")
+    try:
+        return max(float(v) for v in dims[:3]) if dims else None
+    except (TypeError, ValueError):
+        return None
+
+
 def _asset_id(kind, look):
     h = hashlib.sha1(f"{kind}|{' '.join(_tokens(look))}".encode()).hexdigest()[:6]
     return f"{kind}_gen_{h}_01"
@@ -686,6 +703,16 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
             spec["fit_box"] = True
             if piece.get("_fit_lo"):            # (a thing that may be drawn in far to its width: a curtain panel)
                 spec["fit_k"] = [float(piece["_fit_lo"]), 1.6]
+    if d.get("sized_by") == "longest" and not piece.get("source") and not piece.get("relief"):
+        # (made before at another size, under the same words: made again at this one. A deck's barrel, its coil of
+        # rope and its lantern were first made at the landmark's own 4 m, before the place's words gave them a size;
+        # given 0.8, 0.5 and 0.4 m after, the 4 m ones were found by their words and stood again, a barrel taller
+        # than the crew, 12-14. One that was made near this size keeps its id: nothing else is made again)
+        want = float(spec.get("longest_m") or max(spec["size_m"]))
+        had = made_longest(aid)
+        if had and want > 0 and not (1 / SIZE_REMAKE_K <= had / want <= SIZE_REMAKE_K):
+            aid = _asset_id(kind, look + f" made {want:.2f} m")
+            spec["id"] = aid
     if drawn_fit == "natural" and "shell" not in str(d.get("made_as")):
         # as its shape comes, its longest side its kind's or its picture's, kept as the generator turned it (its fit
         # turns it: img3d/sheet_fit.py)
