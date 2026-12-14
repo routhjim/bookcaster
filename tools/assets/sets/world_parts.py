@@ -781,7 +781,20 @@ def _one_size(v, default: float = 1.0) -> float:
 
 
 def rock(o, p):
-    _rock(o, p["name"], _at(p), _one_size(p.get("size_m", 1.0)), p.get("material", "stone"))
+    sz = p.get("size_m", 1.0)
+    nums = [float(x) for x in sz if isinstance(x, (int, float))] if isinstance(sz, (list, tuple)) else []
+    if len(nums) == 3 and max(nums) > 0:
+        # (a rock given its size every way is that shape, sunk a third: taken at its largest, a shoreline's
+        # 150 x 25 x 4 m granite stood as a ball 150 m across, a great white dome beside a ship's deck, 12-14)
+        c = _at(p)
+        w, d, h = nums
+        o.ball(p["name"], [c[0], c[1], c[2] + h * 0.15], round(max(nums), 3), p.get("material", "stone"),
+               size=[w, d, h])
+        if max(w, d) > 0.5:
+            o.solids.append([round(c[0], 3), round(c[1], 3), w * 0.45, d * 0.45, round(c[2], 3),
+                             round(c[2] + h * 0.65, 3), 0.0])
+        return
+    _rock(o, p["name"], _at(p), _one_size(sz), p.get("material", "stone"))
 
 
 def rocks(o, p):
