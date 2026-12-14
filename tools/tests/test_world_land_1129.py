@@ -101,9 +101,10 @@ def test_straw_lies_flat_grass_stands_in_blades_and_far_land_carries_scrub():
     assert len(blades) >= len(grass) / 2 and all(e["size_m"][2] > 1.5 * e["size_m"][0] for e in blades)
     # what stands scattered in it is its own cover, thin, in its own colour
     also = [e for e in w["structure"] if e.get("name", "").startswith("also_near")]
-    assert also and {e["material"] for e in also} == {"scrub"} and len(also) < len(straw)
+    assert also and all(e["material"].startswith("also_") and e["material"].endswith("_scrub") for e in also) \
+        and len(also) < len(straw)          # (their own material, of the drawing's colour there, 12-13)
     far = [e for e in w["structure"] if e.get("name", "").startswith("cover_far")]
-    assert far and all(e["size_m"][0] > 1 for e in far) and {e["material"] for e in far} == {"scrub"}
+    assert far and all(e["size_m"][0] > 1 for e in far) and all(e["material"].endswith("scrub") for e in far)
 
 
 def test_a_field_has_its_sheaves_carts_jars_and_bushes():

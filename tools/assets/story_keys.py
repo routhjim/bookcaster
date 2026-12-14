@@ -441,6 +441,7 @@ def warmth(png) -> float:
     return (r + 1.0) / (b + 1.0)
 
 
+GROUND_SHARE = 0.4               # a world in the open is measured by the lowest this much of its stills and its drawing
 LIGHT_OFF_EV = 0.3               # a set's still this many stops lighter or darker than its drawing is exposed again
 LIGHT_SHIFT_MOST = 3.0           # ... its exposure moved from the rules' by this much at most
 LLM_NEED_GB = 96                 # what the directing model needs free to start (tts_reader/animate.py STRATA_NEED_GB)
@@ -1001,7 +1002,7 @@ def fits_changed(had: dict, have: dict, todo: dict) -> bool:
 
 
 SHEET_FIT_REV = 13          # raised when the fitting changes, so each sheet's things are fitted again by it (12: in a corner a flat thing lies along the wall its seen face is on; 10: a model is seen by its faces, not its corners alone; 9: a thing against a wall turns freely again; 8: turned end for end where that looks more like the drawing; 7: a thing over another's top stands on it; 6: square as its own footprint lies; 5: a thing against a wall stands square to it; 4: a model in the way of other drawn things loses and is left out; 3: a thing on a wall pressed as deep as its face stands off it)
-SHEET_CUT_REV = 40         # 40: a small piece is not the bigger drawn thing it is part of (a fender, its fireplace); 37: a thing is drawn again in a three-quarter view from a little above, not at the drawing's own angle; 36: a piece left without a drawn thing is asked for again among the things no piece is yet; 35: a cut holds the thing itself (38: a piece no thing was found to be is asked for again by its use; its outline, closed, and what lies under its own arch) and nothing else; 34: a cut's other things are covered where their outlines lie, not their boxes; 33: a piece whose own box is made of drawn things' boxes is those things; 32: every thing boxed five times and its boxes voted on, kept beside the sheet; 31: a cut's mark is its picture alone again; 30: a thing is drawn again by the drawing's own name for it; 29: a thing is drawn without the other things in its cut, said by name, and one up to half of it is covered; 28: one thing asked for with its place; 27: a thing a fifth inside a cut is covered in it; 26: the drawing's things listed anew for building them (concept THINGS_ASK); 25: a cut's other things covered with grey; 24: which drawn thing each piece is, asked of the drawing with its things numbered; 22: a cut holding another thing is used (drawn alone from it); 21: a work piece called a door or hatch measures as a door; 20: of two kinds in one box the bigger keeps it; 19: a thing given an earlier one of its kind's box is unseen (drawn as it); 18: unseen = no box found; 17: the pieces the sheet does not show kept (unseen); 16: a thing above the horizon measured hung (depth); 15: label digits not read as numbers, small boxes kept, whole-picture boxes dropped; 14: 13 reverted (asked by kind again); 12: short group answers asked again; 11: seats' facing asked; 10: 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
+SHEET_CUT_REV = 41         # 41: fewer of a name drawn than planned go to the nearest of them (12-13 a field's huts); 40: a small piece is not the bigger drawn thing it is part of (a fender, its fireplace); 37: a thing is drawn again in a three-quarter view from a little above, not at the drawing's own angle; 36: a piece left without a drawn thing is asked for again among the things no piece is yet; 35: a cut holds the thing itself (38: a piece no thing was found to be is asked for again by its use; its outline, closed, and what lies under its own arch) and nothing else; 34: a cut's other things are covered where their outlines lie, not their boxes; 33: a piece whose own box is made of drawn things' boxes is those things; 32: every thing boxed five times and its boxes voted on, kept beside the sheet; 31: a cut's mark is its picture alone again; 30: a thing is drawn again by the drawing's own name for it; 29: a thing is drawn without the other things in its cut, said by name, and one up to half of it is covered; 28: one thing asked for with its place; 27: a thing a fifth inside a cut is covered in it; 26: the drawing's things listed anew for building them (concept THINGS_ASK); 25: a cut's other things covered with grey; 24: which drawn thing each piece is, asked of the drawing with its things numbered; 22: a cut holding another thing is used (drawn alone from it); 21: a work piece called a door or hatch measures as a door; 20: of two kinds in one box the bigger keeps it; 19: a thing given an earlier one of its kind's box is unseen (drawn as it); 18: unseen = no box found; 17: the pieces the sheet does not show kept (unseen); 16: a thing above the horizon measured hung (depth); 15: label digits not read as numbers, small boxes kept, whole-picture boxes dropped; 14: 13 reverted (asked by kind again); 12: short group answers asked again; 11: seats' facing asked; 10: 10: boxes asked at 1280 px; 9: 9: widths along the floor (#494); 8: 8: the drawing's exact camera kept; 7: a doorless room scaled by its known things; 6: the windows asked for too; 5: a box two things share measures neither (12-04); 2: a cut holding another of the place's things is not used; 3: nor one overlapping it;
 #                            4: every box kept, for the sheet to be measured (12-04)
 
 # a place in the open whose picture is a close view of one part of it: drawn anew as the whole place
@@ -1754,7 +1755,8 @@ class Story:
         area, on = {}, {}
         for e in w["structure"]:
             m = str(e.get("material") or "")
-            base = m if m in DRAWN_MATERIALS else str((own.get(m) or {}).get("like") or "")
+            # (not what lies scattered over the land: its colour is the drawing's there already, world_land)
+            base = "" if m.startswith("also_") else m if m in DRAWN_MATERIALS else str((own.get(m) or {}).get("like") or "")
             sz = [float(v) for v in e.get("size_m") or []]
             if base not in DRAWN_MATERIALS or not sz:
                 continue
@@ -2399,6 +2401,14 @@ class Story:
         try:
             sys.path.insert(0, str(HERE / "sets"))
             import set_match as SM
+            if "_wide_eye" not in eyes[0].name:
+                # (wide stills of a world in the open: their ground against the drawing's, the sky apart. Taken
+                # whole, a night field's black sky outweighed its ground lit as by day, and the set was "as light as
+                # its drawing", 12-13)
+                from PIL import Image
+                low = lambda q: (lambda im: im.crop((0, int(im.height * (1 - GROUND_SHARE)), im.width, im.height)))(
+                    Image.open(q).convert("RGB"))
+                return round(sum(SM.ev_off(low(sheet), low(e)) for e in eyes) / len(eyes), 2)
             return round(sum(SM.ev_off(sheet, e) for e in eyes) / len(eyes), 2)
         except Exception as exc:             # (a measure that cannot be made changes nothing)
             log(f"{place}: its set's light was not measured ({type(exc).__name__}: {str(exc)[:100]})")

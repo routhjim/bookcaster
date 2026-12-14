@@ -33,6 +33,17 @@ COVERS = {"grain": ("crop", "crop"), "tall grass": ("crop", "dry_grass"), "short
           "bare earth": (None, "earth"), "sand": (None, "sand"), "snow": (None, "snow"), "water": (None, "water")}
 # what else stands scattered on it, as a second thin cover of its own material
 ALSO = {"bushes": ("bush", "scrub"), "stones": ("stones", "stone"), "trees": ("bush", "scrub")}
+ALSO_OWN = 0.35            # what stands scattered keeps this much of its own kind's colour, the rest the drawing's there
+ALSO_SHADE = 0.75          # ... and is this much as light: it reads against the ground it stands on
+ALSO_KIT = {"scrub": "#4d5a34", "stone": "#6f6a62"}     # (sets/world_parts.py MATERIALS: their own colours)
+
+
+def also_colour(kind: str, drawn: str) -> str:
+    """The colour of a thing scattered over the land (ALSO): its kind's own colour taken most of the way to the
+    drawing's colour where it stands, a shade darker."""
+    a, b = ALSO_KIT.get(kind, drawn).lstrip("#"), drawn.lstrip("#")
+    mix = [int(a[i:i + 2], 16) * ALSO_OWN + int(b[i:i + 2], 16) * (1 - ALSO_OWN) for i in (0, 2, 4)]
+    return "#" + "".join(f"{max(0, min(255, round(v * ALSO_SHADE))):02x}" for v in mix)
 BUILT_ROUGH = ("stone", "plaster", "brick")
 TILE_M = {"near": 4.0, "middle": 12.0}        # a ground cover's tile in each ring
 FAR_TILE_M = 36.0          # the far ring: its colour, its rises, and scrub as few large masses on tiles this wide ...
@@ -588,10 +599,15 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
                                       "material": mat(row, col, "dry_grass" if like in ("crop", "scrub") else like)})
                 if form and row == "far" and c.get("thick") != "none":
                     # (far land: no ground cover to be seen, only what stands dark on it, as few large masses)
+                    fm = "scrub"
+                    if (row, col) in cols:           # (dark on the land as the drawing colours it there, also_colour)
+                        fm = f"also_{row}_{col}_scrub"
+                        own = also_colour("scrub", _lit(cols[(row, col)]))
+                        mats[fm] = {"like": "scrub", "color": own, "color2": own}
                     parts.append({"kind": "cover", "name": f"cover_{tag}", "_land": True, "form": "bush",
                                   "ring_m": [RINGS[row][0], FAR_COVER_M], "bearing_deg": [a0, a1],
                                   "tile_m": FAR_TILE_M, "stage_m": [st[0], st[1]], "thick": "thin", "far": True,
-                                  "material": "scrub"})
+                                  "material": fm})
                 elif form and c.get("thick") != "none":
                     parts.append({"kind": "cover", "name": f"cover_{tag}", "_land": True, "form": form,
                                   "ring_m": list(RINGS[row]),
@@ -601,10 +617,18 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
                 also = ALSO.get(c.get("also"))
                 if also and also[0] != form and row in TILE_M:
                     # (what stands scattered in what covers the ground: its own colour, not the ground's)
+                    # (... taken toward the drawing's own colour there, a shade darker than the ground: in the kit's
+                    # own green, a dry field's scattered scrub stood as bright green domes its drawing has nowhere,
+                    # 12-13)
+                    am = also[1]
+                    if (row, col) in cols:
+                        am = f"also_{row}_{col}_{also[1]}"
+                        own = also_colour(also[1], _lit(cols[(row, col)]))
+                        mats[am] = {"like": also[1], "color": own, "color2": own}
                     parts.append({"kind": "cover", "name": f"also_{tag}", "_land": True, "form": also[0],
                                   "ring_m": list(RINGS[row]), "bearing_deg": [a0, a1], "tile_m": TILE_M[row],
                                   "stage_m": [st[0], st[1]], "thick": "thin", "far": row != "near",
-                                  "material": also[1]})
+                                  "material": am})
     if not parts:
         return plan
     keep = [p for p in plan.get("parts") or [] if not p.get("_land")
