@@ -2151,6 +2151,8 @@ class Story:
         dep, out, models = d / "world_sheet_depth.json", d / "world_sheet_fit.json", d / "world_sheet_models.json"
         if not fitk or not dep.exists() or not (d / "world_sheet.png").exists():
             return False
+        if str(json.loads((d / "place_spec.json").read_text()).get("kind") or "") == "outdoors":
+            return False                # (a place in the open is measured, not fitted: measured_in_the_open)
         models.unlink(missing_ok=True)
         if self._build(place, "--models-out", models) or not models.exists():
             return False
@@ -2276,7 +2278,9 @@ class Story:
         d = self.d(place)
         out = d / "world_sheet_depth.json"
         s = json.loads((d / "place_spec.json").read_text())
-        if str(s.get("kind") or "") in ("", "outdoors") or not Path(boxes).exists():
+        # (a place in the open is measured too, for where its things stand and how big: placed by its plan's spots
+        # alone, a ship deck's things stood all at its middle, 12-14. sets/place_build.py measured_in_the_open)
+        if not str(s.get("kind") or "") or not Path(boxes).exists():
             out.unlink(missing_ok=True)
             return
         # (DEPTH_REV: raised when the measuring changes, so each sheet is measured again by it, its cuts kept)

@@ -4148,6 +4148,37 @@ def as_fitted(lay: dict, spec: dict, rec: dict, fit: dict | None) -> list:
     return done
 
 
+OPEN_EDGE_IN_M = 0.3        # a thing measured off the stage stands this far inside its edge
+OPEN_RAISED_M = 0.3        # a thing measured this far off the ground or more stands raised (a hung lantern)
+
+
+def measured_in_the_open(depth: dict, plan: dict) -> dict:
+    """{piece id: {"at_xy", "_seen_size_m", "facing_xy"[, "at_z"]}}: each thing of a place in the open as its drawing
+    measures it (img3d/concept_depth.py), at the scale the drawing's own words for sizes give (said_scale), its
+    middle the stage's, on the stage. The measure's frame is the plan's: x to the right, y away from the drawing's
+    eye, z up."""
+    ks = said_scale(depth, None)
+    if ks is not None and ks != 1.0:
+        depth = scaled(depth, ks)
+    st = plan.get("stage_m") or [14, 14]
+    hw, hd = float(st[0]) / 2 - OPEN_EDGE_IN_M, float(st[1]) / 2 - OPEN_EDGE_IN_M
+    out = {}
+    for k, t in (depth.get("things") or {}).items():
+        if not k.startswith("spec:") or not isinstance(t, dict) or len(t.get("xy") or []) < 2:
+            continue
+        x, y = (max(-hw, min(hw, float(t["xy"][0]))), max(-hd, min(hd, float(t["xy"][1]))))
+        rec = {"at_xy": [round(x, 3), round(y, 3)]}
+        if len(t.get("size_m") or []) == 3 and all(float(v) > 0 for v in t["size_m"]):
+            # (made at that size every way, as a fitted thing is: at its kind's own, a "landmark" barrel was 4 m)
+            rec.update(_seen_size_m=[round(float(v), 3) for v in t["size_m"]], _measured=True, _fitted=True)
+        if isinstance(t.get("facing"), list) and len(t["facing"]) == 2:
+            rec["facing_xy"] = [float(v) for v in t["facing"]]
+        if float(t.get("raised_m") or 0.0) >= OPEN_RAISED_M:
+            rec["at_z"] = round(float(t["raised_m"]), 3)
+        out[k[5:]] = rec
+    return out
+
+
 def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fit: dict | None = None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
@@ -4158,6 +4189,13 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     # things were measured, and the room stood 6 by 8.5 m with its desk and chairs gone)
     if depth and len([k for k in (depth.get("things") or {}) if k.startswith("spec:")]) < MEASURED_LEAST:
         depth = None
+    # a place in the open: its drawing measured for where each thing stands and how big, and nothing else (no room is
+    # shaped from it, no walls, no fits). Placed by the plan's spots alone, a ship deck's things stood all at its
+    # middle, a 4 m barrel where its drawing has the mast, the mast 9 m off at the ship's usual place (12-14)
+    measured = {}
+    if depth and str(sp.get("sheet", sp).get("kind") or "") == "outdoors":
+        measured = measured_in_the_open(depth, plan)
+        depth, fit = None, None
     least = kind_least(sp.get("sheet", sp).get("kind"))
     fit = good_fits(fit)
     fit = flat_on_wall(fit, depth)          # (before any rescaling: the fit and the measure in one frame)
@@ -4201,6 +4239,14 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
                             if len(spots[p["id"]].get("size_m") or []) == 3 and not p.get("_seen_size_m") else {}))
                     if p.get("id") in spots and p.get("kind") != "terrain" else p
                     for p in sp.get("pieces") or [] if p.get("kind") != "terrain"] + props
+    if measured:
+        # (where the drawing has it, as big: over the plan's spot; the plan's spot follows it)
+        sp["pieces"] = [dict(p, **measured[p["id"]]) if p.get("id") in measured else p for p in sp["pieces"]]
+        print(f"measured: {len(measured)} thing(s) stood where the drawing has them: "
+              + ", ".join(f"{k} {v['at_xy']}" for k, v in sorted(measured.items())), file=sys.stderr)
+        plan = dict(plan, spots={k: (dict(v, at=list(measured[k]["at_xy"])) if k in measured and isinstance(v, dict)
+                                     else v) for k, v in (plan.get("spots") or {}).items()})
+        sp["_solid_world"] = plan
     # (a thing the plan stands on its solids, a mantel, a desk, stands there: it hangs on no post)
     sp["pieces"] = [{k: v for k, v in p.items() if k != "hangs_m"} if p.get("at_z") is not None else p
                     for p in sp["pieces"]]

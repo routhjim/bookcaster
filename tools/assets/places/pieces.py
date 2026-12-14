@@ -719,6 +719,14 @@ def generation_request(piece, K=None, python="python", tools=None, work=None):
         # (its kind's own longest side: its fit sizes it whatever size it comes, and by its measure's, which moves
         # with the room's scale, it was another thing at every pass and the one made was never the one asked for)
         lng_ = float(max(d["size_m"]))
+        # (... unless the place says how long it is and the kind's own is far from that: a kind that holds any thing
+        # (a landmark, 4 m) made a deck's barrel, rope coil and lantern 4 m, and where no fit followed they stood so,
+        # taller than the crew, 12-14)
+        said = float(piece["longest_m"]) if isinstance(piece.get("longest_m"), (int, float)) else 0.0
+        if said > 0 and not (1 / SIZE_REMAKE_K <= lng_ / said <= SIZE_REMAKE_K):
+            lng_ = said
+            aid = _asset_id(kind, f"{aid} made {said:.2f} m")
+            spec["id"] = aid
         spec.update(size_m=[lng_, lng_, lng_], longest_m=round(lng_, 3), size_tolerance=1.0, yaw_deg=0)
         spec.pop("fit_box", None)
     elif drawn_fit == "fitted":
