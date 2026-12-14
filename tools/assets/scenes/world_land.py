@@ -591,6 +591,12 @@ def afloat(parts: list, ground: list, wet: set, half: float) -> list:
         L = float(p.get("length_m") or 8.0)
         B = float(p.get("beam_m") or max(2.0, L / 4.2))
         depth = float(p.get("depth_m") or max(1.2, L * 0.13))
+        if under_the_stage(p, L, B):
+            # (the ship the people stand on: its deck is the stage. Taken for one moored on the quay, a deck's own
+            # 30 m trawler was moved 11 m off to the side and down to the water, and stood as a great hull beside
+            # an empty stage, 12-14)
+            out.append(p)
+            continue
         z = round(wz + depth * (1 - SHIP_DRAUGHT), 2)
         if at[0] * way[0] + at[1] * way[1] > half:
             # (out beyond the stage on the water's side already: where it is, at its waterline; written at the
@@ -602,6 +608,17 @@ def afloat(parts: list, ground: list, wet: set, half: float) -> list:
         x, y = (way[0] * off, along) if way[0] else (along, way[1] * off)
         out.append(dict(p, at=[round(x, 2), round(y, 2), z], yaw_deg=90.0 if way[0] else 0.0))
     return out
+
+
+def under_the_stage(p: dict, length: float, beam: float) -> bool:
+    """A vessel whose deck holds the stage's middle (the origin within its length and beam, turned by its yaw):
+    the people stand on it."""
+    at = p["at"]
+    yaw = math.radians(float(p.get("yaw_deg") or 0.0))
+    dx, dy = -float(at[0]), -float(at[1])
+    along = dx * math.cos(yaw) + dy * math.sin(yaw)
+    across = -dx * math.sin(yaw) + dy * math.cos(yaw)
+    return abs(along) <= length / 2 and abs(across) <= beam / 2
 
 
 def water_way(wet: set):

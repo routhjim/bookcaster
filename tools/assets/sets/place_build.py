@@ -4838,6 +4838,17 @@ def larger_than_the_place(spec: dict, rec: dict) -> tuple:
                 _too_big=big), big
 
 
+WORLD_HAS_BIG_M = 3.0      # a piece this long or longer that the world builds as well is the world's, spot or not
+WORLD_HAS_SIZE_SHARE = 0.5  # ... built at least this share of the piece's length
+
+
+def _num_at_least(v, least: float) -> bool:
+    try:
+        return float(v) >= least
+    except (TypeError, ValueError):
+        return False
+
+
 def solid_marks(spec: dict) -> dict:
     """The pieces of a place in the open that its solid world already builds (sets/world_parts.py), by piece id, in
     world_marks' form: where people sent to each stand (on the stage, at the thing or at the stage's edge nearest
@@ -4870,8 +4881,14 @@ def solid_marks(spec: dict) -> dict:
                     [(s["from"][0] + s["to"][0]) / 2, (s["from"][1] + s["to"][1]) / 2])
         else:
             continue
+        if s["kind"] == "box" and isinstance(s.get("size_m"), list):
+            long_ = max(float(v) for v in s["size_m"][:3])
+        elif isinstance(s.get("from"), list) and isinstance(s.get("to"), list):
+            long_ = math.dist(s["from"][:3], s["to"][:3])
+        else:
+            long_ = 0.0
         if max(abs(x) - W, abs(y) - D) <= WORLD_HAS_NEAR_M:
-            feet.append((noun, float(x), float(y)))
+            feet.append((noun, float(x), float(y), long_))
     if not feet:
         return {}
     spots = plan.get("spots") or {}
@@ -4879,10 +4896,17 @@ def solid_marks(spec: dict) -> dict:
     for p in spec.get("pieces") or []:
         # (one with its own picture cut from the drawing too: the world builds it all the same. A ship's deck stood a
         # second mast, made from its drawn picture as a lump 10 by 6 m, round the people's spot, 12-13)
-        if p.get("kind") in ("terrain", "bystander") or p.get("_real") or p.get("id") in spots:
+        # (a spot of its own: the plan's writer stands that thing there as a model of its own, unless it is a big
+        # thing the world builds too: a ship's deck given a spot for its "tall wooden mast" stood a model of a whole
+        # ship, made from those words, beside the ship's own masts, 12-14)
+        if p.get("kind") in ("terrain", "bystander") or p.get("_real") or \
+                p.get("id") in spots and not _num_at_least(p.get("longest_m"), WORLD_HAS_BIG_M):
             continue
         words = {L.noun_stem(w) for w in look_head(p.get("look"))}
-        near = [(math.hypot(x, y), x, y) for n, x, y in feet if n in words]
+        # (of a size with it: at least WORLD_HAS_SIZE_SHARE of the piece's length; a ship's 0.8 m window bar
+        # claimed the drawing's 3 m capstan bar, 12-14)
+        least = WORLD_HAS_SIZE_SHARE * float(p["longest_m"]) if _num_at_least(p.get("longest_m"), 0.0) else 0.0
+        near = [(math.hypot(x, y), x, y) for n, x, y, lg in feet if n in words and lg >= least]
         if not near:
             continue
         _, x, y = min(near)

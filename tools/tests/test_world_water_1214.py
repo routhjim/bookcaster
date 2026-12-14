@@ -60,3 +60,10 @@ def test_a_ship_written_onto_the_quay_lies_alongside_it_afloat_and_one_out_on_th
     assert ships["moored"]["yaw_deg"] == 90.0
     assert ships["moored"]["at"][2] == ships["out"]["at"][2] == round(-2.5 + 1.5 / 3, 2)
     assert ships["out"]["at"][:2] == [20, -5]
+
+
+def test_the_ship_whose_deck_is_the_stage_stays_where_it_is():
+    p = plan()
+    p["parts"] = [{"kind": "ship", "name": "trawler", "at": [0.5, 0, 0], "length_m": 30, "beam_m": 7.5}]
+    ship = next(s for s in WL.lay(p, cells(), cols={})["parts"] if s["kind"] == "ship")
+    assert ship["at"] == [0.5, 0, 0] and "yaw_deg" not in ship
