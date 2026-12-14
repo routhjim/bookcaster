@@ -1374,6 +1374,21 @@ def unseen_in(bj: dict) -> list:
     return sorted(set(bj.get("unseen") or []) | {k for k in bj.get("_spec_kinds") or {} if k not in spec and k not in of})
 
 
+def fewer_of(ps: list, found: list) -> list:
+    """Of the plan's pieces of one name, the one each found box is (as many as there are boxes): by where each stands
+    across the plan, left to right, against where each box stands across the picture."""
+    xs = [float((q.get("at_xy") or [0.0])[0]) for q in ps]
+    lo, hi = min(xs), max(xs)
+    pos = {q["id"]: (x - lo) / (hi - lo) if hi > lo else 0.5 for q, x in zip(ps, xs)}
+    left, out = list(ps), []
+    for b in found:
+        c = (b[0] + b[2]) / 2
+        q = min(left, key=lambda q: abs(pos[q["id"]] - c))
+        out.append(q)
+        left.remove(q)
+    return out
+
+
 def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     """{piece id: file}: each piece of a place cut out of the place's own drawn sheet, where the sheet shows it:
     the picture its shape is made from (drawn anew from its words alone, a thing was some such thing, not the one
@@ -1401,6 +1416,10 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     out, taken = {}, []
     boxes = {p["id"]: box_of((a.get(p["id"]) or {}).get("box"))
              for p in pieces if str((a.get(p["id"]) or {}).get("seen") or "").strip().lower().startswith("y")}
+    for p in pieces:                    # (what was said of each thing not found, for the log: why it was not cut)
+        if p["id"] not in boxes:
+            print(f"{p['id']} ({names[p['id']]}): seen {str((a.get(p['id']) or {}).get('seen') or '-')[:30]!r}",
+                  file=sys.stderr)
     # (one answer that found fewer than the place has is asked again at other sizes, the fullest answer kept: one
     # reading of the study's sheet gave one bookcase of its two, and the other was measured nowhere, 12-04)
     short = [nm for nm, ps in groups_of(pieces).items()
@@ -1417,6 +1436,12 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
         if len(found) >= len(ps):
             # each its own, left to right as the plan stands them (all of them found: the one answer is kept)
             for p, b in zip(sorted(ps, key=lambda q: (float((q.get("at_xy") or [0.0])[0]), q["id"])), found):
+                boxes[p["id"]] = b
+        elif found and not any(boxes.get(p["id"]) for p in ps):
+            # fewer drawn than the plan has: each drawn one is the plan's nearest to it, left to right, and the rest
+            # have none (12-13: a field's plan had two stone huts, its drawing one, and neither was given it: the
+            # huts stood plain boxes)
+            for p, b in zip(fewer_of(ps, found), found):
                 boxes[p["id"]] = b
     # every box found, used for a cut or not: where each thing stands in the sheet, for the sheet to be measured
     # into the room (img3d/concept_depth.py; story_keys sheet_depth)
