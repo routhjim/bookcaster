@@ -33,6 +33,10 @@ COVERS = {"grain": ("crop", "crop"), "tall grass": ("crop", "dry_grass"), "short
           "bare earth": (None, "earth"), "sand": (None, "sand"), "snow": (None, "snow"), "water": (None, "water")}
 # what else stands scattered on it, as a second thin cover of its own material
 ALSO = {"bushes": ("bush", "scrub"), "stones": ("stones", "stone"), "trees": ("bush", "scrub")}
+# a ground its words say is laid (cobbles, paving, flags): its near and middle "stones" are the paving itself, not
+# loose stones lying on it (a cobbled quay was built as a field of scattered grey-white lumps, 12-13)
+PAVED_RX = r"\b(cobble\w*|paved|paving|flagstones?|flags|setts)\b"
+LAND_EXTENT_M = 6000.0     # a land ground cut back from the water: this wide, its edge at the stage's edge
 ALSO_OWN = 0.35            # what stands scattered keeps this much of its own kind's colour, the rest the drawing's there
 ALSO_SHADE = 0.75          # ... and is this much as light: it reads against the ground it stands on
 ALSO_KIT = {"scrub": "#4d5a34", "stone": "#6f6a62"}     # (sets/world_parts.py MATERIALS: their own colours)
@@ -540,6 +544,41 @@ def said_cover(words: str):
     return next((k for k, rx in SAID_COVERS if re.search(rx, low)), None)
 
 
+def water_side(ground: list, wet: set, half: float) -> list:
+    """The plan's grounds with its land cut back from the water the drawing shows. Every ground reaches the horizon
+    unless it says otherwise, so a quay's cobbles at the stage's level lay over the harbour's water below them out to
+    the horizon, and the harbour was built as a dry stony plain with no sea (12-13). With water read in the near or
+    middle ground, each land ground standing above the water (one without a centre or extent of its own) ends at the
+    stage's edge on the water's side: the side of the water cells' bearings, as the nearest of the four ways."""
+    water = [x for x in ground if "water" in str(x.get("material") or "")]
+    if not water or x_none(ground) or not any(r in ("near", "middle") for r, _ in wet):
+        return ground
+    wz = min(float(x.get("z_m", -0.1)) for x in water)
+    ux = uy = 0.0
+    for row, col in wet:
+        if row == "far":
+            continue
+        for back in (False, True):
+            a = math.radians(sum(_sector(col, back)) / 2)
+            ux, uy = ux + math.cos(a), uy + math.sin(a)
+    if abs(ux) < 1e-6 and abs(uy) < 1e-6:
+        return ground                       # (water all round, or as much each way: no one side to cut back)
+    way = (1.0 if ux > 0 else -1.0, 0.0) if abs(ux) >= abs(uy) else (0.0, 1.0 if uy > 0 else -1.0)
+    off = LAND_EXTENT_M / 2 - half
+    out = []
+    for x in ground:
+        if x in water or float(x.get("z_m", -0.1)) <= wz or x.get("center") or x.get("extent_m"):
+            out.append(x)
+            continue
+        out.append(dict(x, extent_m=LAND_EXTENT_M, center=[round(-way[0] * off, 2), round(-way[1] * off, 2)]))
+    return out
+
+
+def x_none(ground: list) -> bool:
+    """No land ground at all (open water round a ship): nothing to cut back."""
+    return not any("water" not in str(x.get("material") or "") for x in ground)
+
+
 def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
     """The plan with the land of its sheet laid round its stage. `said`: the place's own words for it; a near or
     middle part the sheet shows as bare earth is covered with what they name (the fields' "dry barley and wheat
@@ -558,6 +597,8 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
             cols = {}
     st = plan["stage_m"]
     half = max(st[0], st[1]) / 2
+    wet = {k for k, c in land.items() if c.get("cover") == "water"}
+    paved = bool(re.search(PAVED_RX, str((read or {}).get("ground") or "").lower()))
     mats, parts = dict(plan.get("materials") or {}), []
     name = plan.get("name") or "land"
 
@@ -576,8 +617,12 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
                     continue
                 a0, a1 = _sector(col, back)
                 form, like = COVERS.get(c.get("cover"), (None, "earth"))
+                if paved and row != "far" and form == "stones":
+                    form = None
                 tag = f"{row}_{col}{'_back' if back else ''}"
-                high = LIES.get(c.get("lies"), LIES["level"])[ROWS.index(row)]
+                # (water does not rise, and nothing stands scattered on it: the "trees" seen past a harbour's water
+                # were built as bushes standing on it, 12-13)
+                high = 0 if (row, col) in wet else LIES.get(c.get("lies"), LIES["level"])[ROWS.index(row)]
                 if high > 0:
                     r = _rnd(name, "rise", tag)
                     for i in range(RISES_PER_PART):
@@ -614,7 +659,9 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
                                   "bearing_deg": [a0, a1], "tile_m": TILE_M[row], "stage_m": [st[0], st[1]],
                                   "thick": c.get("thick") or "thin", "far": row != "near",
                                   "material": mat(row, col, like)})
-                also = ALSO.get(c.get("also"))
+                also = None if (row, col) in wet else ALSO.get(c.get("also"))
+                if also and paved and also[0] == "stones":
+                    also = None
                 if also and also[0] != form and row in TILE_M:
                     # (what stands scattered in what covers the ground: its own colour, not the ground's)
                     # (... taken toward the drawing's own colour there, a shade darker than the ground: in the kit's
@@ -634,7 +681,7 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
     keep = [p for p in plan.get("parts") or [] if not p.get("_land")
             and not (p.get("kind") == "hill" and any(q["kind"] == "rise" for q in parts))]
     g = land.get(("near", "centre")) or {}
-    ground = [dict(x) for x in plan.get("ground") or []]
+    ground = water_side([dict(x) for x in plan.get("ground") or []], wet, half)
     if ground and ("near", "centre") in cols and COVERS.get(g.get("cover"), (0, "earth"))[1] != "water":
         like = ground[0].get("material", "earth")
         ground[0]["material"] = mat("near", "centre", mats.get(like, {}).get("like", like) if like.startswith("land_") else like)
