@@ -63,6 +63,9 @@ FACES = {"st": 0.92, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_h
 # ship's deck with a deckhouse, a motor boat, a sunset; nothing of the place is in a key's words, so what the frame
 # shows must hold, 12-15)
 FACES_OPEN = dict(FACES, bg=0.56, room=0.6)
+# ... and the open with the frame's outlines held beside its depth (story_keys STORY_KEYS_LINES): the land may be
+# painted further toward the sheet's finish, the outlines keep each thing where the engine has it
+FACES_LINES = dict(FACES, bg=0.66, room=0.68)
 HEADS = {"st": HEADS_ST, "bg": HEADS_BG, "room": HEADS_ROOM, "body": HEADS_BODY, "away": HEADS_BG,
          "away_head": HEADS_AWAY, "head": HEADS_ST, "side": HEADS_BODY, "side_head": HEADS_ST,
          "lying": HEADS_BG, "lying_head": HEADS_BODY}
@@ -479,7 +482,7 @@ def one_scene(sd: Path, dev, things=None, day=None):
                     bx = v["box"]
                     k_ = int(LYING_MARGIN * max((bx[2] - bx[0]) * w, (bx[3] - bx[1]) * h)) // 2 * 2 + 1
                     lying[key] = F.max_pool2d(m.float()[None, None], max(k_, 9), 1, max(k_, 9) // 2)[0, 0] > 0.5
-            for mname, lv in (("heads", HEADS), ("faces", FACES), ("faces_open", FACES_OPEN)):
+            for mname, lv in (("heads", HEADS), ("faces", FACES), ("faces_open", FACES_OPEN), ("faces_lines", FACES_LINES)):
                 gv = lambda t, lv=lv: 255.0 * (t - lv["bg"]) / (lv["st"] - lv["bg"])     # noqa: E731
                 hd = torch.full_like(d, gv(lv["room"]))
                 for lm in lying.values():
