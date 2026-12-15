@@ -35,6 +35,8 @@ COVERS = {"grain": ("crop", "crop"), "tall grass": ("crop", "dry_grass"), "short
 ALSO = {"bushes": ("bush", "scrub"), "stones": ("stones", "stone"), "trees": ("bush", "scrub")}
 # a ground its words say is laid (cobbles, paving, flags): its near and middle "stones" are the paving itself, not
 # loose stones lying on it (a cobbled quay was built as a field of scattered grey-white lumps, 12-13)
+SNOW_RX = r"(?<!no )(?<!without )\bsnow(y|s|ed|fall|drifts?)?\b|\bsnow-\w+"      # a place's words lay snow on its ground
+SNOW_DEEP_RX = r"\b(deep|thick|heavy) snow|snow-?(covered|bound|drifts?)|(covered|blanketed|buried) (in|with|by|under) snow"
 PAVED_RX = r"\b(cobble\w*|paved|paving|flagstones?|flags|setts)\b"
 LAND_EXTENT_M = 6000.0     # a land ground cut back from the water: this wide, its edge at the stage's edge
 ALSO_OWN = 0.35            # what stands scattered keeps this much of its own kind's colour, the rest the drawing's there
@@ -822,6 +824,14 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
                                   "ring_m": list(RINGS[row]), "bearing_deg": [a0, a1], "tile_m": TILE_M[row],
                                   "stage_m": [st[0], st[1]], "thick": "thin", "far": row != "near",
                                   "material": am})
+    # (snow its words lay on the ground, where the ground itself is not snow: thin drifts over the stage and the land
+    # near it. A harbour "dusted with snow", its cobbles read as stone, was built with no snow anywhere, 12-15)
+    words = f"{said} {(read or {}).get('said') or ''} {(read or {}).get('ground') or ''}".lower()
+    if re.search(SNOW_RX, words) and (land.get(("near", "centre")) or {}).get("cover") != "snow":
+        parts.append({"kind": "cover", "name": "snow_lying", "_land": True, "form": "snow",
+                      "ring_m": [0.0, RINGS["near"][1]], "bearing_deg": [-180.0, 180.0], "tile_m": TILE_M["near"],
+                      "stage_m": [st[0], st[1]], "thick": "thick" if re.search(SNOW_DEEP_RX, words) else "thin",
+                      "material": "snow"})
     if not parts:
         return plan
     keep = [p for p in plan.get("parts") or [] if not p.get("_land")
