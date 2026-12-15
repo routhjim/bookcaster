@@ -600,7 +600,7 @@ def land_z(o, x, y):
 # 12-02; tools/tests/test_cover_shapes_1202.py holds every form to thin things and no bed)
 TILES = {"crop": (6, (0.5, 0.9), (0.9, 1.3), None), "grass": (10, (0.4, 0.8), (0.35, 0.7), None),
          "straw": (5, (0.9, 1.7), (0.05, 0.09), None), "bush": (2, (0.8, 1.6), (0.5, 1.1), None),
-         "stones": (3, (0.3, 0.9), (0.2, 0.5), None), "snow": (4, (0.6, 1.6), (0.03, 0.05), None)}
+         "stones": (3, (0.3, 0.9), (0.2, 0.5), None), "snow": (8, (0.35, 1.0), (0.02, 0.035), None)}     # (fewer and larger, a quay's drifts read as white plates, 12-15)
 SNOW_ON_M = 0.2            # snow lies on what is built no higher than this (a quay's slab), never under what stands
 TILE_KINDS = 3             # how many different tiles of a form are made; each clone is one of them, turned
 FURLED_M = 0.28            # how thick a furled sail's roll is under its yard
