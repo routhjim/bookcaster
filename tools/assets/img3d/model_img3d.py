@@ -41,6 +41,74 @@ ob = bpy.context.view_layer.objects.active
 ob.parent = None
 ob.matrix_world = ob.matrix_world.copy()
 bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+
+# --- one body ---
+GAP_K = 0.02                # a made thing with empty air this wide (of its extent that way) all through it is in two
+GAP_LESSER = 0.35           # ... and the lesser side, under this share of its surface, is not the thing
+
+
+def lesser_side(lo, hi, area, gap_k=GAP_K, lesser=GAP_LESSER):
+    """Of a shape's faces (each one's least and greatest corner, n x 3, and its area), those on the lesser side of
+    a plane that cuts through the shape touching none of it: a thing shaped from one picture is one body, and a
+    part with air all round it is not of it (a mooring post came with its cap of snow hung a hand above its stump,
+    and stood so beside the singer in every key of a harbour, 12-15). -> a mask of the faces to drop (none when
+    there is no such plane, or neither side is clearly the lesser)."""
+    import numpy as np
+    lo, hi, area = np.asarray(lo, float), np.asarray(hi, float), np.asarray(area, float)
+    drop = np.zeros(len(area), bool)
+    for _ in range(4):                                  # (a second and third part, each in its turn)
+        keep = ~drop
+        if keep.sum() < 2:
+            break
+        best = None
+        for ax in range(3):
+            a, b = lo[keep, ax], hi[keep, ax]
+            order = np.argsort(a)
+            reach = np.maximum.accumulate(b[order])     # how far the faces so far reach along the axis
+            gaps = a[order][1:] - reach[:-1]            # the air before each next face
+            ext = float(b.max() - a.min()) or 1.0
+            i = int(np.argmax(gaps)) if len(gaps) else -1
+            if i >= 0 and gaps[i] > gap_k * ext and (best is None or gaps[i] / ext > best[0]):
+                best = (gaps[i] / ext, ax, float(reach[i] + gaps[i] / 2))
+        if best is None:
+            break
+        _, ax, cut = best
+        low = keep & (hi[:, ax] < cut)
+        high = keep & (lo[:, ax] > cut)
+        tot = float(area[keep].sum()) or 1.0
+        side = low if area[low].sum() <= area[high].sum() else high
+        if float(area[side].sum()) / tot >= lesser:
+            break
+        drop |= side
+    return drop
+# --- one body end ---
+
+
+# (a thing, not a place's land or a shell seen from inside it, which are in as many parts as they are)
+if not SPEC.get("seen_from_inside") and SPEC.get("piece_kind") != "terrain" and SPEC.get("one_body", True):
+    try:
+        import numpy as _np1
+        _me = ob.data
+        _co = _np1.array([v.co[:] for v in _me.vertices])
+        _fv = [list(p.vertices) for p in _me.polygons]
+        if _fv:
+            _lo = _np1.array([_co[f].min(0) for f in _fv])
+            _hi = _np1.array([_co[f].max(0) for f in _fv])
+            _ar = _np1.array([p.area for p in _me.polygons])
+            _drop = lesser_side(_lo, _hi, _ar)
+            if _drop.any():
+                import bmesh as _bm1
+                _b = _bm1.new()
+                _b.from_mesh(_me)
+                _b.faces.ensure_lookup_table()
+                _bm1.ops.delete(_b, geom=[_b.faces[i] for i in _np1.nonzero(_drop)[0]], context="FACES")
+                _b.to_mesh(_me)
+                _b.free()
+                _me.update()
+                print(f"[img3d model] one body: {int(_drop.sum())} faces with air all round them removed "
+                      f"({float(_ar[_drop].sum() / _ar.sum()):.0%} of the surface)")
+    except Exception as _e1:                    # noqa: BLE001  (the shape as it came, rather than no shape)
+        print(f"[img3d model] one body: not looked at ({type(_e1).__name__}: {_e1})")
 yaw = SPEC.get("yaw_deg", 0)
 if yaw == "auto":
     # the generator's front is not reliable for three-quarter drawings (a fireplace came out facing +X). The front

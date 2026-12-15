@@ -191,7 +191,8 @@ def load_records(library=None):
                 spec = {}
         status = str(d.get("status", "")).lower()
         aid = d.get("id", f.parent.name)
-        recs.append({"asset_id": aid, "tags": list(d.get("tags", [])),
+        glb_ = f.parent / str((d.get("export") or {}).get("glb") or "")
+        recs.append({"asset_id": aid, "tags": list(d.get("tags", [])), "_glb": str(glb_) if glb_.is_file() else None,
                      "description": d.get("description", ""), "size_m": d.get("size_m"),
                      "dims_m": (d.get("blender") or {}).get("dims_m"), "_replaced_by": d.get("replaced_by"),
                      "seat": d.get("seat"), "lie": d.get("lie"), "variant_of": d.get("variant_of"),
@@ -388,10 +389,25 @@ def from_cut(library: Path, aid: str) -> bool:
 
 def shrunk(rec: dict) -> bool:
     """A library record whose model is far smaller than the size it was made at (its measured footprint against
-    its size_m): never placed, made again."""
+    its size_m), or that came in pieces (in_pieces): never placed, made again."""
+    if in_pieces(rec):
+        return True
     s, d = rec.get("size_m"), rec.get("dims_m")
     return bool(s and d and len(s) >= 2 and len(d) >= 2 and max(float(v) for v in d[:2])
                 < SHRUNK_K * max(float(v) for v in s[:2]))
+
+
+def in_pieces(rec: dict) -> bool:
+    """A thing shaped from a picture whose model has a part with air all round it (img3d/one_body.py: a mooring post
+    with its cap hung above its stump, 12-15). Judged once for a model and kept beside it; never the land of a
+    place or a shell, which are in as many parts as they are."""
+    g = rec.get("_glb")
+    if not g or rec.get("source") != "generated" or rec.get("piece_kind") in ("terrain",) \
+            or "trellis2" not in (rec.get("tags") or []):
+        return False
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "img3d"))
+    import one_body as OB
+    return OB.judged(g)
 
 
 def shell_too_big(size_m, want_m) -> bool:
