@@ -74,7 +74,8 @@ def test_the_flow_runs_no_step_of_an_approved_place(tmp_path, monkeypatch):
     ran = []
     monkeypatch.setattr(SK.Story, "run_place", lambda self, p, todo, redo: ran.append(p))
     monkeypatch.setattr(SK.Story, "draw_all", lambda self, places, after, redo=(): ran.append(tuple(places)))
-    monkeypatch.setattr(SK.Story, "shots_of", lambda self, p: [])
+    monkeypatch.setattr(SK.Story, "shots_of", lambda self, p: ["s1"])     # (each place has a shot of this plan)
+    monkeypatch.setattr(SK.Story, "only_drawn", lambda self, p: False)
     monkeypatch.setattr(SK.Story, "keyless", lambda self, p: [])
     PK.approve(s.d("Room One"), s.keys, [], None)
     s.run(first="pass", last="keys", redo={"pass"})
