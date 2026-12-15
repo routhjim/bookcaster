@@ -3085,6 +3085,46 @@ def plan_less_drawn(plan: dict, depth: dict | None, sources: dict | None) -> dic
     return dict(plan, parts=parts)
 
 
+def garlands_kept(plan: dict, was: list, pieces: list) -> dict:
+    """The plan's garlands (`was`: as it had them before the drawing's things took their place, plan_less_drawn)
+    back in the plan where no drawn garland stands as a piece after all: a cabin's three garlands along its beams
+    were taken out for the drawing's one, whose model had no fit and was left out, and the cabin had none (12-15)."""
+    if not was or any(p.get("kind") == "garland" for p in plan.get("parts") or []):
+        return plan
+    if any(re.search(HUNG_GREEN_RX, f"{q.get('kind') or ''} {q.get('called') or ''} {q.get('look') or ''}", re.I)
+           for q in pieces or []):
+        return plan
+    return dict(plan, parts=list(plan.get("parts") or []) + [dict(g) for g in was])
+
+
+HUNG_GREEN_RX = r"\b(garlands?|wreaths?|festoons?|swags?|bunting)\b"
+HUNG_UNDER_M = 0.12        # a garland in a room hangs this far under its ceiling at the highest
+HUNG_IN_M = 0.1            # ... and this far inside its walls
+
+
+def hung_in_room(plan: dict) -> dict:
+    """The plan's garlands inside the room as it is measured: under its ceiling and within its walls. Written for a
+    room 2.4 m high, a cabin's garlands at 2.2 m hung above the 2.1 m ceiling its drawing measures (12-15)."""
+    room = next((p for p in plan.get("parts") or [] if p.get("kind") == "room" and len(p.get("size_m") or []) >= 3), None)
+    if not room:
+        return plan
+    c = [float(v) for v in (list(room.get("at") or [0, 0, 0]) + [0, 0, 0])[:3]]
+    hx, hy, top = float(room["size_m"][0]) / 2 - HUNG_IN_M, float(room["size_m"][1]) / 2 - HUNG_IN_M, \
+        c[2] + float(room["size_m"][2]) - HUNG_UNDER_M
+    parts = []
+    for p in plan.get("parts") or []:
+        if p.get("kind") == "garland":
+            p = dict(p)
+            for k in ("at", "from", "to"):
+                v = p.get(k)
+                if isinstance(v, list) and len(v) >= 3:
+                    p[k] = [round(max(c[0] - hx, min(c[0] + hx, float(v[0]))), 3),
+                            round(max(c[1] - hy, min(c[1] + hy, float(v[1]))), 3),
+                            round(min(top - float(p.get("thick_m") or 0.2) / 2, float(v[2])), 3)]
+        parts.append(p)
+    return dict(plan, parts=parts)
+
+
 def drawn_first(fit: dict | None) -> bool:
     """Is the room stood by its drawing's own things (img3d/sheet_fit.py fitted DRAWN_LEAST of them or more)? The
     rules that stand or remake a kind of thing by words (a curtain at each window) are not for such a room."""
@@ -4618,6 +4658,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
         plan = front_clear(plan)        # (a measured room stands as its drawing has it: its eye is the camera's)
     plan = bare_walls(plan, sp, depth)
     props, plan = world_props(sp, plan, sources=sources)
+    hung_was = [q for q in plan.get("parts") or [] if q.get("kind") == "garland"]
     plan = plan_less_drawn(plan, depth, sources)
     sp = dict(sp, kind="outdoors", openings=[], outside="", _open_top=True, _edge_m=STAGE_NO_EDGE_M,
               _picture_stage=True, _solid_world=plan,
@@ -4680,6 +4721,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
         print(f"fit: {a_} and {b_} stand in each other and neither has room to move", file=sys.stderr)
     plan = fire_in_hearth(plan, fit)         # (a fire of a fitted fireplace burns in it, where the drawing has it)
     sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
+    n_ = len(plan.get("parts") or [])
+    plan = hung_in_room(garlands_kept(plan, hung_was, sp["pieces"]))
+    if len(plan.get("parts") or []) != n_:
+        print(f"  garlands: the plan's {len(hung_was)} kept (no drawn one stands as a piece)", flush=True)
     was = {p.get("id") for p in sp["pieces"]}
     plan, sp["pieces"] = drawn_openings(plan, sp["pieces"], depth, fit, sp.get("_sheet_png"))
     sp["pieces"] = fitted_or_out(sp["pieces"], fit)
