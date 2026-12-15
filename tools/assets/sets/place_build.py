@@ -4310,6 +4310,24 @@ MAST_RX = r"\bmasts?\b"
 DECKHOUSE_RX = r"\b(cabin|deckhouse|deck house|wheelhouse|galley|hut|house)s?\b"
 
 
+SAID_OFF_K = 4.0           # a drawn thing measured this many times the size its reader said it is was boxed wrong
+
+
+def misboxed(measured: dict, depth: dict) -> list:
+    """The measured things whose measure is SAID_OFF_K times or more the size the drawing's reader said they are, along
+    the dimension said ("h": height, else the longest)."""
+    said = {str(t.get("id")): t for t in depth.get("drawn") or [] if isinstance(t, dict) and t.get("said_m")}
+    out = []
+    for k, r in measured.items():
+        t, sz = said.get(k), r.get("_seen_size_m")
+        if not t or not isinstance(sz, list) or len(sz) != 3:
+            continue
+        got = float(sz[2]) if t.get("said_dim") == "h" else max(float(v) for v in sz)
+        if got >= SAID_OFF_K * float(t["said_m"]):
+            out.append(k)
+    return out
+
+
 def ship_as_drawn(plan: dict, measured: dict, names: dict, colours: dict | None = None) -> dict | None:
     """The ship a place is aboard (aboard), turned and masted as its drawing has it: turned end for end when the
     drawing has its cabin on the other side of the stage's middle from the ship's own, and its mainmast standing
@@ -4398,6 +4416,16 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     if depth and str(sp.get("sheet", sp).get("kind") or "") == "outdoors":
         measured = measured_in_the_open(depth, plan)
         named = {str(t.get("id")): str(t.get("name") or "") for t in depth.get("drawn") or [] if isinstance(t, dict)}
+        wrong = misboxed(measured, depth)
+        if wrong:
+            # (a drawn thing measured far past the size the drawing's reader gave it was boxed wrong: a harbour's
+            # "evergreen garland", said 1 m, was boxed over its ship and sail, measured 12 m, and built a 12 m grey
+            # shape before the eye, 12-14). Its measure is not used, and a piece cut from the drawing for it alone
+            # is not made
+            for k in wrong:
+                measured.pop(k, None)
+            sp["pieces"] = [q for q in sp.get("pieces") or [] if not (q.get("id") in wrong and q.get("source"))]
+            print(f"  misboxed: {', '.join(f'{k} ({named.get(k, k)})' for k in wrong)}: not measured", flush=True)
         for k, r in measured.items():            # (which of them are vessels: the plan's ships go where they are drawn)
             pc = next((q for q in sp.get("sheet", sp).get("pieces") or sp.get("pieces") or [] if q.get("id") == k), {})
             if re.search(VESSEL_RX, f"{pc.get('kind') or ''} {pc.get('look') or ''} {named.get(k, '')}", re.I):
