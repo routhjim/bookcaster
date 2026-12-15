@@ -4241,6 +4241,24 @@ def shore_as_drawn(plan: dict, measured: dict) -> dict | None:
         c = [float(v) for v in g["center"]]
         c[a] = round(way * (edge - L / 2), 2)
         g["center"] = c
+    # (and the plan's own slabs of that ground, unturned, cut back to it: a 20 x 10 m "cobblestone quay" block
+    # centred on the stage ran 8 m out over the harbour past its drawn edge, and no water showed by the quay, 12-14)
+    slabs = []
+    for p in plan.get("parts") or []:
+        nm = (re.findall(r"[a-z]+", str(p.get("name") or "").lower()) or [""])[-1]
+        at, sz = p.get("at"), p.get("size_m")
+        if p.get("kind") != "block" or nm not in GROUND_WORDS + GROUND_EXTRA or float(p.get("yaw_deg") or 0) % 180 \
+                or not (isinstance(at, list) and isinstance(sz, list) and len(at) >= 2 and len(sz) >= 2):
+            continue
+        lo, hi = float(at[a]) - float(sz[a]) / 2, float(at[a]) + float(sz[a]) / 2
+        near_, far_ = (lo, hi) if way > 0 else (-hi, -lo)
+        if far_ <= edge + 0.01 or near_ >= edge:
+            continue
+        new_far = edge
+        mid = (near_ + new_far) / 2
+        at[a] = round(way * mid, 3)
+        sz[a] = round(new_far - near_, 3)
+        slabs.append(p.get("name"))
     moved = []
     # (the drawn vessels, nearest first: each of the plan's vessels alongside takes one's distance along the shore.
     # Laid where the plan put it, a harbour's brig filled the near right of its drawing's view, where the drawing
@@ -4272,7 +4290,8 @@ def shore_as_drawn(plan: dict, measured: dict) -> dict | None:
         if not mine:
             at[b_] = round((lo + hi) / 2, 2)
             placed.append((lo, hi))
-    return {"way": ["x", "y"][a] if way > 0 else ["-x", "-y"][a], "edge_m": round(edge, 2), "ships": moved}
+    return {"way": ["x", "y"][a] if way > 0 else ["-x", "-y"][a], "edge_m": round(edge, 2), "ships": moved,
+            **({"slabs": slabs} if slabs else {})}
 
 
 def aboard(plan: dict) -> dict | None:
