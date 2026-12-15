@@ -1046,7 +1046,11 @@ ALOFT_M = 2.4              # how high a winged being is staged above the ground 
 # ground, as long as its kind is (else STATUE_BEAST_M); it was staged without them (Old Eli's Dog, every run to 12-01)
 STATUE_BEAST = ((r"\b(horse|pony|mule|donkey|ass|cow|ox|bull|camel|deer|stag)\b", 2.3),
                 (r"(dog|hound|wolf|sheep|lamb|goat|pig|boar)s?\b", 1.0),       # (a "sheepdog", a "wolfhound")
-                (r"\b(cat|fox|hare|rabbit)s?\b", 0.6), (r"\b(bird|hen|dove|raven|crow|owl)s?\b", 0.4))
+                (r"\b(cat|fox|hare|rabbit)s?\b", 0.6), (r"\b(geese|goose|swan|heron|eagle|turkey|peacock)s?\b", 0.8),
+                # (a ship's parrot, of no kind listed, stood 1.2 m long on the cabin's table, 12-15)
+                (r"\b(bird|hen|dove|raven|crow|owl|parrot|parakeet|macaw|cockatoo|gull|seagull|pigeon|cockerel|"
+                 r"rooster|chicken|duck|hawk|falcon|magpie|jackdaw|rook)s?\b", 0.4),
+                (r"\b(sparrow|robin|finch|wren|canary|mouse|mice|rat|squirrel|frog|toad)s?\b", 0.2))
 STATUE_BEAST_M = 1.2
 
 
