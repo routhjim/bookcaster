@@ -55,6 +55,7 @@ boxes people and cameras cannot pass through, [cx, cy, hx, hy, z0, z1, yaw_deg],
 """
 import json
 import math
+import re
 
 SCHEMA = "world/1"
 FAR_TILE_M = 40.0
@@ -1063,9 +1064,37 @@ def flock(o, p):
         _beast(o, p["name"], x, y, z, a, h, m, low=r() < 0.5)       # (half of them with the head down, grazing)
 
 
+BIRD_RX = (r"\b(birds?|gulls?|seagulls?|hens?|chickens?|doves?|pigeons?|ravens?|crows?|rooks?|owls?|parrots?|ducks?|"
+           r"geese|goose|swans?|cockerels?|roosters?|hawks?|falcons?|eagles?|herons?|sparrows?|robins?)\b")
+BIRD_MOST_M = 1.2          # a "bird" asked taller than this is built as any beast
+
+
+def _bird(o, name, x, y, z, a, h, m):
+    """One bird standing at its real height: a body lying along its heading, a tail, a head with its beak, two thin
+    legs. Built as the four-legged animal, a quay's gulls stood on their pilings as pairs of pale balls on four
+    pegs (12-15)."""
+    ux, uy = math.cos(a), math.sin(a)
+    L, w, leg = h * 0.95, h * 0.42, h * 0.3
+    bz = z + leg + w * 0.45
+    o.ball(name, [x, y, bz], round(w, 3), m, size=[w, w, L], up=[ux, uy, 0.25])
+    o.ball(f"{name}_tail", [x - ux * L * 0.5, y - uy * L * 0.5, bz - w * 0.05], round(w * 0.5, 3), m,
+           size=[w * 0.55, w * 0.2, L * 0.45], up=[ux, uy, -0.1])
+    hx, hy, hz = x + ux * L * 0.42, y + uy * L * 0.42, bz + w * 0.55
+    o.ball(f"{name}_head", [hx, hy, hz], round(h * 0.24, 3), m)
+    o.pole(f"{name}_beak", [hx + ux * h * 0.1, hy + uy * h * 0.1, hz], [hx + ux * h * 0.26, hy + uy * h * 0.26, hz - h * 0.03],
+           round(h * 0.06, 3), "crop")
+    for t in (-0.3, 0.3):
+        fx, fy = x - uy * t * w, y + ux * t * w
+        o.pole(f"{name}_leg", [fx, fy, z], [fx, fy, z + leg + w * 0.1], round(max(0.012, h * 0.035), 3), "crop")
+
+
 def beast(o, p):
     """One animal where the plan stands it, facing "yaw_deg" (0: east)."""
     c = _at(p)
+    if re.search(BIRD_RX, str(p.get("name") or "").lower()) and float(p.get("height_m", 1.3)) <= BIRD_MOST_M:
+        _bird(o, p["name"], c[0], c[1], c[2], math.radians(float(p.get("yaw_deg") or 0.0)), float(p.get("height_m", 0.4)),
+              p.get("material", "hide_grey"))
+        return
     _beast(o, p["name"], c[0], c[1], c[2], math.radians(float(p.get("yaw_deg") or 0.0)), float(p.get("height_m", 1.3)),
            p.get("material", "hide_brown"), lying=bool(p.get("lying")))
 

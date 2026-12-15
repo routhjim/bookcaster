@@ -2151,14 +2151,20 @@ class Story:
             h = h or UPRIGHT_H_M
             dia = round(min(UPRIGHT_D_M[1], max(UPRIGHT_D_M[0], min(seen[:2]) if seen else UPRIGHT_D_M[0])), 2)
             mat = next((m for rx, m in UPRIGHT_MATS if re.search(rx, look, re.I)), "timber")
+            # (in the colour its drawing has it, where that was taken: the kit's timber is an orange brown no
+            # weathered post is, and a quay's mooring post stood so beside its singer in every key, 12-15)
+            col = p.get("_drawn_colour") if re.fullmatch(r"#[0-9a-fA-F]{6}", str(p.get("_drawn_colour") or "")) else None
             parts = [{"shape": "pole", "name": "upright", "from": [0.0, 0.0, 0.0], "to": [0.0, 0.0, round(h, 2)], "diameter_m": dia,
-                      "material": mat}]
-            glb = d / "solid" / f"{p['id']}_upright_{h:.2f}x{dia:.2f}_{mat}.glb"
+                      "material": mat, **({"color": col} if col else {})},
+                     # (its head a little proud of it: a post is cut, not drawn out of a pipe)
+                     {"shape": "pole", "name": "head", "from": [0.0, 0.0, round(h - 0.08, 2)], "to": [0.0, 0.0, round(h, 2)],
+                      "diameter_m": round(dia * 1.08, 3), "material": mat, **({"color": col} if col else {})}]
+            glb = d / "solid" / f"{p['id']}_upright_{h:.2f}x{dia:.2f}_{mat}{'_' + col[1:] if col else ''}.glb"
             m = PP.mesh(parts)
             if not glb.exists():
                 glb.parent.mkdir(parents=True, exist_ok=True)
                 PP.write_glb(m, glb)
-            listed[p["id"]] = {"glb": str(glb), "size_m": m["size_m"], "parts": 1}
+            listed[p["id"]] = {"glb": str(glb), "size_m": m["size_m"], "parts": len(parts)}
             n += 1
         if n:
             sp.write_text(json.dumps(listed, indent=1))
