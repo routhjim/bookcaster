@@ -2098,6 +2098,10 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
         # doorway's dark, and stood a grey lump at its wall, 12-05)
         if SPACE_WORDS & set(re.findall(r"[a-z]+", str(p["name"]).lower())):
             continue
+        # (nor is the place's own ground: a 20 x 10 m block named "cobblestone quay" was made a 20 m model, a grey
+        # shape filling the harbour's view, where the plan's solid slab is the quay, 12-14)
+        if (re.findall(r"[a-z]+", str(p["name"]).lower()) or [""])[-1] in GROUND_WORDS + GROUND_EXTRA:
+            continue
         sz = _prop_size(p)
         if _raised(p) is not None:
             # a small thing standing on something else is a piece of its own kind, at its height (the study's lamp
@@ -4657,6 +4661,8 @@ def not_shown(sp: dict, depth: dict | None) -> set:
 
 GROUND_WORDS = ("floor", "deck", "ground", "room", "quay", "street", "yard", "field", "shore", "beach", "road", "lawn",
                 "courtyard", "square")   # a phrase's word for the place's own ground: never a piece's (named_to_drawn)
+GROUND_EXTRA = ("wharf", "pier", "jetty", "dock", "pavement", "terrace", "platform", "cobbles", "cobblestones",
+                "paving", "slipway", "embankment")    # ... and the rest of a ground's words, for a plan's solids
 FLOOR_KINDS = ("rug",)    # what a place phrase lands on when the plan had nothing else: the floor, or a rug on it
 
 
