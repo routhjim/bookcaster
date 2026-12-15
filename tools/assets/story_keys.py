@@ -112,7 +112,7 @@ RA = [PY, str(HERE / "run_asset.py")]
 LAB = C.UE_HOME / "lab"
 # the redraw's two card scripts and its pose model (the line's image station runs them)
 IMAGE_SH = Path(os.environ.get("STORY_IMAGE_SH", LAB / "redraw4" / "figs" / "run_image.sh"))
-COUNT_SH = Path(os.environ.get("STORY_COUNT_SH", LAB / "redraw5" / "count.sh"))
+COUNT_SH = Path(os.environ.get("STORY_COUNT_SH", HERE / "redraw" / "count.sh"))   # (the repo's own, 12-14)
 CHECK_SH = Path(os.environ.get("STORY_CHECK_SH", LAB / "redraw5" / "check.sh"))
 POSE_MODEL = Path(os.environ.get("STORY_POSE_MODEL", LAB / "redraw5" / "models" / "rtmw_x_256x192.pt"))
 CARD_SH = HERE / "orbit" / "card.sh"
