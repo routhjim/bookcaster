@@ -4271,6 +4271,41 @@ def shore_as_drawn(plan: dict, measured: dict) -> dict | None:
     return {"way": ["x", "y"][a] if way > 0 else ["-x", "-y"][a], "edge_m": round(edge, 2), "ships": moved}
 
 
+def aboard(plan: dict) -> dict | None:
+    """A place on a ship's open deck: its stage is that deck, inside the rails, and no floor of its own lies round it.
+    On a 14 m stage round a 7.5 m deck, with a plank ground the stage's size, the deck's crowd stood on its rails and
+    out over the sea, and its things in the sea beside it (12-14). -> {"ship", "stage_m"} of the change, or None
+    (no ship's deck holds the stage's middle, or the ship lies askew)."""
+    import world_parts as WP
+    for p in plan.get("parts") or []:
+        if p.get("kind") != "ship" or not p.get("length_m"):
+            continue
+        try:
+            d = WP.ship_deck(p)
+        except (KeyError, TypeError, ValueError):
+            continue
+        yaw = float(d["yaw_deg"]) % 180
+        if min(yaw, 180 - yaw) > 1 and abs(yaw - 90) > 1:
+            continue
+        along_x = min(yaw, 180 - yaw) <= 1
+        hx, hy = ((d["size_m"][0], d["size_m"][1]) if along_x else (d["size_m"][1], d["size_m"][0]))
+        if abs(d["at"][0]) > hx / 2 or abs(d["at"][1]) > hy / 2:
+            continue
+        st = list(plan.get("stage_m") or [14, 14, 10])
+        # (the stage's middle stays the place's origin: as wide each way as the deck reaches from it)
+        w_ = 2 * min(hx / 2 - abs(d["at"][0]), hx / 2 + abs(d["at"][0]))
+        d_ = 2 * min(hy / 2 - abs(d["at"][1]), hy / 2 + abs(d["at"][1]))
+        new = [round(min(float(st[0]), w_), 2), round(min(float(st[1]), d_), 2)] + [float(v) for v in st[2:3]]
+        if new[:2] == [float(v) for v in st[:2]]:
+            return None
+        plan["stage_m"] = new
+        plan["ground"] = [g for g in plan.get("ground") or [] if "water" in str(g.get("material") or "")
+                          or not (isinstance(g.get("center"), list) and max(abs(float(v)) for v in g["center"][:2]) < 0.01
+                                  and float(g.get("extent_m") or 0) <= max(float(v) for v in st[:2]) + 0.01)]
+        return {"ship": p.get("name"), "stage_m": new}
+    return None
+
+
 def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fit: dict | None = None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
@@ -4281,6 +4316,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     # things were measured, and the room stood 6 by 8.5 m with its desk and chairs gone)
     if depth and len([k for k in (depth.get("things") or {}) if k.startswith("spec:")]) < MEASURED_LEAST:
         depth = None
+    on_ = aboard(plan)
+    if on_:
+        print(f"  aboard: the stage is {on_['ship']}'s open deck, {on_['stage_m'][0]} x {on_['stage_m'][1]} m",
+              flush=True)
     # a place in the open: its drawing measured for where each thing stands and how big, and nothing else (no room is
     # shaped from it, no walls, no fits). Placed by the plan's spots alone, a ship deck's things stood all at its
     # middle, a 4 m barrel where its drawing has the mast, the mast 9 m off at the ship's usual place (12-14)

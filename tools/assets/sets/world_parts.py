@@ -1328,6 +1328,19 @@ def _sub(p, f, yaw, **kw):
     return q
 
 
+def ship_deck(p: dict) -> dict:
+    """A ship part's open main deck, where people stand, as ship() builds it: {"at": [x, y], "size_m": [along its
+    length, across it, inside its rails], "yaw_deg"}."""
+    f, yaw = _local(p)
+    L = float(p["length_m"])
+    B = float(p.get("beam_m") or max(2.0, L / 4.2))
+    x_stern, x_bow = -0.42 * L, 0.58 * L
+    cab = 0.16 * L if p.get("cabin", L >= 14) else 0.0
+    x0, x1 = x_stern + cab, x_bow - 0.14 * L - 0.12 * L
+    c = f((x0 + x1) / 2, 0)
+    return {"at": [round(c[0], 3), round(c[1], 3)], "size_m": [round(x1 - x0, 3), round(B - 0.3, 3)], "yaw_deg": yaw}
+
+
 def ship(o, p):
     """A whole sailing vessel from its length: hull, an open main deck with rails, a raised stern over a cabin, a
     foredeck, masts with yards and stays, a bowsprit. "at" is the middle of the OPEN main deck (its top), the bow
