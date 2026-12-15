@@ -83,6 +83,8 @@ JOB_ENV = ("BOOKCASTER_LLM_URL", "BOOKCASTER_LLM_MODEL", "BOOKCASTER_DIRECTOR_UR
            # the vision judge's model (tools/vl_judge.py: VL_URL a server to ask in place of the local 8B, 12-04;
            # VL_FALLBACK_URL the one asked when it does not answer: the box's own model with pictures on, 12-05)
            "VL_URL", "VL_FALLBACK_URL", "VL_THINK", "VL_THINK_TOKENS", "VL_SEES_S",
+           # (a trial of the keys held by their frame's outlines too: assets/story_keys.py, 12-15)
+           "STORY_KEYS_LINES",
            # (settings of a set's light to try on one build: sets/place_build.py room_post)
            "SET_POST",
            # (the director another way for one job, its shots in a folder of their own: tools/shot_flow.py SHOTS_AS)
