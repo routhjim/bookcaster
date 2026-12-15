@@ -192,6 +192,7 @@ SHEET_LAND_READ = 3         # how a sheet's land is read (concept.read_land): a 
 REAL_PROPS = os.environ.get("STORY_SOLID_PIECES", "0") != "1"    # a place's things: real props, else plain solids
 SHEET_BG_INSIDE = 0.65           # ... and of such a world indoors
 FACES_ST, FACES_BG = 0.92, 0.6     # ... and its keys under the "faces" mask: the white and black of guides.py FACES
+LINES_BG, LINES_SCALE = 0.66, 0.5   # ... its land's share and the outlines' hold with STORY_KEYS_LINES=1 (trial)
 SHEET_BG = 0.56                  # ... of a world written from its own drawn sheet: the sheet is the keys' reference
                                  # and the engine's plain solids are painted over as it shows them (user, 11-29).
                                  # (At 0.5 a ship's deck and a harbour kept the engine's photographic finish under
@@ -3511,6 +3512,12 @@ class Story:
                 # ... and in the open, the land held at the open's share (guides.py FACES_OPEN): the same rough
                 # Trellis faces came through in a field's close shots (12-11)
                 run.update(strengths=[FACES_ST], strength_bg=SHEET_BG, mask_people="faces_open")
+                if os.environ.get("STORY_KEYS_LINES") == "1":
+                    # (trial, 12-15) one strength both held the frame and set the finish: at 0.62 the keys were
+                    # painted but drew scenery the set does not have, at 0.56 they kept the set and the engine's
+                    # photographic finish. The frame's outlines held beside its depth, and the land painted further
+                    run.update(strength_bg=LINES_BG, mask_people="faces_lines",
+                               controls=[REDRAW["control"], {"type": "canny", "scale": LINES_SCALE, "end": 1.0}])
             hero = self.d(place) / "concept.png"
             if hero.exists() and not run["extra_refs"]:
                 run["extra_refs"] = [str(hero)]
