@@ -4081,6 +4081,14 @@ class Story:
             kp = self.d(place) / "keys.json"
             rows = json.loads(kp.read_text()) if kp.exists() else []
             rows = current_keys(rows, self.done(place, "keys") or self.done(place, "drawn"), self.shots_of(place))
+            stale = [r["shot"] for r in rows if not r["key"] and (self.keys / f"{r['shot']}_s0.png").exists()]
+            for i in stale:
+                # (a shot with no key this time has none, in a place that stopped before its keys as in one that
+                # made them: a deck's drawn shot failed three runs on, and the review sheet showed its two-day-old
+                # picture of another set, a red wall behind the man, 12-15)
+                (self.keys / f"{i}_s0.png").unlink(missing_ok=True)
+            if stale:
+                log(f"{place}: {len(stale)} picture(s) of an earlier run removed (no key this time): {', '.join(stale)}")
             took = newest_keys(self.keys, [r["shot"] for r in rows if r["key"]])
             if took:
                 log(f"{place}: {took} key(s) taken from this place's newer drawing for another stretch")

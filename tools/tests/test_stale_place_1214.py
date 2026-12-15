@@ -26,3 +26,20 @@ def test_a_place_with_no_shot_in_this_plan_is_not_run(tmp_path, monkeypatch):
     rep = st.run()
     assert ran == ["Cabin Below"]
     assert list(rep) == ["Cabin Below"]
+
+
+def test_a_shot_with_no_key_this_time_keeps_no_earlier_picture(tmp_path, monkeypatch):
+    # (12-15: a deck's drawn shot failed three runs on and the review sheet showed its two-day-old picture)
+    st = SK.Story.__new__(SK.Story)
+    st.work, st.keys = tmp_path / "work", tmp_path / "keys"
+    st.keys.mkdir()
+    st.places = {"Ship Deck": {"slug": "ship_deck", "set": "a"}}
+    st.ids = ["s1"]
+    st.plan = {"s1": [{"place": "Ship Deck", "people": [{"name": "Finn"}]}]}
+    (st.keys / "s1_s0.png").write_bytes(b"old")
+    monkeypatch.setattr(SK.Story, "run_place", lambda self, p, todo, redo: None)       # (stops before its keys)
+    monkeypatch.setattr(SK.Story, "draw_all", lambda self, *a, **k: None)
+    monkeypatch.setattr(SK.Story, "keyless", lambda self, p: [])
+    monkeypatch.setattr(SK.PK, "approved", lambda d: None)
+    rep = st.run()
+    assert rep["Ship Deck"]["keys"] == 0 and not (st.keys / "s1_s0.png").exists()
