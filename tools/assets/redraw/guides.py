@@ -65,7 +65,7 @@ FACES = {"st": 0.92, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_h
 FACES_OPEN = dict(FACES, bg=0.56, room=0.6)
 # ... and the open with the frame's outlines held beside its depth (story_keys STORY_KEYS_LINES): the land may be
 # painted further toward the sheet's finish, the outlines keep each thing where the engine has it
-FACES_LINES = dict(FACES, bg=0.66, room=0.68)
+FACES_LINES = dict(FACES, bg=0.8, room=0.8)   # (at 0.66 the land kept the engine's finish, outlines or none)
 HEADS = {"st": HEADS_ST, "bg": HEADS_BG, "room": HEADS_ROOM, "body": HEADS_BODY, "away": HEADS_BG,
          "away_head": HEADS_AWAY, "head": HEADS_ST, "side": HEADS_BODY, "side_head": HEADS_ST,
          "lying": HEADS_BG, "lying_head": HEADS_BODY}
