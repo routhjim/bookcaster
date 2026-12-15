@@ -461,7 +461,9 @@ def garland(o, p):
     segs = max(2, int(ln / 0.5))                           # the rope under the sprigs, so no light shows through
     for i in range(segs):
         o.pole(f"{p['name']}_rope", at(i / segs), at((i + 1) / segs), round(thick * 0.45, 3), "conifer")
-    step = max(0.05, float(p.get("step_m", thick * 0.45)))
+    # (thin dark sprigs, many: fist-wide ones of the kit's bright green read as a string of green balloons under a
+    # cabin's beams, 12-15)
+    step = max(0.03, float(p.get("step_m", thick * 0.22)))
     n = max(6, int(ln / step))
     side = [-(b[1] - a[1]) / ln, (b[0] - a[0]) / ln, 0.0]   # across the swag, level
     for i in range(n):
@@ -471,10 +473,10 @@ def garland(o, p):
         off = (r() - 0.5) * thick * 0.5
         dz = (r() - 0.7) * thick * 0.4                     # (more below the rope than above: sprigs hang)
         c = [c[0] + side[0] * off, c[1] + side[1] * off, c[2] + dz]
-        w = thick * (0.35 + 0.25 * r())
-        lean = [u[j] + (r() - 0.5) * 0.6 for j in range(3)]
-        o.ball(p["name"], c, round(w * 2.4, 3), "greenery" if r() < 0.6 else "conifer",
-               size=[w, w, w * 2.4], up=lean)
+        w = thick * (0.14 + 0.12 * r())
+        lean = [u[j] + (r() - 0.5) * 1.1 for j in range(3)]
+        r()
+        o.ball(p["name"], c, round(w * 4.5, 3), "conifer", size=[w, w, w * 4.5], up=lean)
     if p.get("berries", True):
         every = max(0.3, float(p.get("berry_m", 0.7)))
         for k in range(max(1, int(ln / every))):
