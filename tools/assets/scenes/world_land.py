@@ -90,6 +90,11 @@ def crops(picture, horizon: float, out_dir) -> dict:
     return out
 
 
+SKY_TOP = 0.08             # a picture's sky colour: the brighter part of its top rows ...
+SKY_NEAR = 45.0            # ... and a far part's pixel this near it (RGB 0-255) is sky, not land
+SKY_LAND_LEAST = 0.15      # ... unless the land left would be less than this share of the part
+
+
 def colours(picture, horizon: float) -> dict:
     """{(row, col): "#rrggbb"}: the middle colour of each of the nine parts of the picture's land."""
     from PIL import Image
@@ -97,11 +102,19 @@ def colours(picture, horizon: float) -> dict:
     im.thumbnail((240, 240))
     w, h = im.size
     out = {}
+    # (the far land's colour without the sky's: a horizon read too high left a ship's far shore of dark rocks and
+    # firs mostly sky in its cell, and the hills were built a pale tan, 12-14)
+    top = sorted(zip(*[iter(im.crop((0, 0, w, max(1, int(h * SKY_TOP)))).tobytes())] * 3), key=sum)
+    sky = top[len(top) * 3 // 4] if top else None
     for r, (y0, y1) in bands(h, horizon).items():
         for i, c in enumerate(COLS):
-            px = sorted(im.crop((w * i // 3, y0, w * (i + 1) // 3, max(y1, y0 + 1))).getdata(), key=sum)
+            px = sorted(zip(*[iter(im.crop((w * i // 3, y0, w * (i + 1) // 3, max(y1, y0 + 1))).tobytes())] * 3),
+                        key=sum)
             if not px:
                 continue
+            if r == "far" and sky:
+                land_ = [q for q in px if math.dist(q, sky) > SKY_NEAR]
+                px = land_ if len(land_) >= len(px) * SKY_LAND_LEAST else px
             # (the middle of the brighter half: a night picture's ground is mostly shadow, and its colour is the
             # lit part's)
             m = px[len(px) * 3 // 4]
