@@ -89,7 +89,9 @@ def figure_rules(look: str) -> str:
     """The figure gates' measures that depend on the person, as the builder would apply them now."""
     sys.path.insert(0, str(HERE / "img3d"))
     import cast_char as CC
-    return f"armpit {CC.child_armpit(look)} near {CC.GATE_NEAR}"
+    import mesh_gate as MG
+    # (the arm's own root is a measure since 12-15: a figure refused before it is tried again once)
+    return f"armpit {CC.child_armpit(look)} near {CC.GATE_NEAR} root {MG.ROOT_MAX}"
 
 
 def fail_mark(w: Path, look: str) -> None:
