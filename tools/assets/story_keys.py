@@ -2129,8 +2129,8 @@ class Story:
                 # that size. Shaped from its picture, a harbour's ramp to its ship was a table, 12-15)
                 sz = [round(float(v), 2) for v in p["_seen_size_m"]]
                 parts = [{"shape": "box", "name": "board", "at": [0.0, 0.0, 0.0], "size_m": sz, "yaw_deg": 0,
-                          "material": "pale_timber"}]
-                glb = d / "solid" / f"{p['id']}_board_{sz[0]:.2f}x{sz[1]:.2f}.glb"
+                          "material": "timber"}]
+                glb = d / "solid" / f"{p['id']}_board_{sz[0]:.2f}x{sz[1]:.2f}_timber.glb"
                 m = PP.mesh(parts)
                 if not glb.exists():
                     glb.parent.mkdir(parents=True, exist_ok=True)
