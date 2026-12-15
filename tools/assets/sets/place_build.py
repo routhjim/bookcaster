@@ -4310,7 +4310,7 @@ MAST_RX = r"\bmasts?\b"
 DECKHOUSE_RX = r"\b(cabin|deckhouse|deck house|wheelhouse|galley|hut|house)s?\b"
 
 
-def ship_as_drawn(plan: dict, measured: dict, names: dict) -> dict | None:
+def ship_as_drawn(plan: dict, measured: dict, names: dict, colours: dict | None = None) -> dict | None:
     """The ship a place is aboard (aboard), turned and masted as its drawing has it: turned end for end when the
     drawing has its cabin on the other side of the stage's middle from the ship's own, and its mainmast standing
     where the drawing's nearest mast is measured, along the ship. The deck's drawing looks forward to a green cabin
@@ -4331,7 +4331,14 @@ def ship_as_drawn(plan: dict, measured: dict, names: dict) -> dict | None:
     drawn = {k: (str(names.get(k) or ""), r.get("_drawn_xy") or r.get("at_xy")) for k, r in measured.items()
              if isinstance(r.get("_drawn_xy") or r.get("at_xy"), list)}
     done = {}
-    house = [xy for w, xy in drawn.values() if re.search(DECKHOUSE_RX, w, re.I)]
+    house_k = [k for k, (w, xy) in drawn.items() if re.search(DECKHOUSE_RX, w, re.I)]
+    house = [drawn[k][1] for k in house_k]
+    colour = next((colours[k] for k in house_k if (colours or {}).get(k)), None)
+    if house and colour:
+        # (its cabin in the drawing's colour: the drawn deck's cabin is green, built the kit's dark brown, 12-14)
+        plan.setdefault("materials", {})["ship_cabin"] = {"like": "painted_timber", "color": colour}
+        ship["cabin_material"] = "ship_cabin"
+        done["cabin_colour"] = colour
     if house and ship.get("cabin", float(ship["length_m"]) >= 14) and along(house[0]) > 0:
         ship["yaw_deg"] = (float(ship.get("yaw_deg") or 0.0) + 180.0) % 360
         done["turned"] = True                 # (its cabin, at its stern, to the side the drawing has it)
@@ -4340,6 +4347,27 @@ def ship_as_drawn(plan: dict, measured: dict, names: dict) -> dict | None:
         ship["masts_x"] = [round(along(masts[0]), 2)]
         done["mast_x"] = ship["masts_x"][0]
     return done or None
+
+
+def drawn_colour(png, box: list, others: list) -> str | None:
+    """The middle colour of a thing in its drawing: its box (shares of the picture) less what other things' boxes
+    cover of it, as "#rrggbb"; None when too little of it is its own."""
+    if not png or not Path(str(png)).exists() or not isinstance(box, list) or len(box) != 4:
+        return None
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    im.thumbnail((256, 256))
+    W, H = im.size
+    px = im.load()
+    own = []
+    for j in range(int(box[1] * H), int(box[3] * H)):
+        for i in range(int(box[0] * W), int(box[2] * W)):
+            u, v = i / W, j / H
+            if not any(b[0] <= u <= b[2] and b[1] <= v <= b[3] for b in others):
+                own.append(px[i, j])
+    if len(own) < 40:
+        return None
+    return "#%02x%02x%02x" % tuple(sorted(c[k] for c in own)[len(own) // 2] for k in range(3))
 
 
 def _holds_origin(d: dict) -> bool:
@@ -4376,7 +4404,11 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
                 r["_vessel"] = True
         words_ = {str(q.get("id")): f"{q.get('kind') or ''} {q.get('look') or ''}"
                   for q in sp.get("sheet", sp).get("pieces") or sp.get("pieces") or []}
-        on_ship = ship_as_drawn(plan, measured, {k: f"{words_.get(k, '')} {named.get(k, '')}" for k in measured})
+        bx_ = depth.get("boxes") or {}
+        cols_ = {k: drawn_colour(sp.get("_sheet_png"), bx_.get(k), [b for q, b in bx_.items() if q != k and b])
+                 for k in measured if bx_.get(k)}
+        on_ship = ship_as_drawn(plan, measured, {k: f"{words_.get(k, '')} {named.get(k, '')}" for k in measured},
+                                cols_)
         if on_ship:
             print(f"  ship: as drawn: {on_ship}", flush=True)
         shore = shore_as_drawn(plan, measured)

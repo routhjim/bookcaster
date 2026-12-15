@@ -1360,7 +1360,8 @@ def ship(o, p):
                  rail_open=["east", "west"]))
     if cab:
         ch = 2.4
-        block(o, _sub(p, f, yaw, name="cabin", at=[x_stern + cab / 2, 0, 0], size_m=[cab, B, ch], material="timber"))
+        block(o, _sub(p, f, yaw, name="cabin", at=[x_stern + cab / 2, 0, 0], size_m=[cab, B, ch],
+                      material=p.get("cabin_material", "timber")))
         deck(o, _sub(p, f, yaw, name="stern_deck", at=[x_stern + cab / 2, 0, ch + 0.3], size_m=[cab, B], rail_m=1.0))
         block(o, _sub(p, f, yaw, name="cabin_door", at=[x0 + 0.05, 0, 0], size_m=[0.1, 0.9, 1.9],
                       material="painted_timber"))
