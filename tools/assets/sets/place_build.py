@@ -1616,6 +1616,11 @@ def with_crowd(spec: dict) -> dict:
     full = spec.get("_crowd_size") == "many"            # a place the story has full of people (place_spec.crowd_size)
     n = min(CROWD_MANY_MAX if full else CROWD_MAX, int((size[0] * size[1]) // (CROWD_MANY_M2 if full else CROWD_M2))) \
         if terms and size else 0
+    if full and n:
+        # (a place full of people is full with its story's own people counted: a ship's cabin of 20 m2, "full" of
+        # its crew, was given five figures beside the five of the crew the story names there, ten people in a
+        # room for five; one figure, drawn a naval officer in a peaked cap, stood in the front of its keys, 12-15)
+        n = max(0, n - int(spec.get("_cast_n") or 0))
     if not n:
         return spec
     sp = json.loads(json.dumps(spec))
