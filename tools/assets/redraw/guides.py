@@ -59,7 +59,10 @@ FACES = {"st": 0.92, "bg": 0.6, "room": 0.85, "body": 0.8, "away": 0.65, "away_h
 # open's share (story_keys.py SHEET_BG): redrawn as a room is, a forge yard's keys moved its hearth and door and hung
 # lanterns the set does not have (11-18). Bodies and heads as "faces". (At 0.5 both, a ship's deck and a harbour kept
 # the engine's photographic finish under gouache and watercolour styles; the stage a little more than its land, 12-14)
-FACES_OPEN = dict(FACES, bg=0.62, room=0.7)
+# (At 0.62 and 0.7 a harbour's keys left its set: a quay with garlanded pilings, a warehouse and snow was drawn as a
+# ship's deck with a deckhouse, a motor boat, a sunset; nothing of the place is in a key's words, so what the frame
+# shows must hold, 12-15)
+FACES_OPEN = dict(FACES, bg=0.56, room=0.6)
 HEADS = {"st": HEADS_ST, "bg": HEADS_BG, "room": HEADS_ROOM, "body": HEADS_BODY, "away": HEADS_BG,
          "away_head": HEADS_AWAY, "head": HEADS_ST, "side": HEADS_BODY, "side_head": HEADS_ST,
          "lying": HEADS_BG, "lying_head": HEADS_BODY}
