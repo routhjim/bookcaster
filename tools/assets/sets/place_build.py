@@ -4192,6 +4192,56 @@ def measured_in_the_open(depth: dict, plan: dict) -> dict:
     return out
 
 
+SHORE_PAST_M = 0.6         # a shore measured from its drawing ends this far past the outermost thing standing there
+SHORE_LEAST = 2            # ... measured from no fewer things standing on the ground than this
+SHORE_KEEP_M = 2.0         # ... and leaves at least this much of the stage's land behind the people's middle
+
+
+def shore_as_drawn(plan: dict, measured: dict) -> dict | None:
+    """A world in the open whose land was cut back to the stage's edge on its water's side (scenes/world_land.py
+    water_side) has that edge moved in to where its drawing shows it: just past the outermost thing the drawing
+    stands on the ground that way (a post at the quay's edge, a bollard), and the vessels laid alongside the old edge
+    moved in with it. At the stage's edge, a harbour's pilings, drawn at the water, stood 6 m inland on a plain of
+    cobbles and its sea was a strip on the horizon (12-14). -> {"way", "edge_m", "ships"} of the change, or None."""
+    ground = plan.get("ground") or []
+    if not any("water" in str(g.get("material") or "") for g in ground):
+        return None
+    half = [float(v) / 2 for v in (plan.get("stage_m") or [14, 14])[:2]]
+    land = []
+    for g in ground:
+        c, L = g.get("center"), g.get("extent_m")
+        if "water" in str(g.get("material") or "") or not isinstance(c, list) or len(c) < 2 or not L:
+            continue
+        a = 0 if abs(float(c[0])) > abs(float(c[1])) else 1
+        way = -1 if float(c[a]) > 0 else 1
+        # (its edge at the stage's: water_side's cut; never a deck as wide as the stage, centred on it)
+        if float(L) > 2 * half[a] + 1.0 and abs(float(c[a]) + way * (float(L) / 2 - half[a])) < 0.05:
+            land.append((g, a, way, float(L)))
+    if not land:
+        return None
+    _, a, way, _ = land[0]
+    pts = [way * float(r["at_xy"][a]) for r in measured.values()
+           if isinstance(r.get("at_xy"), list) and len(r["at_xy"]) == 2 and not r.get("at_z")]
+    if len(pts) < SHORE_LEAST:
+        return None
+    edge = min(half[a], max(max(pts) + SHORE_PAST_M, SHORE_KEEP_M))
+    if edge >= half[a] - 0.05:
+        return None
+    for g, a_, way_, L in land:
+        if (a_, way_) != (a, way):
+            continue
+        c = [float(v) for v in g["center"]]
+        c[a] = round(way * (edge - L / 2), 2)
+        g["center"] = c
+    moved = []
+    for p in plan.get("parts") or []:
+        at = p.get("at")
+        if p.get("kind") in ("ship", "boat") and isinstance(at, list) and len(at) >= 2 and way * float(at[a]) >= half[a]:
+            at[a] = round(float(at[a]) - way * (half[a] - edge), 2)
+            moved.append(p.get("name"))
+    return {"way": ["x", "y"][a] if way > 0 else ["-x", "-y"][a], "edge_m": round(edge, 2), "ships": moved}
+
+
 def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fit: dict | None = None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
@@ -4208,6 +4258,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     measured, open_eye = {}, {}
     if depth and str(sp.get("sheet", sp).get("kind") or "") == "outdoors":
         measured = measured_in_the_open(depth, plan)
+        shore = shore_as_drawn(plan, measured)
+        if shore:
+            print(f"  shore: as drawn, {shore['edge_m']} m out toward {shore['way']} (was the stage's edge)"
+                  + (f"; moved in alongside it: {', '.join(map(str, shore['ships']))}" if shore["ships"] else ""), flush=True)
         # (and its drawing's eye, in the same frame: OPEN_EYE_BACK_M behind the stage's middle, as high as the
         # drawing sees from, so the set is seen and painted from where its drawing was: with no eye camera a ship's
         # deck and a harbour were never set beside their drawings nor painted before their keys, 12-14)
