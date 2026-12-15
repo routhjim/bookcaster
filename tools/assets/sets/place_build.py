@@ -4615,6 +4615,9 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
                  for k in measured if bx_.get(k)}
         on_ship = ship_as_drawn(plan, measured, {k: f"{words_.get(k, '')} {named.get(k, '')}" for k in measured},
                                 cols_)
+        for k, c_ in cols_.items():              # (each drawn thing's own colour: a plain piece of it is that colour)
+            if c_ and k in measured:
+                measured[k]["_drawn_colour"] = c_
         if on_ship:
             print(f"  ship: as drawn: {on_ship}", flush=True)
         shore = shore_as_drawn(plan, measured)
