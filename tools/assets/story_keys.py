@@ -182,6 +182,7 @@ def key_style(style: str, open_air: bool = False) -> str:
 
 UPRIGHT_RX = r"\b(mast|post|pillar|column|stanchion|upright|pole)s?\b"   # a structural upright, by its look's head
 UPRIGHT_THROUGH_RX = r"\b(through|ceiling|deck above|to the deck|keel to|floor to|overhead)\b"
+UPRIGHT_PLAIN_RX = r"\bmasts?\b"   # ... always a plain timber, whatever cut of the drawing it has
 UPRIGHT_HEAD_WORDS = 3     # ... among the first words of its look
 UPRIGHT_H_M = 2.4          # ... its height when nothing says it
 UPRIGHT_D_M = (0.18, 0.45) # ... and how thick, at least and at most
@@ -2143,6 +2144,13 @@ class Story:
                 n += 1
                 continue
             if not p.get("id") or p["id"] in listed or not re.search(UPRIGHT_RX, head, re.I):
+                continue
+            # (a post that stands free, with its own cut of the drawing to be shaped from, is made as any piece is:
+            # as a plain timber a quay's mooring post, drawn weathered with its rope and wreath, stood a bare
+            # cylinder beside the singer in every key, 12-15. A mast, and what runs through a room, stay plain: a
+            # mast's picture shapes a boat)
+            if p.get("source") and Path(str(p["source"])).exists() and not re.search(UPRIGHT_THROUGH_RX, look, re.I) \
+                    and not re.search(UPRIGHT_PLAIN_RX, head, re.I):
                 continue
             seen = p.get("_seen_size_m") if isinstance(p.get("_seen_size_m"), list) else None
             h = float(seen[2]) if seen and len(seen) == 3 else 0.0
