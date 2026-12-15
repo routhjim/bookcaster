@@ -40,3 +40,19 @@ def test_no_ship_under_the_stage_no_change():
     p = plan()
     p["parts"][0]["at"] = [20, 0, -1]
     assert PB.ship_as_drawn(p, {"p1": {"at_xy": [0, 1]}}, {"p1": "mast"}) is None
+
+
+def test_the_ships_cabin_takes_its_drawn_colour(tmp_path):
+    from PIL import Image
+    im = Image.new("RGB", (200, 100), (120, 100, 80))
+    im.paste(Image.new("RGB", (60, 40), (38, 51, 38)), (20, 20))           # the green cabin
+    im.paste(Image.new("RGB", (10, 100), (90, 60, 40)), (50, 0))            # a mast in front of it
+    f = tmp_path / "d.png"
+    im.save(f)
+    col = PB.drawn_colour(f, [0.1, 0.2, 0.4, 0.6], [[0.25, 0.0, 0.3, 1.0]])
+    assert col == "#263326"
+    p = plan()
+    PB.ship_as_drawn(p, {"p4": {"at_xy": [-1.9, 3.3]}}, {"p4": "a small cabin"}, {"p4": col})
+    w = WP.build(p)
+    cab = named(w, "t_cabin")
+    assert w["materials"][cab["material"]]["color"] == "#263326"
