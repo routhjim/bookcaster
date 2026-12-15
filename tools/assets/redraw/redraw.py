@@ -700,6 +700,10 @@ def facing_to_words(sd: Path, ppl: list, cast: dict | None) -> str:
     return (" " + " ".join(out)) if out else ""
 
 
+CUT_BELOW = 0.98           # a person whose box reaches this far down the frame is cut off by its lower edge
+CUT_TALL = 0.4             # ... and one this tall in the frame, so cut, is seen from the waist or the thighs up
+
+
 def kind_of(cam: str, shot: dict) -> str:
     for k in ("close", "medium", "wide"):
         if cam.startswith(k):
@@ -709,6 +713,12 @@ def kind_of(cam: str, shot: dict) -> str:
         tall = max(((v.get("box") or [0, 0, 0, 0])[3] - (v.get("box") or [0, 0, 0, 0])[1]
                     for v in shot.get("people", {}).values()), default=0.0)
         if tall > 0.75:
+            return "medium"
+        # (nor is one the frame cuts off below: told "full length, feet on the ground" of a man the frame shows from
+        # the thighs up, the drawing stood a second, whole man beside him: two of the one singer, 12-15)
+        boxes = [v.get("box") for v in shot.get("people", {}).values() if v.get("box")]
+        big = max(boxes, key=lambda b: b[3] - b[1], default=None)
+        if big and big[3] >= CUT_BELOW and big[3] - big[1] >= CUT_TALL:
             return "medium"
     return k
 
