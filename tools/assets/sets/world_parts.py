@@ -169,6 +169,7 @@ class _Out:
         self.ground = None                    # the material of the ground everything stands on
         self.written = False                  # the plan was written by the model (not by hand)
         self.rails = []                       # [(from xyz, to xyz)]: the top of every deck's rail, a garland's place
+        self.dry = None                       # [(x, y, half)]: the land where a plan has water too (None: all land)
         self.night = False                    # the plan's hour is night: a room's windows are dark
         self.own = {}                         # materials made for this place alone (a window's own picture)
 
@@ -598,7 +599,8 @@ def land_z(o, x, y):
 # 12-02; tools/tests/test_cover_shapes_1202.py holds every form to thin things and no bed)
 TILES = {"crop": (6, (0.5, 0.9), (0.9, 1.3), None), "grass": (10, (0.4, 0.8), (0.35, 0.7), None),
          "straw": (5, (0.9, 1.7), (0.05, 0.09), None), "bush": (2, (0.8, 1.6), (0.5, 1.1), None),
-         "stones": (3, (0.3, 0.9), (0.2, 0.5), None)}
+         "stones": (3, (0.3, 0.9), (0.2, 0.5), None), "snow": (4, (0.6, 1.6), (0.03, 0.05), None)}
+SNOW_ON_M = 0.2            # snow lies on what is built no higher than this (a quay's slab), never under what stands
 TILE_KINDS = 3             # how many different tiles of a form are made; each clone is one of them, turned
 LOW_M = 0.3                # on the stage and by a spot nothing grows higher than this (the people stand there)
 THIN = 0.45                # of a thick cover's clones, the share a thin one keeps
@@ -650,6 +652,11 @@ def _thing(form, r, x, y, w, h, wide):
             a = 2 * math.pi * (i + r()) / 2
             out.append(("ball", [x + math.cos(a) * w * 0.35, y + math.sin(a) * w * 0.35, h * 0.3],
                         [w * 0.65, w * 0.65, h * 0.7], None))
+    elif form == "snow":           # a thin drift lying on the ground: a few flat patches run into one
+        for _ in range(2 + int(r() * 2)):
+            a, d_ = 2 * math.pi * r(), w * 0.3 * r()
+            out.append(("ball", [x + math.cos(a) * d_, y + math.sin(a) * d_, 0.0],
+                        [w * (0.5 + 0.5 * r()), w * (0.35 + 0.4 * r()), h], None))
     else:                          # a stone, sunk a little
         out.append(("ball", [x, y, h * 0.3], [w, w * (0.7 + 0.3 * r()), h * 1.4], None))
     return out
@@ -694,6 +701,9 @@ def cover(o, p):
     a0, a1 = [float(v) for v in p["bearing_deg"]]
     m, r, n = p.get("material", "dry_grass"), _rnd(p["name"]), 0
     built = [q for q in o.solids if not any(q is g for g in o.land)]
+    snow = form == "snow"
+    if snow:                               # (snow lies on a low slab as on the ground, and on no water)
+        built = [q for q in built if q[5] > SNOW_ON_M]
     k = int((max(sw, sd) + r1) // side) + 1
     for i in range(-k, k):
         for j in range(-k, k):
@@ -720,6 +730,9 @@ def cover(o, p):
                 dx, dy = _turned([dx, dy], turn)
                 px, py = x + dx, y + dy
                 if any(abs(px - s[0]) < s[2] + w / 2 and abs(py - s[1]) < s[3] + w / 2 for s in built):
+                    continue
+                if snow and o.dry is not None and not any(abs(px - c[0]) <= c[2] - w / 2 and abs(py - c[1]) <= c[2] - w / 2
+                                                          for c in o.dry):
                     continue
                 if any(math.hypot(px - q[0], py - q[1]) < q[2] * 0.4 for q in o.keep):
                     continue
@@ -1617,6 +1630,9 @@ def build(plan: dict) -> dict:
         o.structure.append({"kind": "ground", "name": g.get("name", "ground"), "material": o.mat(g["material"]),
                             "extent_m": g.get("extent_m", 6000), "z_m": g.get("z_m", -0.1),
                             **({"center": g["center"]} if g.get("center") else {})})
+    if any(g.get("material") == "water" for g in plan.get("ground") or []):
+        o.dry = [(float((g.get("center") or [0, 0])[0]), float((g.get("center") or [0, 0])[1]),
+                  float(g.get("extent_m", 6000)) / 2) for g in plan["ground"] if g.get("material") != "water"]
     parts = list(plan.get("parts") or [])
     for p in parts:
         if p.get("kind") not in KINDS:
