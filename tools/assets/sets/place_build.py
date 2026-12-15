@@ -4850,7 +4850,12 @@ def with_looks(pieces: list, looks: dict) -> list:
     words: its look's first part replaced, the rest (its period) kept; a new look is a new piece to make. One with
     its own picture cut from the sheet keeps that and its look, and is drawn from the picture again ("_remake")."""
     out = []
+    plain = set(looks.get("_plain") or [])
     for p in pieces:
+        if p.get("id") in plain:
+            # (made again and still not the drawing's thing: a plain solid of its measured size, story_keys)
+            out.append(dict(p, _plain=True))
+            continue
         lk = looks.get(p.get("id"))
         if not lk or not isinstance(lk, str):
             out.append(p)
