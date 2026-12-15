@@ -180,6 +180,13 @@ def key_style(style: str, open_air: bool = False) -> str:
     return (head.strip(" ,.") + (": " + ", ".join(keep) if keep else "")).rstrip(".") + "." if head.strip() else ""
 
 
+UPRIGHT_RX = r"\b(mast|post|pillar|column|stanchion|upright|pole)s?\b"   # a structural upright, by its look's head
+UPRIGHT_THROUGH_RX = r"\b(through|ceiling|deck above|to the deck|keel to|floor to|overhead)\b"
+UPRIGHT_HEAD_WORDS = 3     # ... among the first words of its look
+UPRIGHT_H_M = 2.4          # ... its height when nothing says it
+UPRIGHT_D_M = (0.18, 0.45) # ... and how thick, at least and at most
+UPRIGHT_MATS = ((r"\biron\b|\bsteel\b|\bmetal\b", "iron"), (r"\bstone\b|\bmarble\b", "stone"),
+                (r"\bdark\b|\boak\b|\btarred\b", "dark_timber"))
 SHEET_LAND_READ = 3         # how a sheet's land is read (concept.read_land): a sheet read another way is read again
 REAL_PROPS = os.environ.get("STORY_SOLID_PIECES", "0") != "1"    # a place's things: real props, else plain solids
 SHEET_BG_INSIDE = 0.65           # ... and of such a world indoors
@@ -2096,6 +2103,50 @@ class Story:
             log(f"{place}: {n} flat thing(s) laid as a slab with their own picture")
         return n
 
+    def upright_pieces(self, place) -> int:
+        """A place's structural uprights (a mast, a post, a pillar, a column: UPRIGHT_RX the head of its look) are a
+        plain round timber of their height, listed with the solid pieces: no drawing and no shape model. Drawn from
+        its words, a cabin's "mast post, a thick vertical timber rising through the cabin" was made a model boat and
+        stood in the middle of the room (12-14), as a deck's mast was a whole ship (12-10). -> how many."""
+        d = self.d(place)
+        try:
+            spec = json.loads((d / "place_spec_c.json").read_text())
+        except (OSError, ValueError):
+            return 0
+        sys.path.insert(0, str(HERE / "places"))
+        import piece_parts as PP
+        sp = d / "solid_pieces.json"
+        listed = json.loads(sp.read_text()) if sp.exists() else {}
+        room = spec.get("_room_m") or (spec.get("sheet", spec)).get("_room_m") or []
+        n = 0
+        for p in (spec.get("sheet", spec)).get("pieces") or []:
+            look = str(p.get("look") or "")
+            # (its own name only: the first words before a comma, never what it hangs from: "a hammock slung from
+            # posts" is no post)
+            head = " ".join(re.split(r"[,;(]", look, maxsplit=1)[0].split()[:UPRIGHT_HEAD_WORDS])
+            if not p.get("id") or p["id"] in listed or not re.search(UPRIGHT_RX, head, re.I):
+                continue
+            seen = p.get("_seen_size_m") if isinstance(p.get("_seen_size_m"), list) else None
+            h = float(seen[2]) if seen and len(seen) == 3 else 0.0
+            if re.search(UPRIGHT_THROUGH_RX, look, re.I) and len(room) >= 3:
+                h = max(h, float(room[2]))                    # (through the room, floor to ceiling)
+            h = h or UPRIGHT_H_M
+            dia = round(min(UPRIGHT_D_M[1], max(UPRIGHT_D_M[0], min(seen[:2]) if seen else UPRIGHT_D_M[0])), 2)
+            mat = next((m for rx, m in UPRIGHT_MATS if re.search(rx, look, re.I)), "timber")
+            parts = [{"shape": "pole", "name": "upright", "from": [0.0, 0.0, 0.0], "to": [0.0, 0.0, round(h, 2)], "diameter_m": dia,
+                      "material": mat}]
+            glb = d / "solid" / f"{p['id']}_upright_{h:.2f}x{dia:.2f}_{mat}.glb"
+            m = PP.mesh(parts)
+            if not glb.exists():
+                glb.parent.mkdir(parents=True, exist_ok=True)
+                PP.write_glb(m, glb)
+            listed[p["id"]] = {"glb": str(glb), "size_m": m["size_m"], "parts": 1}
+            n += 1
+        if n:
+            sp.write_text(json.dumps(listed, indent=1))
+            log(f"{place}: {n} upright(s) built as plain round timbers")
+        return n
+
     def sheet_props(self, place) -> None:
         """Each piece of a place whose world was written from its drawn sheet is cut out of that sheet where the
         sheet shows it (scenes/concept.py sheet_props), to be shaped from its own picture: world_sheet_props.json,
@@ -2327,6 +2378,7 @@ class Story:
             self.sheet_materials(place)
             self.sheet_props(place)
             self.flat_pieces(place)
+            self.upright_pieces(place)
             self._build(place, "--emit", d / "place_spec_c.json")
             rc = sh([PY, HERE / "places" / "generate.py", d / "place_spec_c.json"], d / "generate.log")
             if self.sheet_fit(place):
