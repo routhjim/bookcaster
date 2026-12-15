@@ -168,6 +168,7 @@ class _Out:
         self.rises = []                       # the land's rises (x, y, half across, half deep, high): land_z
         self.ground = None                    # the material of the ground everything stands on
         self.written = False                  # the plan was written by the model (not by hand)
+        self.rails = []                       # [(from xyz, to xyz)]: the top of every deck's rail, a garland's place
         self.night = False                    # the plan's hour is night: a room's windows are dark
         self.own = {}                         # materials made for this place alone (a window's own picture)
 
@@ -242,6 +243,8 @@ def deck(o, p):
                                      "east": (sx / 2, 0, t, sy), "west": (-sx / 2, 0, t, sy)}.items():
             if side not in gone:
                 o.box(f"{p['name']}_rail_{side}", f(x, y), [lx, ly, h], p.get("rail_material", "timber"), yaw)
+                ux, uy = (lx / 2, 0.0) if lx >= ly else (0.0, ly / 2)
+                o.rails.append((f(x - ux, y - uy, h), f(x + ux, y + uy, h)))
 
 
 def _panes(o, name, f, yaw, x, y, z, sz, shadow=True):
@@ -1521,6 +1524,66 @@ def _on_land(o, p):
     return q
 
 
+RAIL_SNAP_M = 4.0          # a garland whose middle is this near a rail hangs along that rail
+RAIL_ON_M = 0.5            # ... unless both its ends are already this near it
+RAIL_ALONG_COS = math.cos(math.radians(30))   # ... and only one running along it: one across it is across the deck
+
+
+def _seg_dist(q, a, b):
+    ax, ay, bx, by = a[0], a[1], b[0], b[1]
+    dx, dy = bx - ax, by - ay
+    ll = dx * dx + dy * dy or 1e-9
+    t = max(0.0, min(1.0, ((q[0] - ax) * dx + (q[1] - ay) * dy) / ll))
+    return math.hypot(q[0] - (ax + t * dx), q[1] - (ay + t * dy)), t
+
+
+RAIL_HELD_M = 0.5          # a garland end this near a post, pole or solid is held there: it is left as put
+
+
+def _held(o, e) -> bool:
+    """Whether something built holds a hung end: a pole passing near it, or a solid it rests on or against."""
+    for s_ in o.structure:
+        if s_.get("kind") == "pole":
+            a, b = s_["from"], s_["to"]
+            d = [b[j] - a[j] for j in range(3)]
+            ll = sum(v * v for v in d) or 1e-9
+            t = max(0.0, min(1.0, sum((e[j] - a[j]) * d[j] for j in range(3)) / ll))
+            if math.dist(e, [a[j] + t * d[j] for j in range(3)]) <= RAIL_HELD_M:
+                return True
+    for cx, cy, hx, hy, z0, z1, yaw in o.solids:
+        lx, ly = _rot(e[0] - cx, e[1] - cy, -yaw)
+        if abs(lx) <= hx + RAIL_HELD_M and abs(ly) <= hy + RAIL_HELD_M and z0 - RAIL_HELD_M <= e[2] <= z1 + RAIL_HELD_M:
+            return True
+    return False
+
+
+def on_rail(p: dict, rails: list) -> dict | None:
+    """A garland hung along the nearest deck rail, where a plan put it near one: along the rail's top, as long as it
+    was (no longer than the rail), its middle where its own middle falls on the rail. One across the deck between
+    two rails is not hung (None). A garland far from any rail hangs where it was put. (A plan hung a ship's four
+    garlands in a 13 m square round a deck 7.5 m wide: two stood on posts out over the sea and two across the deck,
+    12-14.)"""
+    a, b = [float(v) for v in p["from"]], [float(v) for v in p["to"]]
+    if not rails:
+        return p
+    mid = [(a[j] + b[j]) / 2 for j in range(3)]
+    best = min(rails, key=lambda r: _seg_dist(mid, r[0], r[1])[0])
+    d, t = _seg_dist(mid, best[0], best[1])
+    if d > RAIL_SNAP_M or (_seg_dist(a, *best)[0] <= RAIL_ON_M and _seg_dist(b, *best)[0] <= RAIL_ON_M):
+        return p
+    r0, r1 = best
+    rl = math.dist(r0[:2], r1[:2]) or 1e-9
+    u = [(r1[0] - r0[0]) / rl, (r1[1] - r0[1]) / rl]
+    gl = math.dist(a[:2], b[:2])
+    if gl > 1e-6 and abs(((b[0] - a[0]) * u[0] + (b[1] - a[1]) * u[1]) / gl) < RAIL_ALONG_COS:
+        return None
+    half = min(gl, rl) / 2
+    c = max(half, min(rl - half, t * rl))
+    z = max(r0[2], r1[2])
+    at = lambda s_: [round(r0[0] + u[0] * s_, 3), round(r0[1] + u[1] * s_, 3), round(z, 3)]  # noqa: E731
+    return dict(p, **{"from": at(c - half), "to": at(c + half), "sag_m": min(float(p.get("sag_m", 0.25)), 0.2)})
+
+
 def build(plan: dict) -> dict:
     if plan.get("schema") != SCHEMA:
         raise ValueError(f"not a {SCHEMA} plan")
@@ -1534,12 +1597,22 @@ def build(plan: dict) -> dict:
         o.structure.append({"kind": "ground", "name": g.get("name", "ground"), "material": o.mat(g["material"]),
                             "extent_m": g.get("extent_m", 6000), "z_m": g.get("z_m", -0.1),
                             **({"center": g["center"]} if g.get("center") else {})})
-    parts = plan.get("parts") or []
+    parts = list(plan.get("parts") or [])
     for p in parts:
         if p.get("kind") not in KINDS:
             raise ValueError(f"unknown part kind {p.get('kind')!r}")
-    # (the land's rises first, then what stands on the land, then what grows round what stands)
-    for p in sorted(parts, key=lambda q: {"rise": 0, "cover": 2}.get(q["kind"], 1)):
+    # (the land's rises first, then what stands on the land, then what grows round what stands; garlands last, on
+    # the rails built before them)
+    for p in sorted(parts, key=lambda q: {"rise": 0, "cover": 2, "garland": 3}.get(q["kind"], 1)):
+        if p["kind"] == "garland" and o.rails and isinstance(p.get("from"), list) and isinstance(p.get("to"), list) \
+                and not (_held(o, [float(v) for v in (list(p["from"]) + [0.0])[:3]])
+                         and _held(o, [float(v) for v in (list(p["to"]) + [0.0])[:3]])):
+            # (one strung between posts, pilings or walls stays where it is strung: only a loose one goes to a rail)
+            q = on_rail(p, o.rails)
+            parts[parts.index(p)] = q if q is not None else {"kind": "_gone"}
+            if q is None:
+                continue
+            p = q
         try:
             KINDS[p["kind"]](o, _on_land(o, p) if o.rises and p["kind"] not in LAND_KINDS else p)
         except (KeyError, TypeError, ValueError, IndexError) as exc:
@@ -1548,8 +1621,9 @@ def build(plan: dict) -> dict:
             given = {k: v for k, v in p.items() if not str(k).startswith("_") and k not in ("kind", "name")}
             raise ValueError(f'part "{p.get("name")}" ({p["kind"]}) cannot be built from {json.dumps(given)[:300]}: '
                              f'{type(exc).__name__} {exc}') from exc
+    parts = [p for p in parts if p.get("kind") != "_gone"]
     if plan.get("posts"):               # (a plan the model wrote; a world written by hand hangs things as it says)
-        _posts(o, plan.get("parts") or [])
+        _posts(o, parts)
     mats = {m: dict(MATERIALS[m]) for m in sorted(o.used) if m in MATERIALS}
     for m, over in (plan.get("materials") or {}).items():   # (a plan's own colour for a material of the list)
         mats.setdefault(m, dict(MATERIALS.get(over.get("like", m), {})))
