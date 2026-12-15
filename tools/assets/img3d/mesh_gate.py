@@ -9,7 +9,13 @@ slice is separated when the outermost run on that side is not the run that holds
   free   the highest slice, walking up from the hands, of the unbroken stretch of separated slices (a real armpit,
          with the arm out ~40-45 degrees, is at ~0.73 of the height);
   gap    the air between the body's run and the arm's run at elbow height (--elbow, the spread pose's elbow), / H.
-Passes when both sides have free >= --min-free and gap >= --min-gap, and the figure has both its feet. One JSON line per figure; exit 1 on any fail.
+  root   how thick the arm is where it leaves the body: from the armpit up to the arm's own top there (arm_root()).
+A side passes when gap >= --min-gap and its armpit is high enough: free >= --min-free, OR the arm's root is no
+thicker than ROOT_MAX with the armpit no more than ROOT_UNDER below --min-free. The second is the arm measured
+against itself: a share of the whole height falls with whatever stands on the head (a man in a paper crown, his arms
+level with 0.28 of air under each, had no figure in thirty drawings for an armpit at 0.668 of a height his crown
+made, 12-13), and a web under the arm shows as a thick root whatever the height is.
+The figure passes when both sides do and it has both its feet. One JSON line per figure; exit 1 on any fail.
 Plain numpy over the vertex list (milliseconds; no meshing).
 """
 from __future__ import annotations
@@ -92,6 +98,51 @@ def pocket(xn, zn, sg, cell):
     return float(k_ap * cell), float(w * cell)
 
 
+ROOT_MAX = 0.16      # / H. Measured on the 112 shaped figures of six stories (12-15): 0.07 to 0.15 on the 29 that
+#                      passed and on the 14 taken as near misses; 0.19 and more where an arm was joined to the body
+ROOT_UNDER = 0.06    # ... and only this far under --min-free (a cloak parted at the hip is no armpit)
+
+
+def arm_root(xn, zn, sg, free, cell):
+    """The arm's thickness (/ H) where it leaves the body on this side, or None: in the columns 0.02 to 0.06 outside
+    the body's side at its narrowest, from the armpit (`free`) up to the top of the unbroken stretch of the figure
+    over it. What stands over air above the arm (a hat's brim) is not part of it."""
+    if free is None:
+        return None
+    nx, nz = int(1.6 / cell), int(1.0 / cell) + 1
+    xi = np.clip(((xn + 0.8) / cell).astype(int), 0, nx - 1)
+    zi = np.clip((zn / cell).astype(int), 0, nz - 1)
+    occ = np.zeros((nz, nx), bool)
+    occ[zi, xi] = True
+    for _ in range(2):
+        occ = occ | (np.roll(occ, 1, 1) & np.roll(occ, -1, 1)) | (np.roll(occ, 1, 0) & np.roll(occ, -1, 0))
+    c0 = int(0.8 / cell)
+    body = []
+    for k in range(int(0.50 / cell), int(0.65 / cell) + 1):
+        b_ = [r for r in runs(occ[k]) if r[0] <= c0 < r[1]]
+        if b_ and (not body or b_[0][1] - b_[0][0] < body[0][1] - body[0][0]):
+            body = b_
+    if not body:
+        return None
+    edge = body[0][1] if sg > 0 else body[0][0] - 1
+    tops = []
+    for d in range(int(0.02 / cell), int(0.06 / cell)):
+        c = edge + sg * d
+        if not 0 <= c < nx:
+            continue
+        j = int(free / cell)
+        while j < nz - 1 and not occ[j, c] and j < int((free + 0.05) / cell):
+            j += 1
+        if not occ[j, c]:
+            continue
+        t, air = j, 0
+        while t + 1 < nz and air <= 2:
+            t += 1
+            air = 0 if occ[t, c] else air + 1
+        tops.append((t - air) * cell)
+    return float(np.median(tops) - free) if tops else None
+
+
 FEET_BAND, FEET_MIN = 0.06, 20      # (bl_combo.py's own band for the ankles)
 
 
@@ -155,8 +206,12 @@ def gate(P2, min_free, min_gap, elbow, cell=0.004):
             if pk is not None:
                 free, gap = pk
                 by = "columns"
-        p = free is not None and free >= min_free and gap >= min_gap
+        root = arm_root(xn, zn, sg, free, cell)
+        thin = root is not None and root <= ROOT_MAX and free >= min_free - ROOT_UNDER
+        p = free is not None and (free >= min_free or thin) and gap >= min_gap
         out[side] = {"free": round(free, 3) if free is not None else None, "gap_at_elbow": round(gap, 3), "pass": p}
+        if root is not None:
+            out[side]["root"] = round(root, 3)
         if by:
             out[side]["by"] = by
         allok &= p
