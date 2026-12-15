@@ -38,3 +38,17 @@ def test_story_keys_measures_a_place_in_the_open_and_does_not_fit_it():
     src = (HERE.parent / "assets" / "story_keys.py").read_text()
     assert 'if not str(s.get("kind") or "") or not Path(boxes).exists():' in src
     assert '== "outdoors":\n            return False' in src
+
+
+def test_a_place_in_the_open_is_seen_from_its_drawings_eye():
+    """... and its set has the drawing's eye camera, so it is set beside its drawing and painted before its keys (a
+    ship's deck and a harbour had none, 12-14)."""
+    sys.path[:0] = [str(HERE.parent / "assets" / d) for d in ("places", "scenes")]
+    import world_parts as WP
+    from test_solid_world_1128 import WORLD
+    spec = {"place": "Jetty (outside)", "kind": "outdoors", "period": "not stated", "size": "medium", "openings": [],
+            "pieces": [{"id": f"p{i}", "kind": "crate", "look": "a crate", "phrases": [], "against": "free"}
+                       for i in (6, 8, 9)], "relations": [], "named_places": {}, "room": "Outside: a jetty"}
+    sp = PB.with_world(spec, WP.for_place(WORLD, spec["place"]), depth=dict(DEPTH, hfov_deg=70.0))
+    assert sp["_sheet_eye"][:2] == [0.0, -PB.OPEN_EYE_BACK_M] and sp["_sheet_eye"][2] > 0.5
+    assert sp["_sheet_hfov"] == 70.0
