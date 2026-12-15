@@ -696,6 +696,48 @@ def sails_as_drawn(parts: list, read: dict) -> list:
     return out
 
 
+FAR_KINDS = ("town", "building")
+FAR_PAST_M = 40.0          # what the drawing shows far off stands at least this far into the far ring
+
+
+def _head(name: str) -> str:
+    w = re.findall(r"[a-z]+", str(name or "").lower())
+    return re.sub(r"s$", "", w[-1]) if w else ""
+
+
+def far_as_drawn(parts: list, read: dict, half: float) -> list:
+    """What the plan builds that the drawing shows only far off (a town, a building: its name's own noun in a line
+    of the sheet that says "far", and in none nearer) stands in the far ring, out along its own bearing. A harbour's
+    "distant town" and its church spire, drawn on a headland across the water, were built 70 m from the quay and
+    filled the view behind every one of its people (12-15)."""
+    lines = [[x.strip().lower() for x in str(ln).split(";")] for ln in (read or {}).get("shows") or []]
+    lines = [ln for ln in lines if len(ln) >= 3]
+    if not lines:
+        return parts
+    far = {re.sub(r"s$", "", w) for ln in lines if ln[2] == "far" for w in re.findall(r"[a-z]+", ln[0])}
+    near = {re.sub(r"s$", "", w) for ln in lines if ln[2] != "far" for w in re.findall(r"[a-z]+", ln[0])}
+    least = half + RINGS["far"][0] + FAR_PAST_M
+    out = []
+    for p in parts:
+        h, at = _head(p.get("name")), p.get("at")
+        if p.get("kind") in FAR_KINDS and h in far and h not in near and isinstance(at, list) and len(at) >= 2:
+            r = math.hypot(float(at[0]), float(at[1]))
+            if 0 < r < least:
+                p = dict(p, at=[round(float(at[0]) * least / r, 2), round(float(at[1]) * least / r, 2)] + list(at[2:]))
+        out.append(p)
+    return out
+
+
+def town_roofs(parts: list) -> list:
+    """A town the plan gives no roofs of its own is roofed as the place's own buildings are (most of them): beside a
+    harbour's slate-roofed warehouses its far cottages stood under bright orange tiles (12-15)."""
+    mats = [p["roof_material"] for p in parts if p.get("kind") == "building" and p.get("roof_material")]
+    if not mats:
+        return parts
+    most = max(sorted(set(mats)), key=mats.count)
+    return [dict(p, roof_material=most) if p.get("kind") == "town" and not p.get("roof_material") else p for p in parts]
+
+
 def under_the_stage(p: dict, length: float, beam: float) -> bool:
     """A vessel whose deck holds the stage's middle (the origin within its length and beam, turned by its yaw):
     the people stand on it."""
@@ -838,6 +880,7 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
             and not (p.get("kind") == "hill" and any(q["kind"] == "rise" for q in parts))]
     keep = afloat(keep, plan.get("ground") or [], wet, half)
     keep = sails_as_drawn(keep, read)
+    keep = town_roofs(far_as_drawn(keep, read, half))
     g = land.get(("near", "centre")) or {}
     ground = water_side([dict(x) for x in plan.get("ground") or []], wet, half, plan.get("materials") or {})
     if ground and ("near", "centre") in cols and COVERS.get(g.get("cover"), (0, "earth"))[1] != "water":
