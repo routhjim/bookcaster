@@ -2124,6 +2124,20 @@ class Story:
             # (its own name only: the first words before a comma, never what it hangs from: "a hammock slung from
             # posts" is no post)
             head = " ".join(re.split(r"[,;(]", look, maxsplit=1)[0].split()[:UPRIGHT_HEAD_WORDS])
+            if p.get("id") and p["id"] not in listed and p.get("_board") and len(p.get("_seen_size_m") or []) == 3:
+                # (a board to walk on, laid by the set's builder (place_build.py boards_laid): a plain plank of
+                # that size. Shaped from its picture, a harbour's ramp to its ship was a table, 12-15)
+                sz = [round(float(v), 2) for v in p["_seen_size_m"]]
+                parts = [{"shape": "box", "name": "board", "at": [0.0, 0.0, 0.0], "size_m": sz, "yaw_deg": 0,
+                          "material": "pale_timber"}]
+                glb = d / "solid" / f"{p['id']}_board_{sz[0]:.2f}x{sz[1]:.2f}.glb"
+                m = PP.mesh(parts)
+                if not glb.exists():
+                    glb.parent.mkdir(parents=True, exist_ok=True)
+                    PP.write_glb(m, glb)
+                listed[p["id"]] = {"glb": str(glb), "size_m": m["size_m"], "parts": 1}
+                n += 1
+                continue
             if not p.get("id") or p["id"] in listed or not re.search(UPRIGHT_RX, head, re.I):
                 continue
             seen = p.get("_seen_size_m") if isinstance(p.get("_seen_size_m"), list) else None
@@ -2144,7 +2158,7 @@ class Story:
             n += 1
         if n:
             sp.write_text(json.dumps(listed, indent=1))
-            log(f"{place}: {n} upright(s) built as plain round timbers")
+            log(f"{place}: {n} upright(s) and board(s) built as plain timbers")
         return n
 
     def sheet_props(self, place) -> None:

@@ -84,3 +84,15 @@ def test_a_ground_slab_of_the_plan_is_cut_back_to_the_drawn_shore():
     assert r["slabs"] == ["cobblestone quay"]
     assert abs(quay["at"][0] + quay["size_m"][0] / 2 - r["edge_m"]) < 0.01 and abs(quay["at"][0] - quay["size_m"][0] / 2 + 10) < 0.01
     assert crates["size_m"][0] == 20
+
+
+def test_a_ship_the_drawing_measures_no_place_for_lies_before_the_eye():
+    # (12-15: moored where the plan wrote it, a harbour's only ship lay beside and behind its drawing's eye)
+    p = plan()
+    p["parts"][0]["at"] = [9.6, -7.0, -1.0]
+    PB.shore_as_drawn(p, measured(-4.0, 0.5, 1.9))
+    at = p["parts"][0]["at"]
+    assert abs(at[1] - 6 - (PB.SHIP_AHEAD_M - PB.OPEN_EYE_BACK_M)) < 0.01      # (its near end 2 m before the eye)
+    p = plan()                                                                 # (one already ahead stays)
+    PB.shore_as_drawn(p, measured(-4.0, 0.5, 1.9))
+    assert p["parts"][0]["at"][1] == 7.0
