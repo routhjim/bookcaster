@@ -73,3 +73,14 @@ def test_a_ship_alongside_lies_where_the_drawing_has_its_ship_and_the_others_bey
     assert abs(brig[1] - (11.0 + 12 / 2 * PB.SHIP_DRAWN_END)) < 0.01             # (the nearer, where drawn)
     assert sloop[1] - 5 >= brig[1] + 6 + PB.SHIP_APART_M - 0.01                 # (the other moored beyond it)
 
+
+
+def test_a_ground_slab_of_the_plan_is_cut_back_to_the_drawn_shore():
+    p = plan()
+    p["parts"].append({"kind": "block", "name": "cobblestone quay", "at": [0, 0, -0.5], "size_m": [20, 10, 0.5]})
+    p["parts"].append({"kind": "block", "name": "crate stack", "at": [0, 0, 0], "size_m": [20, 1, 1]})
+    r = PB.shore_as_drawn(p, measured(0.5, 1.9))
+    quay, crates = p["parts"][-2], p["parts"][-1]
+    assert r["slabs"] == ["cobblestone quay"]
+    assert abs(quay["at"][0] + quay["size_m"][0] / 2 - r["edge_m"]) < 0.01 and abs(quay["at"][0] - quay["size_m"][0] / 2 + 10) < 0.01
+    assert crates["size_m"][0] == 20
