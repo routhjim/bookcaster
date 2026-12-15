@@ -4202,6 +4202,7 @@ SHORE_PAST_M = 0.6         # a shore measured from its drawing ends this far pas
 SHORE_LEAST = 2            # ... measured from no fewer things standing on the ground than this
 SHIP_APART_M = 2.0         # vessels moored in a line along a shore lie this far apart
 SHIP_DRAWN_END = 0.5       # a drawn vessel's measured middle is taken this share of its half length short of its own
+SHIP_AHEAD_M = 2.0         # a vessel alongside that the drawing measures no place for: its near end this far before the eye
 SHORE_KEEP_M = 2.0         # ... and leaves at least this much of the stage's land behind the people's middle
 
 
@@ -4279,6 +4280,11 @@ def shore_as_drawn(plan: dict, measured: dict) -> dict | None:
             d_ = drawn.pop(0)
             at[b_] = round(d_ + (L_ / 2 if d_ >= 0 else -L_ / 2) * SHIP_DRAWN_END, 2)
             placed.append((float(at[b_]) - L_ / 2, float(at[b_]) + L_ / 2))
+        elif b_ == 1 and float(at[b_]) < L_ / 2 - OPEN_EYE_BACK_M + SHIP_AHEAD_M:
+            # (one the drawing measures no place for lies before the drawing's eye, which looks +y from
+            # OPEN_EYE_BACK_M behind the middle: where the plan moored it, a harbour's only ship lay beside and
+            # behind the eye, out of every view its drawing has of it, 12-15)
+            at[b_] = round(L_ / 2 - OPEN_EYE_BACK_M + SHIP_AHEAD_M, 2)
         moved.append(p.get("name"))
     for p in alongside:                               # (the others clear of those: moored beyond them, in a line)
         at, L_ = p["at"], float(p.get("length_m") or 0.0)
@@ -4292,6 +4298,110 @@ def shore_as_drawn(plan: dict, measured: dict) -> dict | None:
             placed.append((lo, hi))
     return {"way": ["x", "y"][a] if way > 0 else ["-x", "-y"][a], "edge_m": round(edge, 2), "ships": moved,
             **({"slabs": slabs} if slabs else {})}
+
+
+ROW_LEAST = 3              # this many uprights of the plan standing in one line are a row
+ROW_LINE_M = 0.5           # ... all within this of the line
+ROW_IN_M = 0.4             # a row laid along a drawn shore stands this far inside its edge
+ROW_HELD_M = 0.7           # what the plan stands this near one of a row's uprights hangs on it, and goes with it
+ROW_NOT = ("ship", "boat", "building", "block", "rise", "cover", "town", "garland")
+
+
+def row_along_shore(plan: dict, shore: dict) -> dict | None:
+    """The plan's rows of uprights (ROW_LEAST poles in a line: a quay's mooring pilings) that reach out over the water
+    of a shore taken from its drawing (shore_as_drawn) are laid along that shore's edge instead, just inside it,
+    in their own order and as far apart, and what the plan hung on them goes with them (a lantern, a garland's
+    ends, a gull). The plan wrote a harbour's pilings, garlands and lanterns along a waterside of its own across
+    the stage; the drawing's water lay to the right, and the whole row stood in the harbour and behind the eye, the
+    quay bare of its Christmas dressing (12-15). -> {"rows", "moved"} of the change, or None."""
+    way_ = str((shore or {}).get("way") or "")
+    if not way_ or (shore or {}).get("edge_m") is None:
+        return None
+    a, way, edge = (0 if way_.endswith("x") else 1), (-1 if way_.startswith("-") else 1), float(shore["edge_m"])
+    b_ = 1 - a
+    parts = plan.get("parts") or []
+
+    def xy(v):
+        return [float(v[0]), float(v[1])] if isinstance(v, list) and len(v) >= 2 else None
+    ups = [q for q in parts if q.get("kind") == "pole" and xy(q.get("at")) and xy(q.get("to"))
+           and math.dist(xy(q["at"]), xy(q["to"])) < 0.05]
+    rows, used = [], set()
+    for f in (0, 1):                                  # (rows along x share a y, rows along y share an x)
+        for q in ups:
+            if id(q) in used:
+                continue
+            row = [r for r in ups if id(r) not in used and abs(float(r["at"][f]) - float(q["at"][f])) <= ROW_LINE_M]
+            if len(row) >= ROW_LEAST and any(way * float(r["at"][a]) > edge for r in row):
+                rows.append((f, sum(float(r["at"][f]) for r in row) / len(row), row))
+                used.update(id(r) for r in row)
+    if not rows:
+        return None
+    moved = 0
+    for f, c0, row in rows:
+        posts = [xy(r["at"]) for r in row]
+
+        def to_shore(v, f=f, c0=c0):
+            """A point of the row's frame on the shore's: along the shore what it was along the row, and as far
+            inside the edge as it was off the row's line."""
+            u, off = float(v[1 - f]), float(v[f]) - c0
+            out = list(v)
+            out[a], out[b_] = round(way * (edge - ROW_IN_M) + off, 3), round(u, 3)
+            return out
+
+        def held(v, posts=posts):
+            return xy(v) is not None and any(math.dist(xy(v), q) <= ROW_HELD_M for q in posts)
+        for q in parts:
+            if q.get("kind") in ROW_NOT[:-1] or q.get("_land"):
+                continue
+            ks = [k for k in ("at", "to", "from") if held(q.get(k))]
+            if q.get("kind") != "garland" and "at" not in ks:
+                continue
+            for k in ks:
+                q[k] = to_shore(q[k])
+            moved += bool(ks)
+        for v in (plan.get("spots") or {}).values():   # (and the spots the plan gave beside them)
+            if isinstance(v, dict) and xy(v.get("at")) and any(math.dist(xy(v["at"]), q) <= 2 * ROW_HELD_M for q in posts):
+                t = to_shore(v["at"])
+                t[a] = way * min(way * t[a], edge - 2 * ROW_IN_M)
+                v["at"] = t[:2]
+    return {"rows": len(rows), "moved": moved}
+
+
+BOARD_RX = r"\b(ramp|gang-?plank|gangway|plank|duckboards?|boardwalk)$"
+BOARD_HEAD_RX = r"[,;(]|\b(connecting|leading|running|laid|lying|from|with|on|at|to|into|onto|against|beside|under|over|between)\b"
+BOARD_M = (0.9, 0.08)      # a board to walk on: this wide and this thick ...
+BOARD_L_M = (2.4, 5.0)     # ... and no shorter or longer than these
+BOARD_PAST_M = 0.4         # one laid to a shore's edge reaches this far past it (onto what lies alongside)
+
+
+def board_head(look: str) -> bool:
+    """Whether a thing's own name (its look's words before what it joins or stands by) is a board to walk on."""
+    head = re.split(BOARD_HEAD_RX, str(look or "").strip(), maxsplit=1, flags=re.I)[0]
+    return bool(re.search(BOARD_RX, " ".join(re.findall(r"[a-z-]+", head.lower()))))
+
+
+def boards_laid(measured: dict, words: dict, shore: dict | None) -> list:
+    """A drawn board to walk on (a ramp, a gangplank: board_head) is a flat plank, BOARD_M wide and thick, as long
+    as its drawing has it, lying on the ground; by a shore taken from the drawing it lies across the edge, its far
+    end past it. Shaped from its picture and stood at its measured box, a harbour's "hinged ramp connecting the
+    quay to the deck" was a 1.8 m square table in the middle of the quay (12-15). -> the ids laid."""
+    out = []
+    for k, r in measured.items():
+        if not board_head(words.get(k, "")) or not isinstance(r.get("at_xy"), list):
+            continue
+        seen = r.get("_seen_size_m") or []
+        L = min(BOARD_L_M[1], max(BOARD_L_M[0], math.hypot(*[float(v) for v in seen[:2]]) if len(seen) == 3 else 0.0))
+        r.update(_seen_size_m=[BOARD_M[0], round(L, 2), BOARD_M[1]], _measured=True, _fitted=True, _board=True)
+        r.pop("at_z", None)
+        if shore and shore.get("edge_m") is not None:
+            way_ = str(shore["way"])
+            a, way = (0 if way_.endswith("x") else 1), (-1 if way_.startswith("-") else 1)
+            at = [float(v) for v in r["at_xy"]]
+            at[a] = round(way * (float(shore["edge_m"]) + BOARD_PAST_M - L / 2), 3)
+            r["at_xy"] = at
+            r["facing_xy"] = [float(way) if i == a else 0.0 for i in range(2)]
+        out.append(k)
+    return out
 
 
 def aboard(plan: dict) -> dict | None:
@@ -4466,6 +4576,12 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
         if shore:
             print(f"  shore: as drawn, {shore['edge_m']} m out toward {shore['way']} (was the stage's edge)"
                   + (f"; moved in alongside it: {', '.join(map(str, shore['ships']))}" if shore["ships"] else ""), flush=True)
+        row = row_along_shore(plan, shore) if shore else None
+        if row:
+            print(f"  shore: {row['rows']} row(s) of the plan's uprights laid along it, {row['moved']} part(s)", flush=True)
+        laid = boards_laid(measured, {k: words_.get(k, "").split(" ", 1)[-1] or named.get(k, "") for k in measured}, shore)
+        if laid:
+            print(f"  boards: laid flat{' across the shore' if shore else ''}: {', '.join(laid)}", flush=True)
         # (and its drawing's eye, in the same frame: OPEN_EYE_BACK_M behind the stage's middle, as high as the
         # drawing sees from, so the set is seen and painted from where its drawing was: with no eye camera a ship's
         # deck and a harbour were never set beside their drawings nor painted before their keys, 12-14)

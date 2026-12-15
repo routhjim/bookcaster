@@ -95,8 +95,12 @@ SKY_NEAR = 45.0            # ... and a far part's pixel this near it (RGB 0-255)
 SKY_LAND_LEAST = 0.15      # ... unless the land left would be less than this share of the part
 
 
-def colours(picture, horizon: float) -> dict:
-    """{(row, col): "#rrggbb"}: the middle colour of each of the nine parts of the picture's land."""
+THING_BOX_MOST = 0.5       # a "thing" boxed over more of the picture than this is the land itself (a field, a quay)
+
+
+def colours(picture, horizon: float, boxes: list | None = None) -> dict:
+    """{(row, col): "#rrggbb"}: the middle colour of each of the nine parts of the picture's land. `boxes`: where
+    the picture's things stand (x0, y0, x1, y1 as shares): the land's colour is taken clear of them."""
     from PIL import Image
     im = Image.open(picture).convert("RGB")
     im.thumbnail((240, 240))
@@ -106,12 +110,25 @@ def colours(picture, horizon: float) -> dict:
     # firs mostly sky in its cell, and the hills were built a pale tan, 12-14)
     top = sorted(zip(*[iter(im.crop((0, 0, w, max(1, int(h * SKY_TOP)))).tobytes())] * 3), key=sum)
     sky = top[len(top) * 3 // 4] if top else None
+    # (nor what stands before it: a harbour's far shore of snowy rock, behind a moored boat's tan sail and its
+    # mast, was built as tan dunes, 12-15)
+    bx = [[float(v) for v in b[:4]] for b in boxes or [] if isinstance(b, (list, tuple)) and len(b) >= 4]
+    bx = [b for b in bx if (b[2] - b[0]) * (b[3] - b[1]) <= THING_BOX_MOST]
+    data = im.load()
     for r, (y0, y1) in bands(h, horizon).items():
+        hidden = []
         for i, c in enumerate(COLS):
-            px = sorted(zip(*[iter(im.crop((w * i // 3, y0, w * (i + 1) // 3, max(y1, y0 + 1))).tobytes())] * 3),
-                        key=sum)
-            if not px:
+            xs, ys = range(w * i // 3, w * (i + 1) // 3), range(y0, max(y1, y0 + 1))
+            at = [(x, y) for y in ys if y < h for x in xs]
+            if not at:
                 continue
+            clear = [(x, y) for x, y in at
+                     if not any(b[0] <= (x + 0.5) / w <= b[2] and b[1] <= (y + 0.5) / h <= b[3] for b in bx)] if bx else at
+            if len(clear) < len(at) * SKY_LAND_LEAST:
+                hidden.append(c)
+            else:
+                at = clear
+            px = sorted((data[x, y] for x, y in at), key=sum)
             if r == "far" and sky:
                 land_ = [q for q in px if math.dist(q, sky) > SKY_NEAR]
                 px = land_ if len(land_) >= len(px) * SKY_LAND_LEAST else px
@@ -119,7 +136,24 @@ def colours(picture, horizon: float) -> dict:
             # lit part's)
             m = px[len(px) * 3 // 4]
             out[(r, c)] = "#%02x%02x%02x" % m
+        # (a part of the row all behind its things is the colour of the nearest part of the row that is seen)
+        seen = [c for c in COLS if (r, c) in out and c not in hidden]
+        for c in hidden:
+            if seen:
+                out[(r, c)] = out[(r, min(seen, key=lambda s_: abs(COLS.index(s_) - COLS.index(c))))]
     return out
+
+
+def thing_boxes(picture) -> list:
+    """The boxes of the things a picture's reader found in it (scenes/concept.py boxes_file), as one list; none
+    where it was never boxed."""
+    import json
+    from pathlib import Path
+    try:
+        f = sorted(Path(picture).parent.glob(f"{Path(picture).stem}.boxes*.json"))[-1]
+        return [b for bs in json.loads(f.read_text()).get("boxes") or [] for b in bs if len(b) >= 4]
+    except Exception:                     # noqa: BLE001  (no boxes: the whole part's colour, as before)
+        return []
 
 
 # a room's own surfaces in its sheet, seen through the fourth wall: where each is looked for (shares of the
@@ -704,7 +738,7 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
         return plan
     if cols is None:
         try:
-            cols = colours(read["sheet"], float(read.get("horizon") or 0.35))
+            cols = colours(read["sheet"], float(read.get("horizon") or 0.35), thing_boxes(read["sheet"]))
         except Exception:                 # noqa: BLE001  (no picture to take colours from: the materials' own)
             cols = {}
     st = plan["stage_m"]
