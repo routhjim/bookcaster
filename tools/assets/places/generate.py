@@ -150,7 +150,7 @@ def legs_fault(aid: str, library: Path, look: str = "") -> str:
         return ""
 
 
-COUNT_SH = Path(os.environ.get("STORY_COUNT_SH", C.UE_HOME / "lab" / "redraw5" / "count.sh"))
+COUNT_SH = Path(os.environ.get("STORY_COUNT_SH", Path(__file__).resolve().parents[1] / "redraw" / "count.sh"))
 
 
 def people_in(pics: dict, run, work: Path) -> dict:
