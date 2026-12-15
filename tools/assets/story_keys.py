@@ -189,6 +189,28 @@ UPRIGHT_D_M = (0.18, 0.45) # ... and how thick, at least and at most
 UPRIGHT_MATS = ((r"\biron\b|\bsteel\b|\bmetal\b", "iron"), (r"\bstone\b|\bmarble\b", "stone"),
                 (r"\bdark\b|\boak\b|\btarred\b", "dark_timber"))
 SHEET_LAND_READ = 3         # how a sheet's land is read (concept.read_land): a sheet read another way is read again
+PLAIN_POLE_K = 2.5         # a plain solid this many times taller than it is wide either way: a round timber
+
+
+def plain_next(have: dict, bad: dict) -> list:
+    """The pieces a set check finds unlike their drawing that were already given their remake (they are in the kept
+    looks, world_sheet_looks.json) and are not plain yet: the ones to stand as plain solids from the next build."""
+    done = set(have.get("_plain") or [])
+    return sorted(k for k in bad if not str(k).startswith("_") and k in have and k not in done)
+
+
+def plain_parts(size_m: list, colour=None) -> list:
+    """A thing the shape model does not make, as a plain solid of its measured size in its drawn colour: a round
+    timber when it stands far taller than wide, else a box."""
+    w, dp, h = (round(max(float(v), 0.02), 2) for v in size_m[:3])
+    c = {"color": colour} if re.fullmatch(r"#[0-9a-fA-F]{6}", str(colour or "")) else {}
+    if h >= PLAIN_POLE_K * max(w, dp):
+        return [{"shape": "pole", "name": "plain", "from": [0.0, 0.0, 0.0], "to": [0.0, 0.0, h],
+                 "diameter_m": round((w + dp) / 2, 2), "material": "timber", **c}]
+    return [{"shape": "box", "name": "plain", "at": [0.0, 0.0, 0.0], "size_m": [w, dp, h], "yaw_deg": 0,
+             "material": "timber", **c}]
+
+
 REAL_PROPS = os.environ.get("STORY_SOLID_PIECES", "0") != "1"    # a place's things: real props, else plain solids
 SHEET_BG_INSIDE = 0.65           # ... and of such a world indoors
 FACES_ST, FACES_BG = 0.92, 0.6     # ... and its keys under the "faces" mask: the white and black of guides.py FACES
@@ -2144,6 +2166,17 @@ class Story:
                 listed[p["id"]] = {"glb": str(glb), "size_m": m["size_m"], "parts": 1}
                 n += 1
                 continue
+            if p.get("id") and p["id"] not in listed and p.get("_plain") and len(p.get("_seen_size_m") or []) == 3:
+                parts = plain_parts(p["_seen_size_m"], p.get("_drawn_colour"))
+                tag = "x".join(f"{float(v):.2f}" for v in p["_seen_size_m"]) + str(parts[0].get("color", ""))[1:]
+                glb = d / "solid" / f"{p['id']}_plain_{parts[0]['shape']}_{tag}.glb"
+                m = PP.mesh(parts)
+                if not glb.exists():
+                    glb.parent.mkdir(parents=True, exist_ok=True)
+                    PP.write_glb(m, glb)
+                listed[p["id"]] = {"glb": str(glb), "size_m": m["size_m"], "parts": 1}
+                n += 1
+                continue
             if not p.get("id") or p["id"] in listed or not re.search(UPRIGHT_RX, head, re.I):
                 continue
             # (a post that stands free, with its own cut of the drawing to be shaped from, is made as any piece is:
@@ -2658,6 +2691,15 @@ class Story:
             return
         log(f"{place}: unlike its drawing: " + "; ".join(f"{r['name']} ({r.get('why', '')[:80]})" for r in bad.values()))
         have = self.looks_kept(place)
+        # (a piece made again and still not the drawing's thing: the shape model does not make it. The next build
+        # has it as a plain solid of the size and colour the drawing measures (upright_pieces, "_plain"), which
+        # is what a hand-written rule did for one named thing at a time: a quay's ramp made a table twice, 12-15)
+        again = plain_next(have, bad)
+        if again:
+            have = {**have, "_plain": sorted(set(have.get("_plain") or []) | set(again))}
+            lk.write_text(json.dumps(have, indent=1))
+            log(f"{place}: {len(again)} piece(s) made again and still unlike: plain solids of their drawn size "
+                f"next: {', '.join(again)}")
         new = {k: r["look"] for k, r in bad.items() if r.get("look") and k not in have}
         if new:
             import concept as _CO_
