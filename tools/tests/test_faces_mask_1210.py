@@ -52,7 +52,7 @@ def test_the_open_holds_its_land_at_the_opens_share():
     src = (Path(__file__).parents[1] / "assets/story_keys.py").read_text()
     sheet_bg = float(re.search(r"^SHEET_BG = ([\d.]+)", src, re.M).group(1))
     o = G.FACES_OPEN
-    assert o["bg"] == o["room"] == sheet_bg             # (the land drawn no harder than before)
+    assert o["bg"] == sheet_bg <= o["room"] < G.FACES["room"]   # (the land at the open's share, the stage a little more)
     assert o["st"] == G.FACES["st"] and o["head"] == G.FACES["head"] and o["body"] == G.FACES["body"]
     for k in ("room", "body", "away", "away_head", "head", "side", "side_head"):
         assert o["bg"] <= o[k] <= o["st"], k

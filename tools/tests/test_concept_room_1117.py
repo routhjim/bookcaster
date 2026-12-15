@@ -353,3 +353,17 @@ def test_the_back_wall_is_where_far_points_pile_up_not_down_a_passage():
     assert 7.0 <= got <= 7.6, got
     plain = np.concatenate([wall, near])               # a room with no doorway: as the 92nd percentile had it
     assert abs(CD.back_wall(plain) - float(np.percentile(plain, 92))) < 0.3
+
+
+def test_the_drawing_eye_of_a_walled_world_indoors_stands_inside_its_walls():
+    """12-14: a cabin drawn as a cut-away from 3.1 m back was built as a solid world indoors (a picture stage, its own
+    walls round it): the eye camera stood behind its back wall, and its picture, set beside the drawing and painted
+    like a key, was planks edge to edge. A picture stage in the open keeps the eye where the drawing had it."""
+    kit = PB.kit_for("medieval")
+    ss = {"structure": [], "fixtures": [], "props": []}
+    lay = {"size_m": [4.5, 5.0, 3.0], "openings": [], "pieces": []}
+    eye = {"_sheet_eye": [0.0, -3.1, 1.2], "_sheet_hfov": 79.0, "_picture_stage": True}
+    cams = lambda sp: {c["name"]: c for c in PB.dress(ss, lay, sp, kit)["cameras"]}    # noqa: E731
+    inside = cams(dict(eye, _solid_world={"inside": True}))["wide_eye"]
+    assert -2.5 < inside["position"][1] <= -2.2
+    assert cams(dict(eye, _solid_world={}))["wide_eye"]["position"][1] == -3.1

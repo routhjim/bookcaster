@@ -224,7 +224,10 @@ def dress(ss: dict, layout: dict, spec: dict, kit: dict) -> dict:
         fwd = [float(ax[0][2]), float(ax[1][2]), float(ax[2][2])] if ax and len(ax) == 3 else [0.0, 1.0, 0.0]
         # (an eye that stands back from the room, its drawing a cut-away view: the camera at the room's front wall,
         # looking as the eye looks, 12-13 concept_depth.seen_front)
-        ey_ = max(float(eye[1]), -D / 2 + 0.3) if not stage else float(eye[1])
+        # (... and so in a solid world indoors, a picture stage or not: its own walls stand round it, and the eye
+        # left 0.6 m behind the cabin's back wall saw nothing but its planks, 12-14)
+        walled = bool((spec.get("_solid_world") or {}).get("inside"))
+        ey_ = max(float(eye[1]), -D / 2 + 0.3) if not stage or walled else float(eye[1])
         cams.append({"name": "wide_eye", "position": [round(float(eye[0]), 3), round(ey_, 3),
                                                       round(float(eye[2]), 3)],
                      "target": [round(float(eye[0]) + 5.0 * fwd[0], 3), round(ey_ + 5.0 * fwd[1], 3),
@@ -4202,9 +4205,17 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     # a place in the open: its drawing measured for where each thing stands and how big, and nothing else (no room is
     # shaped from it, no walls, no fits). Placed by the plan's spots alone, a ship deck's things stood all at its
     # middle, a 4 m barrel where its drawing has the mast, the mast 9 m off at the ship's usual place (12-14)
-    measured = {}
+    measured, open_eye = {}, {}
     if depth and str(sp.get("sheet", sp).get("kind") or "") == "outdoors":
         measured = measured_in_the_open(depth, plan)
+        # (and its drawing's eye, in the same frame: OPEN_EYE_BACK_M behind the stage's middle, as high as the
+        # drawing sees from, so the set is seen and painted from where its drawing was: with no eye camera a ship's
+        # deck and a harbour were never set beside their drawings nor painted before their keys, 12-14)
+        e_ = depth.get("eye") or []
+        if len(e_) >= 3:
+            k_ = said_scale(depth, None) or 1.0
+            open_eye = {"_sheet_eye": [0.0, -OPEN_EYE_BACK_M, round(max(0.5, float(e_[2]) * k_), 3)],
+                        "_sheet_hfov": depth.get("hfov_deg")}
         depth, fit = None, None
     least = kind_least(sp.get("sheet", sp).get("kind"))
     fit = good_fits(fit)
@@ -4344,6 +4355,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
                     else p for p in sp["pieces"]]
     if fit and fit.get("things"):
         sp["_sheet_fit"] = fit                   # (the layout stands each fitted piece exactly so: build as_fitted)
+    sp.update(open_eye)
     if (depth or {}).get("eye"):
         sp["_sheet_eye"] = depth["eye"]          # (where the drawing was seen from: a camera stands there)
         sp["_sheet_hfov"] = depth.get("hfov_deg")
@@ -4656,6 +4668,48 @@ def drawn_materials(mats: dict, png, plan: dict) -> dict:
     return out
 
 
+DRAWN_SKY_BAND = 0.25           # a drawing's sky: its top quarter, the brighter half of it (masts, rigging and
+#                                  lanterns against it are darker)
+CLEAR_SKY_BLUE = 0.06            # ... a clear sky is this much bluer than red (sRGB 0..1); anything else is a cloudy,
+#                                  hazy or coloured sky, built as air of its colour
+DRAWN_SKY_LEAST = 0.45           # ... and a band darker than this is not sky (a roof, trees, rigging fill the top of
+#                                  the drawing): the engine's sky stays
+DRAWN_AIR = {"type": "fog", "density": 0.05, "falloff": 0.002, "start_m": 150, "max_opacity": 1.0}
+DRAWN_AIR_SUN_DEG = 8.0          # ... under it the sun is soft (its disc this wide): shadows without hard edges
+
+
+def _lin(v: float) -> float:
+    return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+
+
+def drawn_sky(png) -> dict | None:
+    """The sky a place's drawing shows, when it is not a clear blue one: {"hex", "rgb" (sRGB 0..1)} of its top band's
+    brighter half, or None (a clear sky, or no drawing). (A ship's deck drawn under a golden overcast was built
+    under the engine's clear blue sky, and every key of it was painted blue, 12-14.)"""
+    if not png or not Path(png).exists():
+        return None
+    from PIL import Image
+    im = Image.open(png).convert("RGB")
+    w, h = im.size
+    band = im.crop((0, 0, w, max(1, int(h * DRAWN_SKY_BAND)))).resize((64, 16))
+    px = sorted(zip(*[iter(band.tobytes())] * 3), key=lambda c: sum(c))
+    top = px[len(px) // 2:]
+    rgb = [sorted(c[i] for c in top)[len(top) // 2] / 255 for i in range(3)]
+    if rgb[2] - rgb[0] > CLEAR_SKY_BLUE and rgb[2] >= rgb[1] - 0.02:
+        return None
+    if 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2] < DRAWN_SKY_LEAST:
+        return None
+    return {"hex": "#%02x%02x%02x" % tuple(round(v * 255) for v in rgb), "rgb": [round(v, 3) for v in rgb]}
+
+
+def drawn_air(sky: dict, ev: float) -> dict:
+    """The air a drawn sky is built as: height fog of its colour, at the luminance that shows that colour at the
+    set's exposure (1.2 x 2^EV100 per unit of linear value), from beyond the stage out (its far land fades into it,
+    and above the horizon it is all the sky)."""
+    k = 1.2 * 2.0 ** float(ev)
+    return dict(DRAWN_AIR, color=[round(_lin(v) * k, 3) for v in sky["rgb"]])
+
+
 def solid_world_stage(out: dict, spec: dict) -> dict:
     """A place of a solid world on its stage: the world's solids in place of the floor and of any picture, a real
     sky and ground out to the horizon, the world's own lamps beside the pieces' own; the set is good from every
@@ -4685,6 +4739,14 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
                       "kelvin": NIGHT_KELVIN if dark else 5800, "volumetric": 0.0, **night},
                      {"type": "sky", "intensity": WORLD_NIGHT_SKY if dark else WORLD_DAY_SKY, "atmosphere": True}
                      ] + own + w["lights"]
+    sky = None if dark or plan.get("inside") else drawn_sky(spec.get("_sheet_png"))
+    if sky:
+        # a day under the drawing's own sky (cloud, haze, a golden overcast): no clear blue atmosphere, the air
+        # of the sky's colour, and a soft sun
+        out["lights"][0]["angle_deg"] = DRAWN_AIR_SUN_DEG
+        out["lights"][1]["atmosphere"] = False
+        out["lights"].insert(2, drawn_air(sky, ev))
+        print(f"  sky: as drawn, {sky['hex']} (not the engine's clear blue)", flush=True)
     if dark and not plan.get("inside"):
         # a night in the open: the air over the far land glows a deep blue, the hills fade into it and the sky
         # above the horizon is that blue, not black (the engine's night sky is empty black, and its ground under

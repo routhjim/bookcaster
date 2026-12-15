@@ -82,6 +82,7 @@ MATERIALS = {
     "sand": {"preset": "worn_concrete", "color": "#bfae84", "color2": "#cbbb92", "panel_m": [0, 0, 0]},
     "snow": {"preset": "painted_plaster", "color": "#e8ecef", "grime": 0.0},
     "greenery": {"preset": "fabric", "color": "#2f5a2a", "color2": "#3b6b33", "feature_m": 0.2},
+    "conifer": {"preset": "fabric", "color": "#1f3b24", "color2": "#2a4a2c", "feature_m": 0.15},
     "berry_red": {"preset": "painted_wood", "color": "#a3201c", "roughness": [0.3, 0.5]},
     "ribbon_red": {"preset": "fabric", "color": "#9c1f1c"},
     "paper_gold": {"preset": "emissive", "color": "#ffd27a", "nits": 250.0},
@@ -429,17 +430,67 @@ def barrel(o, p):
 
 
 def garland(o, p):
-    """A swag of greenery hung between two points, a red berry or bow every few leaves."""
+    """A swag of greenery hung between two points: a dark rope of overlapping sprigs, each drawn out along the swag
+    and leant with it, berries in small clusters and a red bow at each end. (Built as a string of green balls a
+    fist wide, with a red ball every fifth, it was drawn as a row of baubles on both ships' rails, 12-14.)"""
     a, b = p["from"], p["to"]
     ln = math.dist(a, b)
-    n = max(4, int(ln / float(p.get("step_m", 0.22))))
-    sag = p.get("sag_m", 0.25)
-    for i in range(n):
-        t = (i + 0.5) / n
+    if ln < 1e-6:
+        return
+    sag = float(p.get("sag_m", 0.25))
+    thick = float(p.get("thick_m", 0.2))
+    r = _rnd(p["name"])
+
+    def at(t):
         c = [a[j] + (b[j] - a[j]) * t for j in range(3)]
         c[2] -= sag * 4 * t * (1 - t)
-        red = bool(p.get("berries", True)) and i % int(p.get("berry_every", 5)) == 2
-        o.ball(p["name"], c, 0.12 if red else float(p.get("thick_m", 0.2)), "berry_red" if red else "greenery")
+        return c
+
+    def along(t):
+        c0, c1 = at(max(0.0, t - 0.01)), at(min(1.0, t + 0.01))
+        d = [c1[j] - c0[j] for j in range(3)]
+        n = math.sqrt(sum(v * v for v in d)) or 1.0
+        return [v / n for v in d]
+
+    segs = max(2, int(ln / 0.5))                           # the rope under the sprigs, so no light shows through
+    for i in range(segs):
+        o.pole(f"{p['name']}_rope", at(i / segs), at((i + 1) / segs), round(thick * 0.45, 3), "conifer")
+    step = max(0.05, float(p.get("step_m", thick * 0.45)))
+    n = max(6, int(ln / step))
+    side = [-(b[1] - a[1]) / ln, (b[0] - a[0]) / ln, 0.0]   # across the swag, level
+    for i in range(n):
+        t = (i + r()) / n
+        c = at(t)
+        u = along(t)
+        off = (r() - 0.5) * thick * 0.5
+        dz = (r() - 0.7) * thick * 0.4                     # (more below the rope than above: sprigs hang)
+        c = [c[0] + side[0] * off, c[1] + side[1] * off, c[2] + dz]
+        w = thick * (0.35 + 0.25 * r())
+        lean = [u[j] + (r() - 0.5) * 0.6 for j in range(3)]
+        o.ball(p["name"], c, round(w * 2.4, 3), "greenery" if r() < 0.6 else "conifer",
+               size=[w, w, w * 2.4], up=lean)
+    if p.get("berries", True):
+        every = max(0.3, float(p.get("berry_m", 0.7)))
+        for k in range(max(1, int(ln / every))):
+            c = at((k + 0.5) / max(1, int(ln / every)))
+            for _ in range(3):
+                o.ball(f"{p['name']}_berry", [c[0] + (r() - 0.5) * thick * 0.4, c[1] + (r() - 0.5) * thick * 0.4,
+                                               c[2] - thick * (0.2 + 0.2 * r())], 0.035, "berry_red")
+    if p.get("bows", True):
+        for c in (at(0.0), at(1.0)):
+            _bow(o, f"{p['name']}_bow", c, thick, side)
+
+
+def _bow(o, name, c, thick, side):
+    """A ribbon bow at a point: two loops out to the sides and two tails hanging down."""
+    w = max(0.08, thick * 0.6)
+    for sgn in (-1, 1):
+        lc = [c[0] + side[0] * sgn * w * 0.5, c[1] + side[1] * sgn * w * 0.5, c[2] + w * 0.1]
+        o.ball(name, lc, round(w, 3), "ribbon_red", size=[w * 0.35, w * 0.35, w],
+               up=[side[0] * sgn, side[1] * sgn, 0.4])
+        o.pole(name, c, [c[0] + side[0] * sgn * w * 0.35, c[1] + side[1] * sgn * w * 0.35, c[2] - w * 1.6],
+               round(w * 0.22, 3), "ribbon_red")
+    o.ball(name, c, round(w * 0.3, 3), "ribbon_red")
 
 
 def star(o, p):
@@ -715,10 +766,15 @@ def _tree(o, name, c, h, form, r):
             o.pole(f"{name}_branch", [c[0], c[1], c[2] + h * (0.45 + 0.08 * i)],
                    [c[0] + math.cos(a) * h * 0.3, c[1] + math.sin(a) * h * 0.3, c[2] + h * (0.8 + 0.05 * i)],
                    d * 0.5, "timber")
-    elif form == "tall":                   # a narrow tree: its crown one ball over another, each smaller
+    elif form == "tall":                   # a fir: tiers of drooping cones, each narrower, on a short trunk
+        # (one ball over another stood as a stack of green beads, lollipops along a ship's shore, 12-14)
         o.pole(name, c, [c[0], c[1], c[2] + h * 0.3], d, "timber")
-        for i, (z, w) in enumerate(((0.38, 0.34), (0.58, 0.27), (0.76, 0.2), (0.9, 0.12))):
-            o.ball(f"{name}_crown", [c[0], c[1], c[2] + h * z], round(h * w, 3), "greenery")
+        tiers = 5
+        for i in range(tiers):
+            z = h * (0.12 + 0.15 * i)
+            w = h * (0.46 - 0.075 * i) * (0.9 + 0.2 * r())
+            o.cone(f"{name}_crown", [c[0], c[1], c[2] + z], round(w, 3), round(h - z if i == tiers - 1 else h * 0.32, 3),
+                   "conifer")
     else:                                  # a broad crown: a few balls clustered on the trunk's top
         o.pole(name, c, [c[0], c[1], c[2] + h * 0.55], d, "timber")
         cw = h * 0.5

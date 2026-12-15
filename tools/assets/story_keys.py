@@ -184,8 +184,10 @@ SHEET_LAND_READ = 3         # how a sheet's land is read (concept.read_land): a 
 REAL_PROPS = os.environ.get("STORY_SOLID_PIECES", "0") != "1"    # a place's things: real props, else plain solids
 SHEET_BG_INSIDE = 0.65           # ... and of such a world indoors
 FACES_ST, FACES_BG = 0.92, 0.6     # ... and its keys under the "faces" mask: the white and black of guides.py FACES
-SHEET_BG = 0.5                   # ... of a world written from its own drawn sheet: the sheet is the keys' reference
-                                 # and the engine's plain solids are painted over as it shows them (user, 11-29)
+SHEET_BG = 0.62                  # ... of a world written from its own drawn sheet: the sheet is the keys' reference
+                                 # and the engine's plain solids are painted over as it shows them (user, 11-29).
+                                 # (At 0.5 a ship's deck and a harbour kept the engine's photographic finish under
+                                 # gouache and watercolour styles, every key a photo with painted people, 12-14)
 ROOM_BG = 0.3                    # how far a room's background may be redrawn from the engine's frame
 
 
@@ -3975,6 +3977,13 @@ class Story:
             return p in only or self.places[p]["slug"] in only or any(
                 o and all(w in p.lower() for w in str(o).lower().split()) for o in only)
         places = [p for p in self.places if not only or named(p)]
+        # (a place of an earlier plan that this one has no shot in is not built: a plan asked again named the cabin
+        # "Cabin Below" where it had said "Cabin Below (inside)", and the old name's set was built for nobody, 20
+        # minutes, and stopped at its cast, 12-14. It stays in places.json: a plan naming it again finds its set)
+        stale = [p for p in places if not self.shots_of(p)]
+        if stale:
+            log(f"no shot of this plan is at {', '.join(stale)}: not made")
+            places = [p for p in places if p not in stale]
         # an approved place is left as it is: no step of it runs until it is named to --unlock (place_keep)
         for p in [p for p in places if PK.approved(self.d(p)) and p not in unlock and self.places[p]["slug"] not in unlock]:
             log(f"{p}: approved ({PK.approved(self.d(p))['snapshot']}): left as it is; --unlock {self.places[p]['slug']} "
@@ -3985,7 +3994,7 @@ class Story:
         after = [x for x in todo if x in DRAW_STEPS]
         todo = [x for x in todo if x not in DRAW_STEPS]
         # (a place that is only drawn takes its manner from a built place's keys, _look_picture: drawn after them)
-        late = [p for p in places if self.only_drawn(p)] if after and any(not self.only_drawn(p) for p in self.places) else []
+        late = [p for p in places if self.only_drawn(p)] if after and any(not self.only_drawn(p) for p in places) else []
         places = [p for p in places if p not in late]
         if jobs > 1 and len(places) > 1:
             with ThreadPoolExecutor(max_workers=jobs) as ex:
@@ -4002,7 +4011,7 @@ class Story:
         for place in late:
             self.run_place(place, todo, redo)
         report = {}
-        for place in self.places:
+        for place in [p for p in self.places if self.shots_of(p)]:
             kp = self.d(place) / "keys.json"
             rows = json.loads(kp.read_text()) if kp.exists() else []
             rows = current_keys(rows, self.done(place, "keys") or self.done(place, "drawn"), self.shots_of(place))
