@@ -354,7 +354,8 @@ def mast(o, p):
         z, ln = y_["z_m"], y_["length_m"]
         o.pole(f"{n}_yard", f(0, -ln / 2, z), f(0, ln / 2, z), 0.22, "timber")
         if y_.get("sail") == "furled":
-            o.pole(f"{n}_sail", f(0, -ln * 0.46, z - 0.3), f(0, ln * 0.46, z - 0.3), 0.5, "canvas")
+            # (a furled sail is a thin roll lashed under its yard: half a metre thick, it read as a white pipe, 12-15)
+            o.pole(f"{n}_sail", f(0, -ln * 0.46, z - 0.2), f(0, ln * 0.46, z - 0.2), FURLED_M, "canvas")
         elif y_.get("sail") == "set":
             dz = y_.get("drop_m", 5.0)
             o.beam(f"{n}_sail", f(0.25, 0, z - 0.3), f(0.25, 0, z - 0.3 - dz), [ln * 0.92, 0.06], "canvas")
@@ -602,6 +603,7 @@ TILES = {"crop": (6, (0.5, 0.9), (0.9, 1.3), None), "grass": (10, (0.4, 0.8), (0
          "stones": (3, (0.3, 0.9), (0.2, 0.5), None), "snow": (4, (0.6, 1.6), (0.03, 0.05), None)}
 SNOW_ON_M = 0.2            # snow lies on what is built no higher than this (a quay's slab), never under what stands
 TILE_KINDS = 3             # how many different tiles of a form are made; each clone is one of them, turned
+FURLED_M = 0.28            # how thick a furled sail's roll is under its yard
 LOW_M = 0.3                # on the stage and by a spot nothing grows higher than this (the people stand there)
 THIN = 0.45                # of a thick cover's clones, the share a thin one keeps
 COVER_MOST = 900           # the clones one cover may hold
