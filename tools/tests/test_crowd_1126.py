@@ -113,3 +113,16 @@ def test_a_key_of_a_place_with_a_crowd_says_so(tmp_path):
     assert "crowd" not in json.loads((keys / "s2.shot_facts.json").read_text())
     (sd / "spec.json").write_text(json.dumps({"crowd": ""}))
     assert SK.crowd_facts(keys, ["s2"], sd) == 0 and SK.crowd_facts(keys, ["s2"], tmp_path / "none") == 0
+
+
+def test_the_storys_own_people_count_toward_a_full_place():
+    # (12-15: a 20 m2 cabin "full" of its crew stood five figures beside the five the story names there)
+    base = {"kind": "room", "size": "medium", "_room_m": [4.4, 4.6, 2.2], "pieces": [], "crowd": "sailors",
+            "_crowd_size": "many"}
+    n = len([p for p in PB.with_crowd(base)["pieces"] if p["kind"] == "bystander"])
+    assert n == 5
+    assert [p for p in PB.with_crowd(dict(base, _cast_n=5))["pieces"] if p["kind"] == "bystander"] == []
+    assert len([p for p in PB.with_crowd(dict(base, _cast_n=2))["pieces"] if p["kind"] == "bystander"]) == 3
+    # (a place not full keeps its few far figures whoever else is there)
+    wide = dict(base, _room_m=[10, 8, 3], _crowd_size="few", _cast_n=5)
+    assert len([p for p in PB.with_crowd(wide)["pieces"] if p["kind"] == "bystander"]) == 4

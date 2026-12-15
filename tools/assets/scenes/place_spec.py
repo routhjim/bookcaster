@@ -960,6 +960,11 @@ def write(plan: dict, all_ids: list, timeline: list, place: str, url: str, cache
     out["_director_room"] = next((plan[i][0].get("room") for i in ids if plan[i][0].get("room")), "")
     out["_director_crowd"] = next((plan[i][0].get("crowd") for i in ids if plan[i][0].get("crowd")), "")
     out["_crowd_size"], out["_crowd_who"] = crowd_size(place, out, passage(timeline, plan, ids, all_ids), url, cache)
+    # (how many of the story's own named people its shots have here: they are of the place's crowd, and its set
+    # stands that many fewer figures beside them, place_build.with_crowd)
+    out["_cast_n"] = len({str(p.get("name")).strip().lower() for i in ids if isinstance(plan.get(i), list) and plan[i]
+                          and isinstance(plan[i][0], dict) for p in plan[i][0].get("people") or []
+                          if isinstance(p, dict) and str(p.get("name") or "").strip()})
     if str(out.get("outside") or "").strip() and len(ids) > 1:
         out["_views"] = views(plan, ids, place, str(out["outside"]).strip(), url, cache)
     if out.get("kind") == "outdoors":
