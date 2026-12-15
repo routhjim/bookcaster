@@ -3554,12 +3554,16 @@ class Story:
                 # ... and in the open, the land held at the open's share (guides.py FACES_OPEN): the same rough
                 # Trellis faces came through in a field's close shots (12-11)
                 run.update(strengths=[FACES_ST], strength_bg=SHEET_BG, mask_people="faces_open")
-                if os.environ.get("STORY_KEYS_LINES") == "1":
+                if os.environ.get("STORY_KEYS_LINES"):
                     # (trial, 12-15) one strength both held the frame and set the finish: at 0.62 the keys were
                     # painted but drew scenery the set does not have, at 0.56 they kept the set and the engine's
                     # photographic finish. The frame's outlines held beside its depth, and the land painted further
+                    # ("1", or "scale,end": held to the picture's end at 0.5 the outlines kept the engine's
+                    # photographic finish even with the land painted further, 12-15)
+                    v = [float(x) for x in os.environ["STORY_KEYS_LINES"].split(",")] if "," in os.environ["STORY_KEYS_LINES"] \
+                        else [LINES_SCALE, 1.0]
                     run.update(strength_bg=LINES_BG, mask_people="faces_lines",
-                               controls=[REDRAW["control"], {"type": "canny", "scale": LINES_SCALE, "end": 1.0}])
+                               controls=[REDRAW["control"], {"type": "canny", "scale": v[0], "end": v[1]}])
             hero = self.d(place) / "concept.png"
             if hero.exists() and not run["extra_refs"]:
                 run["extra_refs"] = [str(hero)]
