@@ -10,7 +10,7 @@ looks right from every side and a camera may stand anywhere.
 Frame as in SETS.md: metres, X east, Y north, Z up, the stage's floor at z = 0 round the origin.
 
 Part kinds (each: "kind", "name", "at": [x, y] or [x, y, z] = the middle of its base, "yaw_deg", and its own keys):
-  ship      a whole sailing vessel from "length_m" (beam_m, masts, cabin, sails, mast_m): "at" is the middle of
+  ship      a whole sailing vessel from "length_m" (beam_m, masts, cabin, sails, mast_m, masts_x): "at" is the middle of
             its open main deck, the bow toward +x
   row       buildings side by side from [x, y, z] to [x, y, z], fronts toward "front" [x, y]; width_m [lo, hi],
             height_m [lo, hi], depth_m, gap_m, lit, walls [...], roofs [...]
@@ -1374,9 +1374,15 @@ def ship(o, p):
                  rail_open=["west"]))
     H = float(p.get("mast_m") or L * 0.75)
     spots = {1: [0.22], 2: [0.30, -0.02 if not cab else None], 3: [0.20, 0.42, None]}[min(n, 3)]
+    own_x = [float(v) for v in p.get("masts_x") or [] if isinstance(v, (int, float))]
     for i, fx in enumerate(spots):
         on_stern = fx is None
         mx = x_stern + cab * 0.6 if on_stern else fx * L
+        if i < len(own_x) and not on_stern:
+            # (where the place's drawing has it: "masts_x", along the ship from "at", the bow +; place_build
+            # ship_as_drawn. At its usual third of the length a deck's mainmast stood 9 m off where its drawing
+            # has it 4 m before the eye, 12-14)
+            mx = max(x_stern + cab + 0.5, min(x_bow - 0.14 * L - 0.5, own_x[i]))
         mz = (2.7 if cab else 0.0) if on_stern else 0.0
         mh = H * (1.0 if i == 0 else 0.85 if not on_stern else 0.62)
         yards = [{"z_m": round(mh * k, 2), "length_m": round(B * w, 2), "sail": sail}

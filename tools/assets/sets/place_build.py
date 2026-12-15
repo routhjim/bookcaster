@@ -4306,6 +4306,49 @@ def aboard(plan: dict) -> dict | None:
     return None
 
 
+MAST_RX = r"\bmasts?\b"
+DECKHOUSE_RX = r"\b(cabin|deckhouse|deck house|wheelhouse|galley|hut|house)s?\b"
+
+
+def ship_as_drawn(plan: dict, measured: dict, names: dict) -> dict | None:
+    """The ship a place is aboard (aboard), turned and masted as its drawing has it: turned end for end when the
+    drawing has its cabin on the other side of the stage's middle from the ship's own, and its mainmast standing
+    where the drawing's nearest mast is measured, along the ship. The deck's drawing looks forward to a green cabin
+    with the mast 4 m off; built with its cabin behind the eye and its mast 9 m off, nothing of it was where its
+    drawing has it (12-14). `names`: {piece id: its words}. -> what was done, or None."""
+    import world_parts as WP
+    ship = next((p for p in plan.get("parts") or [] if p.get("kind") == "ship" and p.get("length_m")
+                 and _holds_origin(WP.ship_deck(p))), None)
+    if not ship:
+        return None
+
+    def along(xy):
+        d = WP.ship_deck(ship)
+        a = math.radians(float(ship.get("yaw_deg") or 0.0))
+        at = (ship.get("at") or [0, 0])[:2]
+        return (xy[0] - float(at[0])) * math.cos(a) + (xy[1] - float(at[1])) * math.sin(a)
+
+    drawn = {k: (str(names.get(k) or ""), r.get("_drawn_xy") or r.get("at_xy")) for k, r in measured.items()
+             if isinstance(r.get("_drawn_xy") or r.get("at_xy"), list)}
+    done = {}
+    house = [xy for w, xy in drawn.values() if re.search(DECKHOUSE_RX, w, re.I)]
+    if house and ship.get("cabin", float(ship["length_m"]) >= 14) and along(house[0]) > 0:
+        ship["yaw_deg"] = (float(ship.get("yaw_deg") or 0.0) + 180.0) % 360
+        done["turned"] = True                 # (its cabin, at its stern, to the side the drawing has it)
+    masts = sorted((xy for w, xy in drawn.values() if re.search(MAST_RX, w, re.I)), key=lambda q: math.hypot(*q))
+    if masts:
+        ship["masts_x"] = [round(along(masts[0]), 2)]
+        done["mast_x"] = ship["masts_x"][0]
+    return done or None
+
+
+def _holds_origin(d: dict) -> bool:
+    a = math.radians(float(d["yaw_deg"]))
+    lx = -d["at"][0] * math.cos(a) - d["at"][1] * math.sin(a)
+    ly = d["at"][0] * math.sin(a) - d["at"][1] * math.cos(a)
+    return abs(lx) <= d["size_m"][0] / 2 and abs(ly) <= d["size_m"][1] / 2
+
+
 def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fit: dict | None = None) -> dict:
     """The place as a spot of its story's solid world (sets/world_parts.py for_place): laid out as a floor in the
     open of the plan's stage size with no wall of its own, the world's solids standing round it and on it. Each
@@ -4331,6 +4374,11 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
             pc = next((q for q in sp.get("sheet", sp).get("pieces") or sp.get("pieces") or [] if q.get("id") == k), {})
             if re.search(VESSEL_RX, f"{pc.get('kind') or ''} {pc.get('look') or ''} {named.get(k, '')}", re.I):
                 r["_vessel"] = True
+        words_ = {str(q.get("id")): f"{q.get('kind') or ''} {q.get('look') or ''}"
+                  for q in sp.get("sheet", sp).get("pieces") or sp.get("pieces") or []}
+        on_ship = ship_as_drawn(plan, measured, {k: f"{words_.get(k, '')} {named.get(k, '')}" for k in measured})
+        if on_ship:
+            print(f"  ship: as drawn: {on_ship}", flush=True)
         shore = shore_as_drawn(plan, measured)
         if shore:
             print(f"  shore: as drawn, {shore['edge_m']} m out toward {shore['way']} (was the stage's edge)"
