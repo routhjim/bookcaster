@@ -4242,6 +4242,48 @@ def measured_in_the_open(depth: dict, plan: dict) -> dict:
     return out
 
 
+OPEN_NEAR_M = 4.0           # a drawn thing measured within this of the stage is one of the place's own near things
+
+
+def near_drawn(sp: dict, depth: dict, sources: dict | None, measured: dict, plan: dict) -> list:
+    """The drawing's own things of a place in the open, as a room's are (drawn_pieces): each one the drawing shows
+    near (measured on the stage or within OPEN_NEAR_M of it), no vessel, made from its own cut of the drawing and
+    stood where it is measured. What the drawing shows far off stays the land's and the plan's (the far shore, a
+    town, the sky: laid by rule, scenes/world_land.py). In the open only the plan's own pieces were made: of twelve
+    things a harbour's drawing was read, cut and measured for (its mooring posts, rope coils, lanterns, a wreath),
+    none stood in its set, and the plan's guesses of them were moved about to stand for them (12-15)."""
+    half = [float(v) / 2 + OPEN_NEAR_M for v in (plan.get("stage_m") or [14, 14])[:2]]
+    near = {k for k, r in measured.items() if not r.get("_vessel") and isinstance(r.get("_drawn_xy"), list)
+            and abs(float(r["_drawn_xy"][0])) <= half[0] and abs(float(r["_drawn_xy"][1])) <= half[1]}
+    # (no opening of a building, which is the building's own, and nothing strung between two holds, which the world
+    # builds along its rail or its posts: neither is a thing a cut of the drawing can be shaped into)
+    return [q for q in drawn_pieces(sp, depth, sources) if q.get("id") in near
+            and _noun(q.get("look")) not in OPENING_KINDS and not re.search(HUNG_GREEN_RX, _noun(q.get("look")))]
+
+
+def _noun(name) -> str:
+    """A thing's own noun: the last word of its name but for where it is ("deck barrel aft" is a barrel)."""
+    w = [x for x in re.findall(r"[a-z]+", re.split(r"[,;(]", str(name or "").lower(), maxsplit=1)[0]) if x not in WHERE_WORDS]
+    return re.sub(r"s$", "", w[-1]) if w else ""
+
+
+def open_plan_less_drawn(plan: dict, own: list) -> dict:
+    """The plan of a place in the open without its guess of a thing the drawing gave: a plain solid near the stage
+    whose own noun is that of one of the drawing's things made (a barrel for a drawn barrel, a lantern for a drawn
+    lantern). Both built, a quay had its barrels and lanterns twice. What the drawing gave no thing of stays: in the
+    open the drawing's list is not the whole place (a deck's lanterns and barrels, out of its drawing's view)."""
+    nouns = {_noun(q.get("look")) for q in own} - {""}
+    if not nouns:
+        return plan
+    half = [float(v) / 2 + OPEN_NEAR_M for v in (plan.get("stage_m") or [14, 14])[:2]]
+
+    def stood_for(p) -> bool:
+        at = p.get("at") or p.get("from")
+        return not p.get("_land") and p.get("kind") in DRAWN_STANDS_FOR and isinstance(at, list) and len(at) >= 2 \
+            and _noun(p.get("name")) in nouns and abs(float(at[0])) <= half[0] and abs(float(at[1])) <= half[1]
+    return dict(plan, parts=[p for p in plan.get("parts") or [] if not stood_for(p)])
+
+
 VESSEL_RX = r"\b(ship|boat|brig|schooner|sloop|vessel|barque|trawler|smack|ketch|cutter|galleon)s?\b"
 SHORE_PAST_M = 0.6         # a shore measured from its drawing ends this far past the outermost thing standing there
 SHORE_LEAST = 2            # ... measured from no fewer things standing on the ground than this
@@ -4608,6 +4650,15 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
             pc = next((q for q in sp.get("sheet", sp).get("pieces") or sp.get("pieces") or [] if q.get("id") == k), {})
             if re.search(VESSEL_RX, f"{pc.get('kind') or ''} {pc.get('look') or ''} {named.get(k, '')}", re.I):
                 r["_vessel"] = True
+        own = near_drawn(sp, depth, sources, measured, plan)
+        if own:
+            n_ = len(plan.get("parts") or [])
+            plan = open_plan_less_drawn(plan, own)
+            if len(plan.get("parts") or []) != n_:
+                print(f"  drawn: {n_ - len(plan['parts'])} of the plan's guesses of them not built", flush=True)
+            sp["pieces"] = list(sp.get("pieces") or []) + own
+            print(f"  drawn: {len(own)} of the drawing's own near thing(s) made from their cuts: "
+                  + ", ".join(f"{q['id']} ({named.get(q['id'], '')})" for q in own), flush=True)
         words_ = {str(q.get("id")): f"{q.get('kind') or ''} {q.get('look') or ''}"
                   for q in sp.get("sheet", sp).get("pieces") or sp.get("pieces") or []}
         bx_ = depth.get("boxes") or {}
