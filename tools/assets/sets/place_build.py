@@ -4721,13 +4721,14 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
         print(f"fit: {a_} and {b_} stand in each other and neither has room to move", file=sys.stderr)
     plan = fire_in_hearth(plan, fit)         # (a fire of a fitted fireplace burns in it, where the drawing has it)
     sp["pieces"] = blocked(fitted_pieces(measured_pieces(sp["pieces"], depth), fit), depth)
+    was = {p.get("id") for p in sp["pieces"]}
+    plan, sp["pieces"] = drawn_openings(plan, sp["pieces"], depth, fit, sp.get("_sheet_png"))
+    sp["pieces"] = fitted_or_out(sp["pieces"], fit)
+    # (after the drawn pieces with no fit are out: before it, the drawn garland still stood in the list, 12-15)
     n_ = len(plan.get("parts") or [])
     plan = hung_in_room(garlands_kept(plan, hung_was, sp["pieces"]))
     if len(plan.get("parts") or []) != n_:
         print(f"  garlands: the plan's {len(hung_was)} kept (no drawn one stands as a piece)", flush=True)
-    was = {p.get("id") for p in sp["pieces"]}
-    plan, sp["pieces"] = drawn_openings(plan, sp["pieces"], depth, fit, sp.get("_sheet_png"))
-    sp["pieces"] = fitted_or_out(sp["pieces"], fit)
     # (a piece that went, a doorframe now a doorway in its wall: a place the plan sends people to by it is the floor,
     # and no relation names it. Left naming it, the stable's "by the wooden doorframe" was a place the set lacked,
     # and its set was not built, 12-06)
