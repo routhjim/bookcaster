@@ -4179,8 +4179,9 @@ def measured_in_the_open(depth: dict, plan: dict) -> dict:
         rx, ry = float(t["xy"][0]) - eye[0], float(t["xy"][1]) - eye[1]
         r, b = math.hypot(rx, ry), math.atan2(ry, rx) - look
         x, y = -r * math.sin(b), r * math.cos(b) - OPEN_EYE_BACK_M
+        rec = {"_drawn_xy": [round(x, 3), round(y, 3)]}        # (where it is drawn, on the stage or beyond it)
         x, y = max(-hw, min(hw, x)), max(-hd, min(hd, y))
-        rec = {"at_xy": [round(x, 3), round(y, 3)]}
+        rec["at_xy"] = [round(x, 3), round(y, 3)]
         if len(t.get("size_m") or []) == 3 and all(float(v) > 0 for v in t["size_m"]):
             # (made at that size every way, as a fitted thing is: at its kind's own, a "landmark" barrel was 4 m)
             rec.update(_seen_size_m=[round(float(v), 3) for v in t["size_m"]], _measured=True, _fitted=True)
@@ -4192,8 +4193,11 @@ def measured_in_the_open(depth: dict, plan: dict) -> dict:
     return out
 
 
+VESSEL_RX = r"\b(ship|boat|brig|schooner|sloop|vessel|barque|trawler|smack|ketch|cutter|galleon)s?\b"
 SHORE_PAST_M = 0.6         # a shore measured from its drawing ends this far past the outermost thing standing there
 SHORE_LEAST = 2            # ... measured from no fewer things standing on the ground than this
+SHIP_APART_M = 2.0         # vessels moored in a line along a shore lie this far apart
+SHIP_DRAWN_END = 0.5       # a drawn vessel's measured middle is taken this share of its half length short of its own
 SHORE_KEEP_M = 2.0         # ... and leaves at least this much of the stage's land behind the people's middle
 
 
@@ -4234,11 +4238,36 @@ def shore_as_drawn(plan: dict, measured: dict) -> dict | None:
         c[a] = round(way * (edge - L / 2), 2)
         g["center"] = c
     moved = []
-    for p in plan.get("parts") or []:
-        at = p.get("at")
-        if p.get("kind") in ("ship", "boat") and isinstance(at, list) and len(at) >= 2 and way * float(at[a]) >= half[a]:
-            at[a] = round(float(at[a]) - way * (half[a] - edge), 2)
-            moved.append(p.get("name"))
+    # (the drawn vessels, nearest first: each of the plan's vessels alongside takes one's distance along the shore.
+    # Laid where the plan put it, a harbour's brig filled the near right of its drawing's view, where the drawing
+    # has open water and pilings and the ship lies 12 m off along the quay, 12-14)
+    b_ = 1 - a
+    drawn = sorted((float(r["_drawn_xy"][b_]) for r in measured.values()
+                    if r.get("_vessel") and isinstance(r.get("_drawn_xy"), list)), key=abs)
+    alongside = [p for p in plan.get("parts") or [] if p.get("kind") in ("ship", "boat") and isinstance(p.get("at"), list)
+                 and len(p["at"]) >= 2 and way * float(p["at"][a]) >= half[a]]
+    placed = []                                       # (along the shore: from, to) of each vessel laid where drawn
+    for p in alongside:
+        at = p["at"]
+        at[a] = round(float(at[a]) - way * (half[a] - edge), 2)
+        L_ = float(p.get("length_m") or 0.0)
+        if drawn:
+            # its middle where the drawn vessel's is, along the shore (the drawing sees its near end: the middle
+            # lies half its length further off)
+            d_ = drawn.pop(0)
+            at[b_] = round(d_ + (L_ / 2 if d_ >= 0 else -L_ / 2) * SHIP_DRAWN_END, 2)
+            placed.append((float(at[b_]) - L_ / 2, float(at[b_]) + L_ / 2))
+        moved.append(p.get("name"))
+    for p in alongside:                               # (the others clear of those: moored beyond them, in a line)
+        at, L_ = p["at"], float(p.get("length_m") or 0.0)
+        lo, hi = float(at[b_]) - L_ / 2, float(at[b_]) + L_ / 2
+        mine = (lo, hi) in placed
+        for f_, t_ in sorted(placed):
+            if not mine and lo < t_ + SHIP_APART_M and hi > f_ - SHIP_APART_M:
+                lo, hi = t_ + SHIP_APART_M, t_ + SHIP_APART_M + L_
+        if not mine:
+            at[b_] = round((lo + hi) / 2, 2)
+            placed.append((lo, hi))
     return {"way": ["x", "y"][a] if way > 0 else ["-x", "-y"][a], "edge_m": round(edge, 2), "ships": moved}
 
 
@@ -4258,6 +4287,11 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
     measured, open_eye = {}, {}
     if depth and str(sp.get("sheet", sp).get("kind") or "") == "outdoors":
         measured = measured_in_the_open(depth, plan)
+        named = {str(t.get("id")): str(t.get("name") or "") for t in depth.get("drawn") or [] if isinstance(t, dict)}
+        for k, r in measured.items():            # (which of them are vessels: the plan's ships go where they are drawn)
+            pc = next((q for q in sp.get("sheet", sp).get("pieces") or sp.get("pieces") or [] if q.get("id") == k), {})
+            if re.search(VESSEL_RX, f"{pc.get('kind') or ''} {pc.get('look') or ''} {named.get(k, '')}", re.I):
+                r["_vessel"] = True
         shore = shore_as_drawn(plan, measured)
         if shore:
             print(f"  shore: as drawn, {shore['edge_m']} m out toward {shore['way']} (was the stage's edge)"

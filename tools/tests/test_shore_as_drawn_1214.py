@@ -61,3 +61,15 @@ def test_a_ships_deck_as_wide_as_the_stage_is_not_a_shore():
     p = plan()
     p["ground"][0].update(extent_m=14.0, center=[0.0, 0.0])
     assert PB.shore_as_drawn(p, measured(0.5, 1.0)) is None and p["ground"][0]["extent_m"] == 14.0
+
+
+def test_a_ship_alongside_lies_where_the_drawing_has_its_ship_and_the_others_beyond():
+    p = plan()
+    p["parts"].insert(1, {"kind": "ship", "name": "sloop", "at": [8.0, 14.0, -1.0], "length_m": 10})
+    m = measured(0.5, 1.9)
+    m["ship"] = {"at_xy": [-2.0, 6.7], "_drawn_xy": [-2.0, 11.0], "_vessel": True}
+    PB.shore_as_drawn(p, m)
+    brig, sloop = p["parts"][0]["at"], p["parts"][1]["at"]
+    assert abs(brig[1] - (11.0 + 12 / 2 * PB.SHIP_DRAWN_END)) < 0.01             # (the nearer, where drawn)
+    assert sloop[1] - 5 >= brig[1] + 6 + PB.SHIP_APART_M - 0.01                 # (the other moored beyond it)
+
