@@ -1827,6 +1827,37 @@ class Story:
         if got:
             log(f"{place}: its {', '.join(got)} drawn as surface(s) from its drawing")
 
+    def sheet_sky(self, place) -> None:
+        """A world in the open by day whose drawing shows a sky that is not a clear blue one: that sky drawn alone
+        from the drawing and laid as world_sheet_swatches/sky_tile.png, which the set's far walls shine with
+        (sets/sky_picture.py; place_build.py solid_world_stage). Drawn once a sheet; one that is no sky is not
+        worn, and the place stands under air of the sky's colour as before."""
+        d = self.d(place)
+        sheet, wp, sw = d / "world_sheet.png", d / "world_plan.json", d / "world_sheet_swatches"
+        if not (sheet.exists() and wp.exists()) or json.loads(wp.read_text()).get("inside"):
+            return
+        sys.path.insert(0, str(HERE / "sets")) if str(HERE / "sets") not in sys.path else None
+        import place_build as _PB_
+        import sky_picture as SKP
+        tile = sw / SKP.NAME
+        if not _PB_.drawn_sky(sheet):
+            tile.unlink(missing_ok=True)
+            return
+        mark = hashlib.sha1(sheet.read_bytes()[:65536] + f"sky {SKP.REV}".encode()).hexdigest()[:10]
+        f = sw / f"sky_drawn_{mark}.png"
+        if not f.exists():
+            sw.mkdir(parents=True, exist_ok=True)
+            jf = d / "sheet_sky.jsonl"
+            jf.write_text(json.dumps({"id": f"sky_{self.places[place]['slug']}", "seed": 7, "path": str(f),
+                                      "size": SKP.SIZE, "refs": [str(sheet)], "prompt": SKP.prompt()}) + "\n")
+            draw_jobs([jf], f"sky_{self.places[place]['slug']}", d)
+        got = SKP.lay(f, tile) if f.exists() else None
+        if not got:
+            tile.unlink(missing_ok=True)
+            log(f"{place}: its sky was not drawn alone as a sky: air of its colour, as before")
+            return
+        log(f"{place}: its sky drawn alone from its drawing" + (f" ({got['cut']:.0%} under it cut off)" if got["cut"] else ""))
+
     def step_concept(self, place):
         d = self.d(place)
         # a place of a solid world takes nothing from a picture: none is read for it
@@ -2444,6 +2475,7 @@ class Story:
         if REAL_PROPS:
             (d / "solid_pieces.json").unlink(missing_ok=True)
             self.sheet_materials(place)
+            self.sheet_sky(place)
             self.sheet_props(place)
             self.flat_pieces(place)
             self.upright_pieces(place)
