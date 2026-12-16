@@ -668,10 +668,11 @@ def _run(job, keep=False):
 
         def model_grip(asset_):
             cm_ = (job.get("carried") or {}).get(asset_)
-            if cm_ and "grip" not in cm_ and cm_.get("mesh") in GRIPS:
+            gk_ = (cm_.get("mesh"), getattr(PO, "GRIP_REV", 0)) if cm_ else None
+            if cm_ and "grip" not in cm_ and gk_ in GRIPS:
                 # (read from its mesh for every job that posed someone holding it: every vertex of a made thing
                 # copied out again, for each thing in hand, at each of a place's 87 stagings, 11-28)
-                cm_["grip"] = GRIPS[cm_["mesh"]]
+                cm_["grip"] = GRIPS[gk_]
             if cm_ and "grip" not in cm_:
                 cm_["grip"] = None
                 try:
@@ -682,7 +683,7 @@ def _run(job, keep=False):
                         st_ = max(1, len(vs_) // 6000)
                         pts_ += [[vs_[n_].x / 100.0, vs_[n_].y / 100.0, vs_[n_].z / 100.0] for n_ in range(0, len(vs_), st_)]
                     cm_["grip"] = PO.grip_from_points(pts_)
-                    GRIPS[cm_["mesh"]] = cm_["grip"]
+                    GRIPS[gk_] = cm_["grip"]
                 except Exception as e_:                        # the size's own convention stands (pose.grip_frame)
                     r.setdefault("notes", []).append(f"grip of {asset_} not measured: {e_}")
             return (cm_ or {}).get("grip")
@@ -1050,7 +1051,8 @@ def _run(job, keep=False):
                 w_ = to_ue(j_)
                 palm_ = [w_.x + tl_["palm_ue"][0] - tl_["hand_ue"][0], w_.y + tl_["palm_ue"][1] - tl_["hand_ue"][1],
                          w_.z + tl_["palm_ue"][2] - tl_["hand_ue"][2]]
-                grip_ = PO.prop_in_hand(sz_, palm_, tl_["dir_ue"], tl_["face_ue"], grip=tl_.get("grip") or cm_.get("grip"))
+                grip_ = PO.prop_in_hand(sz_, palm_, tl_["dir_ue"], tl_["face_ue"],
+                                        grip=tl_.get("grip") or cm_.get("grip"), off=tl_.get("off_ue"))
                 a_.set_actor_rotation(unreal.MathLibrary.make_rot_from_xz(V(grip_["x"]), V(grip_["z"])), False)
                 a_.set_actor_location(V(grip_["origin_cm"]), False, False)
                 r["subjects"][key].setdefault("held", {})[t_["asset"]] = {
