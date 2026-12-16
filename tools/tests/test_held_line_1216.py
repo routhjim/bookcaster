@@ -36,3 +36,10 @@ def test_nothing_is_said_when_the_frame_shows_no_held_thing(tmp_path):
     sd = scene(tmp_path, [{"person": "a", "asset": "m1", "at": "hand"}], mask=False)
     assert R.held_line(sd, "s1", PPL, CAST) == ""
     assert R.held_line(sd, "s2", PPL, CAST) == ""
+
+
+def test_a_thing_that_is_part_of_the_persons_own_look_is_not_said(tmp_path):
+    sd = scene(tmp_path, [{"person": "a", "asset": "m1", "at": "hand"}])
+    cast = dict(CAST, a=dict(CAST["a"], wear="an oilskin jacket, a dented tin mug hung at his belt"))
+    assert R.held_line(sd, "s1", PPL, cast) == ""
+    assert R.held_line(sd, "s1", PPL, dict(CAST, a=dict(CAST["a"], wear="an oilskin jacket"))) != ""

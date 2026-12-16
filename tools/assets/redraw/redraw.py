@@ -1105,7 +1105,8 @@ PLAIN = __import__("os").environ.get("BOOKCASTER_KEYS_PLAIN", "1") != "0"
 def held_line(sd: Path, cam: str, ppl: list, cast: dict | None) -> str:
     """One short sentence for each person drawn by their own LoRA who has a thing in the hand in the engine's frame
     (the still's own "things", scene_job; named as the plan names it): "The man holds a tin mug in his hand."
-    Nothing else of the frame is put in words. (12-16: held near the frame without a word, 20 of 30 held things
+    Not for a thing that is part of the person's own look (their look's words name it: a staff he always leans
+    on, the LoRA draws it of itself). Nothing else of the frame is put in words. (12-16: held near the frame without a word, 20 of 30 held things
     outlasted the redraw; the rest were painted as a closed or open hand: nothing said there was a thing.)"""
     if not (sd / "guides" / f"{cam}_mask_things.png").exists():      # (nothing of them shows in this frame)
         return ""
@@ -1124,7 +1125,9 @@ def held_line(sd: Path, cam: str, ppl: list, cast: dict | None) -> str:
         w = (cast or {}).get(k) or {}
         got = [called.get((k, t.get("asset"))) for t in shot.get("things") or []
                if t.get("person") == k and t.get("at") not in ("head", "on")]
-        got = list(dict.fromkeys(x for x in got if x))
+        look = set(re.findall(r"[a-z]+", f"{w.get('wear') or ''} {w.get('as') or ''}".lower()))
+        got = [x for x in dict.fromkeys(x for x in got if x)                    # (named by its last word: what it is)
+               if (re.findall(r"[a-z]+", x.lower()) or [""])[-1] not in look]
         if not w.get("lora") or not got:
             continue
         who = nm.get(k, "the person")
