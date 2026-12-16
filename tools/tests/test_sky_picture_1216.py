@@ -60,3 +60,10 @@ def test_the_walls_stand_beyond_the_far_land():
     st = [{"base": [0, 330, 0], "size_m": [160, 165, 30]}, {"base": [0, 0, -5], "size_m": [4000, 4000, 1]}]
     assert S.far_of(st) == round(1.2 * (330 + 82.5), 1)
     assert S.far_of([]) == S.FAR_M
+
+
+def test_the_walls_stand_beyond_far_land_that_is_a_ball_about_its_centre():
+    st = [{"kind": "ball", "name": "rise_far", "center": [-40.0, -367.0, -42.0], "diameter_m": 200.0,
+           "size_m": [200.0, 224.0, 142.0]},
+          {"kind": "cone", "name": "pine", "base": [10.0, 420.0, 0.0], "diameter_m": 4.0, "height_m": 9.0}]
+    assert S.far_of(st) >= 1.2 * (367.0 + 112.0)

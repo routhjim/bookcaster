@@ -85,7 +85,10 @@ def far_of(structure: list) -> float:
     out to the horizon has none: what is wider than FAR_M * 4 is passed over)."""
     far = 0.0
     for e in structure or []:
-        b, s = e.get("base") or e.get("position"), e.get("size_m")
+        # (a rise of the land is a ball about its "center": read only by "base", the far shore stood outside the
+        # walls and the sky hid it, 12-16)
+        b = e.get("base") or e.get("position") or e.get("center")
+        s = e.get("size_m") or ([float(e["diameter_m"])] * 2 if e.get("diameter_m") else None)
         if not b or not s or max(s[:2]) > FAR_M * 4:
             continue
         r = max(s[:2]) / 2
