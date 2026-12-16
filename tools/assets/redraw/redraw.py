@@ -464,7 +464,7 @@ DIRECTED_HOLD = 0.5          # ... and for what share of the drawing the frame's
 # what a person holds, wears on the head or works on is held this near the engine's frame (guides.py things_mask):
 # the staging put it in the hand, and at the frame's own strength a thing a few dozen pixels across was painted away
 # (12-16: a mug upright in a closed hand in the frame, an empty cupped hand in every key)
-THINGS_ST = 0.5
+THINGS_ST = 0.4          # (at 0.5 with the thing alone held: 12 of 30 kept)
 FREE_STRENGTH = 0.95         # a free shot with a moment of its own is drawn this far from the place's picture
 
 
