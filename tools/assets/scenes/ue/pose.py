@@ -794,6 +794,46 @@ HAND_THICK_M = 0.07     # a part a hand closes round is at most this thick ...
 HAND_ROUND = 0.45       # ... and no flatter than this (thin side / thick side): a blade is not a handle
 GRIP_SLICES = 24
 HEAD_WIDE = 2.5         # a far end this many handle thicknesses wide is a head (it strikes with a face); else a tip
+# A thing with no handle (12-16). A tin mug has no part a hand closes round along its longest side (its body and its
+# ear, 12 cm): it was gripped as a tool all the same, that side stood up as "the handle" and the palm put in the
+# middle of its body, so it lay on its side with the hand through it, and the check (the palm against that same
+# point) passed. A compact thing without a handle is held by its body: standing as it was modelled (its own up kept
+# up), the hand round its narrower side at the height of its middle of mass, the palm on its surface.
+GRIP_REV = 2             # the reading of a model's grip (scene_job keeps one per mesh and reading)
+HAND_WRAP_M = 0.11       # a body a hand closes round is at most this far across
+COMPACT_K = 2.0          # a thing whose longest side is within this many of its second-longest is compact, not long
+PALM_HANDLE_R_M = 0.015  # the handle's radius the palm point already allows for (palm_point)
+
+
+def body_grip(pts_m, lo, hi):
+    """The grip of a compact thing with no handle, from its model's points, or None when a hand cannot close round
+    it: gripped about its own upright (mesh z kept up), at the height of its middle of mass, round the narrower of
+    its two level sides there ("round_m": how far across, so the palm lies on its surface and not on its middle
+    line). What sticks out to one side (a mug's ear) lies along the hand, away from the wrist."""
+    size = [hi[a] - lo[a] for a in range(3)]
+    srt = sorted(size)
+    if srt[2] > COMPACT_K * srt[1] or size[2] < 0.02:
+        return None
+    mz = sum(p[2] for p in pts_m) / len(pts_m)
+    band = [p for p in pts_m if abs(p[2] - mz) <= 0.15 * size[2]] or pts_m
+    ext = [(min(p[a] for p in band), max(p[a] for p in band)) for a in (0, 1)]
+    k = 0 if ext[0][1] - ext[0][0] <= ext[1][1] - ext[1][0] else 1      # the narrower level side: the palm's
+    j = 1 - k                                                           # the wider: along the hand
+    across = ext[k][1] - ext[k][0]
+    if not 0.006 <= across <= HAND_WRAP_M:
+        return None
+    mj = sum(p[j] for p in pts_m) / len(pts_m)                          # the body's middle (the ear weighs little)
+    fs = 1.0 if (lo[j] + hi[j]) / 2 >= mj else -1.0                     # the side that sticks out
+    grip = [0.0, 0.0, mz]
+    grip[k], grip[j] = (ext[k][0] + ext[k][1]) / 2, mj
+    tip = list(grip)
+    tip[2] = hi[2]
+    return {"axis": 2, "face_axis": j, "sign": 1.0, "len_m": round(size[2], 4), "grip_m": [round(v, 4) for v in grip],
+            "off_grip_m": None, "grip_from_end_m": round(mz - lo[2], 4), "off_from_end_m": None, "two_hands": False,
+            "head_m": round(size[j], 4), "size_m": [round(v, 4) for v in size], "handle_end": "bottom (its own foot)",
+            "from": "model", "body": True, "round_m": round(across, 4), "work": "tip", "head_c_m": None,
+            "face_half_m": round(size[j] / 2, 4), "face_sign": fs, "tip_m": [round(v, 4) for v in tip],
+            "handle_m": round(min(max(across, 0.015), HAND_WRAP_M), 4)}
 
 
 def grip_from_points(pts_m, two_hand_m=TWO_HANDED_M):
@@ -851,6 +891,9 @@ def grip_from_points(pts_m, two_hand_m=TWO_HANDED_M):
         gd = min(want, (r1 - r0) / 2)
         gi = free + gd * (1.0 if free == r0 else -1.0)
     else:
+        bg = body_grip(pts_m, lo, hi)
+        if bg:
+            return bg
         free = lo[i] if abs(lo[i] - mass) > abs(hi[i] - mass) else hi[i]
         gi = free + want * (1.0 if free == lo[i] else -1.0)
     sign = 1.0 if mass >= gi else -1.0
@@ -895,16 +938,19 @@ def grip_from_points(pts_m, two_hand_m=TWO_HANDED_M):
             "off_grip_m": off, "grip_from_end_m": round(gfe, 4), "off_from_end_m": od, "two_hands": two,
             "head_m": round(size[j], 4), "size_m": [round(v, 4) for v in size],
             "handle_end": f"{'negative' if sign > 0 else 'positive'} {'xyz'[i]} end", "from": "model",
+            "round_m": round(wide[gs], 4) if wide[gs] else None,
             "work": "head" if head else "tip", "head_c_m": [round(v, 4) for v in hc] if hc else None,
             "face_half_m": round(fh, 4), "face_sign": fs, "tip_m": [round(v, 4) for v in tip],
             "handle_m": round(min(max(hm, 0.015), 0.06), 4)}
 
 
-def prop_in_hand(size_m, palm_cm, tool_dir, face_dir, k=1.0, grip=None):
+def prop_in_hand(size_m, palm_cm, tool_dir, face_dir, k=1.0, grip=None, off=None):
     """A held prop's placement: its handle axis along tool_dir (grip -> head), its head's length along face_dir,
     its grip point at palm_cm. All in one proper frame (UE world, or the actor frame; cm). -> {"x", "y", "z": where
     the mesh's own axes point, "origin_cm": where its origin goes, "grip": grip_frame}. A proper rotation: axis k is
-    the cross product of the other two in cyclic order."""
+    the cross product of the other two in cyclic order. With off (the way the palm faces, the pose's report) a
+    thing thicker than a handle stands off the palm by the rest of its half thickness ("palm_off_cm"): the palm on
+    its surface, not on its middle line."""
     g = grip or grip_frame(size_m)
     i, j = g["axis"], g["face_axis"]
     t = scale(unit(tool_dir), g.get("sign", 1.0))            # where the mesh's long axis points
@@ -918,7 +964,11 @@ def prop_in_hand(size_m, palm_cm, tool_dir, face_dir, k=1.0, grip=None):
     o = list(palm_cm)
     for a in range(3):
         o = sub(o, scale(cols[a], gp[a] * 100.0 * k))
-    return {"x": cols[0], "y": cols[1], "z": cols[2], "origin_cm": o, "grip": g}
+    po = max(0.0, float(g.get("round_m") or 0.0) / 2 - PALM_HANDLE_R_M) * 100.0 * k if off and norm(off) > 1e-6 else 0.0
+    if po:
+        n = perp(off, t)                                     # (off the palm, square to the handle)
+        o = add(o, scale(unit(n) if norm(n) > 1e-6 else unit(off), po))
+    return {"x": cols[0], "y": cols[1], "z": cols[2], "origin_cm": o, "grip": g, "palm_off_cm": round(po, 3)}
 
 
 # ------------------------------------------------------------------ held things: grip, working point, check (11-18)
@@ -926,10 +976,10 @@ def prop_in_hand(size_m, palm_cm, tool_dir, face_dir, k=1.0, grip=None):
 # thing in a hand is now gripped (the hand closed round its handle, in any pose), and a blow puts the thing's working
 # point (a head's face, a long thing's tip) on the worked thing's top, the face flat on it; held_contact measures the
 # placed result like the old blockout check (grip, gap, face angle) and contact_why says what is wrong in words.
-HELD_LIMITS = {"grip_cm": 2.0, "gap_cm": 2.0, "angle_deg": 15.0, "rise_cm": 20.0}
+HELD_LIMITS = {"grip_cm": 2.0, "gap_cm": 2.0, "angle_deg": 15.0, "rise_cm": 20.0, "tilt_deg": 40.0}
 BLOW_ACTIONS = ("tool_raised", "striking_down")   # the work actions that bring a held thing down on the worked thing
 RESOLVE_TRIES = 2           # a measured miss (gap, face angle) is re-solved this many times before it is a failure
-CURL_RANGE = (45.0, 85.0)   # finger curl (deg): a thin handle closes the fist, a thick one opens it
+CURL_RANGE = (30.0, 85.0)   # finger curl (deg): a thin handle closes the fist, a thick one (a mug's body) opens it
 STRIKE_TIP_DEG = 35.0       # a tipped thing comes down onto the work this steep below the level
 # the striking elbow's sides tried (out, forward, up), the first the usual: out to the side and a little forward,
 # so the forearm slopes down into the blow and the wrist can turn the face flat (an elbow down and back left the
@@ -999,7 +1049,11 @@ def held_contact(put, palm, target=None, normal=None, name=None, raised=False):
     gp = mesh_point(put, g["grip_m"])
     ax = scale(cols[g["axis"]], g.get("sign", 1.0))
     half = max(float(g.get("grip_from_end_m") or 0.05), 0.03) * 100.0
-    out = {"grip_cm": round(seg_dist(palm, sub(gp, scale(ax, half)), add(gp, scale(ax, half))), 2)}
+    # (the palm lies on the thing's surface: off its middle line by what prop_in_hand stood it off)
+    out = {"grip_cm": round(abs(seg_dist(palm, sub(gp, scale(ax, half)), add(gp, scale(ax, half)))
+                                - float(put.get("palm_off_cm") or 0.0)), 2)}
+    if g.get("body"):                                        # held by its body: how far its own up leans
+        out["tilt_deg"] = round(angle_deg(cols[2], [0.0, 0.0, 1.0]), 1)
     if target is not None:
         w = mesh_point(put, work_point_m(g))
         out.update(work=g.get("work"), work_pt=[round(v, 2) for v in w], target=[round(v, 2) for v in target])
@@ -1027,6 +1081,8 @@ def contact_why(c, name=None):
     nm = _the(name, "the held thing")
     end = "face" if c.get("work") == "head" else "tip"
     why = []
+    if (c.get("tilt_deg") or 0.0) > HELD_LIMITS["tilt_deg"]:
+        why.append(f"{nm} is tipped {c['tilt_deg']:.0f} degrees off its own upright in the hand")
     if (c.get("grip_cm") or 0.0) > HELD_LIMITS["grip_cm"]:
         why.append(f"{nm} is not in the hand: its handle is {c['grip_cm']:.0f} cm from the palm")
     if (c.get("gap_cm") or 0.0) > HELD_LIMITS["gap_cm"]:
@@ -1901,6 +1957,10 @@ def _held_report(s, side, item, t, h, how, **extra):
     rep = {"hand": side, "how": how, "palm_cm": r2(palm_point(s, side)), "hand_cm": r2(s.pos[f"hand_{side}"]),
            "dir": [round(q, 4) for q in t], "face": [round(q, 4) for q in scale(h, g.get("face_sign", 1.0))],
            "grip": g, "work": g.get("work"), "name": item.get("name"), "curl_deg": round(grip_curl(g), 1)}
+    hd, md = s.pos[f"hand_{side}"], s.pos[f"middle_01_{side}"]
+    n = sub(palm_point(s, side), add(hd, scale(sub(md, hd), 0.6)))     # the way the palm faces (palm_from_joints)
+    if norm(n) > 1e-6:
+        rep["off"] = [round(q, 4) for q in unit(n)]
     rep.update(extra)
     s.info.setdefault("held", {})[item.get("asset") or f"held_{side}"] = rep
     return rep
@@ -2072,7 +2132,9 @@ def _hold(s, side, item, H, floor):
     left, fwd = _body_axes(s)
     out = scale(left, sx)
     f = unit(sub(s.pos[f"hand_{side}"], s.pos[f"lowerarm_{side}"]))
-    if f[2] < -0.6:                                          # the arm down at the side
+    if g.get("body"):                                        # held by its body: its own up kept up (the wrist allowing)
+        want = [0.0, 0.0, 1.0]
+    elif f[2] < -0.6:                                        # the arm down at the side
         if g.get("work") == "head":
             want = unit(add(add(scale(fwd, 0.55), scale(out, 0.15)), [0.0, 0.0, -0.82]))
         else:
@@ -2321,7 +2383,7 @@ def world_info(s):
         for k in ("palm", "hand", "target", "work", "aim", "on", "a", "b"):
             if d.get(k + "_cm"):
                 o[k + "_ue"] = r2(s.world(d[k + "_cm"]))
-        for k in ("dir", "face", "normal"):
+        for k in ("dir", "face", "normal", "off"):
             if isinstance(d.get(k), list):
                 o[k + "_ue"] = r2(s.world(d[k], False))
         return o
