@@ -741,6 +741,22 @@ class Drawer:
                 elif dmask is not None:     # never silently paint the whole frame at the inside strength (10-20)
                     raise RuntimeError(f"{j.get('id')}: per-pixel mask has {dmask[0].shape[1]} tokens, the latent "
                                        f"{lat.shape[1]} ({w}x{h})")
+                # init "keep": {"mask": L picture, 255 = kept, "strength"}: those pixels start no higher than this
+                # strength, whatever the rest starts at (12-16: a thing in a hand, a few tokens across, was painted
+                # away at the frame's strength)
+                kp = init.get("keep") or {}
+                if kp.get("mask") and Path(kp["mask"]).exists():
+                    import math as _m
+                    from PIL import ImageFilter as _F
+                    gh, gw = h // 16, w // 16
+                    km = _I.open(kp["mask"]).convert("L").filter(_F.GaussianBlur(3)).resize((gw, gh), _I.BILINEAR)
+                    km = torch.tensor(list(km.getdata()), dtype=torch.float32, device=dev).view(1, gh * gw, 1) / 255.0
+                    if km.shape[1] == lat.shape[1] and float(km.max()) > 0:
+                        sk = SIGMAS[0] * float(kp.get("strength", 0.5))
+                        a_k = _m.exp(mu) / (_m.exp(mu) + (1 / max(sk, 1e-6) - 1))
+                        start = dmask[0] if dmask is not None else torch.full_like(km, s0)
+                        dmask = (torch.minimum(start, km * a_k + (1 - km) * start), noise, x0)
+                        j["_keep"] = {"start": round(a_k, 3), "tokens": int((km > 0.5).sum())}
             pad = torch.cat([pad.to(dev), pad.new_ones(1, lat.shape[1] // 4).to(dev)], dim=1)
             prefix = int(emb.shape[1] - pad[0, :emb.shape[1]].sum()) + 4 * int(pad[0, :emb.shape[1]].sum())
             # The prefix never sees the target or the timestep (block-causal, t=0 modulation), so a keyframe's other seeds
