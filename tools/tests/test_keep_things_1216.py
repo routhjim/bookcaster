@@ -7,10 +7,12 @@ thing's own, and the painter starts those pixels at a lower strength (qwen_image
 import sys
 from pathlib import Path
 
-import pytest
-
-pytest.importorskip("cv2")           # (the guides tool runs in its own environment)
-pytest.importorskip("torch")
+try:                                 # (the guides tool runs in its own environment)
+    import cv2  # noqa: F401
+    import torch  # noqa: F401
+except ImportError:
+    import pytest
+    pytest.skip("needs cv2 and torch", allow_module_level=True)
 import numpy as np  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -21,7 +23,7 @@ import guides as G  # noqa: E402
 
 W, H = 1152, 640
 CAM = {"position": [0.0, -3.0, 1.5], "target": [0.0, 0.0, 1.3], "focal_mm": 50.0}
-MUG = {"person": "a", "asset": "mug", "center": [0.2, 0.0, 1.2], "half_m": [0.06, 0.045, 0.05]}
+MUG = {"person": "a", "asset": "mug", "at": "hand", "center": [0.2, 0.0, 1.2], "half_m": [0.06, 0.045, 0.05]}
 
 
 def depth(cm):
@@ -33,8 +35,11 @@ def test_a_held_thing_is_marked_where_it_stands_in_the_frame():
     m = G.things_mask([MUG], CAM, depth(q[2] * 100.0), W, H)
     assert m is not None and m[int(q[1] * H), int(q[0] * W)] == 255
     ys, xs = np.nonzero(m)
-    assert 20 < xs.max() - xs.min() < 120 and 20 < ys.max() - ys.min() < 120      # the thing and a little round it
     assert m[10, 10] == 0
+    worn = G.things_mask([dict(MUG, at="head")], CAM, depth(q[2] * 100.0), W, H)
+    wy, wx = np.nonzero(worn)
+    assert 20 < wx.max() - wx.min() < 120                                # a worn thing and a little round it
+    assert xs.max() - xs.min() > 1.8 * (wx.max() - wx.min())             # a held one and the hand round it
 
 
 def test_what_stands_before_it_is_not_marked():

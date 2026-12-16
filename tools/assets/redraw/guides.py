@@ -391,7 +391,11 @@ def joints2d(sub: dict, cam: dict, mask: torch.Tensor | None, w: int, h: int) ->
     return out
 
 
-THINGS_GROW_PX = 9       # a held thing's share reaches this far round it (the fingers on it, its edge)
+THINGS_GROW_PX = 9       # a thing's share reaches this far round it (its edge)
+# ... and one in a hand this share of its own size in the frame, over the hand that holds it (with the thing alone
+# held, the hand round it was painted open or elsewhere and the thing went with it: 12 of 30 kept, 12-16)
+THINGS_HAND_K = 0.7
+THINGS_OFF_HAND = ("head", "on")   # where a thing is that no hand closes round (scene_job's "at")
 THINGS_NEAR_CM = 6.0     # ... and only where the frame's depth is the thing's own, this near (what stands before it is not it)
 
 
@@ -415,11 +419,16 @@ def things_mask(things: list, cam: dict, depth_cm: np.ndarray, w: int, h: int) -
         cv2.fillConvexPoly(one, hull, 255)
         z0, z1 = min(q[2] for q in qs) * 100.0, max(q[2] for q in qs) * 100.0
         one[(depth_cm < z0 - THINGS_NEAR_CM) | (depth_cm > z1 + THINGS_NEAR_CM)] = 0
-        out |= one
+        if not one.any():
+            continue
+        k = THINGS_GROW_PX
+        if t.get("at") not in THINGS_OFF_HAND:
+            bx = cv2.boundingRect(hull)
+            k = max(k, int(THINGS_HAND_K * max(bx[2], bx[3])) * 2 + 1)
+        out |= cv2.dilate(one, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
     if not out.any():
         return None
-    k = THINGS_GROW_PX
-    return cv2.dilate(out, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+    return out
 
 
 def one_scene(sd: Path, dev, things=None, day=None):

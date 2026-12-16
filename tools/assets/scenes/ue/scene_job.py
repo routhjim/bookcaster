@@ -1316,10 +1316,11 @@ def _run(job, keep=False):
                 # what people hold, wear on the head or work on in this still, each by its placed box (set frame, m):
                 # the key's painter holds these near the frame (redraw/guides.py things_mask)
                 things_ = []
+                at_ = {(k_, t_["asset"]): t_.get("at") for k_, ts_ in (c.get("carried") or {}).items() for t_ in ts_}
                 for tag, a_ in worn_actors.items():
                     if tag in shown:
                         o_, e_ = a_.get_actor_bounds(False)
-                        things_.append({"person": tag[0], "asset": tag[1],
+                        things_.append({"person": tag[0], "asset": tag[1], "at": at_.get(tag),
                                         "center": [round(o_.x / 100.0, 4), round(-o_.y / 100.0, 4), round(o_.z / 100.0, 4)],
                                         "half_m": [round(e_.x / 100.0, 4), round(e_.y / 100.0, 4), round(e_.z / 100.0, 4)]})
                 shot = {"things": things_, "name": c["name"], "path": path, "guides": guides, "truth": truth(cs, r["subjects"]), "attach_ticks": shot_ticks, "kind": c["kind"], "camera": cs, "frame_check": chk, "others_check": everyone,
