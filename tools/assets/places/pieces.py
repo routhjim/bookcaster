@@ -397,6 +397,18 @@ def shrunk(rec: dict) -> bool:
                 < SHRUNK_K * max(float(v) for v in s[:2]))
 
 
+SWOLLEN_K = 2.05    # (just over img3d/model_img3d.py BOX_MOST, which holds every thing made since under it)
+
+
+def swollen(rec: dict) -> bool:
+    """A made thing whose model is far longer than the longest side it was made at (a rigging rope asked 2.7 m
+    tall, made lying and scaled by its height: 30 m long and 2 m thick over a ship's deck, 12-15). Never placed,
+    made again, as a shrunk one is."""
+    s, d = rec.get("size_m"), rec.get("dims_m")
+    return bool(rec.get("source") == "generated" and s and d and len(s) == 3 and len(d) == 3
+                and max(float(v) for v in d) > SWOLLEN_K * max(float(v) for v in s))
+
+
 def in_pieces(rec: dict) -> bool:
     """A thing shaped from a picture whose model has a part with air all round it (img3d/one_body.py: a mooring post
     with its cap hung above its stump, 12-15). Judged once for a model and kept beside it; never the land of a
@@ -1004,15 +1016,18 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                     # tall from an older reading of the drawing, stood over its 0.75 m desk, 12-04)
                     p = dict(p, _at_size=size_)
                     want = generation_request(p, K)["asset_id"]
+                # (one sized by its longest side has no box to be held to: its size_m is its kind's)
+                boxed_ = not p.get("longest_m") and K[p["kind"]].get("sized_by") != "longest"
                 n_ = 0
-                while n_ < REMAKES_MOST and any(r["asset_id"] == want and shrunk(r) for r in records):
+                while n_ < REMAKES_MOST and any(r["asset_id"] == want and (shrunk(r) or (boxed_ and swollen(r)))
+                                                for r in records):
                     # (the one made from it came out shrunk, a rug 3 cm across: it is made again, 12-04)
                     n_ += 1
                     p = dict(p, _remake=n_)
                     want = generation_request(p, K)["asset_id"]
                 hits = [h for h in hits if h["asset_id"] == want] or \
                     [{"asset_id": want, "score": 1.0, "why": "made from this piece's own picture", "others": []}
-                     for r in records if r["asset_id"] == want and not shrunk(r)
+                     for r in records if r["asset_id"] == want and not shrunk(r) and not (boxed_ and swollen(r))
                      and not (K[p["kind"]].get("made_as") == "shell"
                               and shell_too_big(r.get("size_m"), K[p["kind"]].get("size_m")))
                      and not (K[p["kind"]].get("needs") == "seat" and seat_too_narrow(r))][:1]
@@ -1033,7 +1048,9 @@ def resolve(pieces, records, K=None, threshold=DEFAULT_THRESHOLD, allow_scripted
                 # set: matched by words, the quarters' wall lamp scored under the bar once its drawing measured it
                 # small, and was left out though the lamp made for it stood in the library (12-04)
                 mid = generation_request(p, K)["asset_id"]
-                if any(r["asset_id"] == mid and not shrunk(r) for r in records):
+                if any(r["asset_id"] == mid and not shrunk(r)
+                       and not (not p.get("longest_m") and K[p["kind"]].get("sized_by") != "longest" and swollen(r))
+                       for r in records):
                     hits = [{"asset_id": mid, "score": 1.0, "why": "made for this piece (its words)", "others": []}]
             if hits:
                 row.update(status="library", asset_id=hits[0]["asset_id"], score=hits[0]["score"],
