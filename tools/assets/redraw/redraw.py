@@ -1102,6 +1102,39 @@ def image_prompt(kind: str, ppl: list, wear: str, room: str, trigger: str, thing
 PLAIN = __import__("os").environ.get("BOOKCASTER_KEYS_PLAIN", "1") != "0"
 
 
+def held_line(sd: Path, cam: str, ppl: list, cast: dict | None) -> str:
+    """One short sentence for each person drawn by their own LoRA who has a thing in the hand in the engine's frame
+    (the still's own "things", scene_job; named as the plan names it): "The man holds a tin mug in his hand."
+    Nothing else of the frame is put in words. (12-16: held near the frame without a word, 20 of 30 held things
+    outlasted the redraw; the rest were painted as a closed or open hand: nothing said there was a thing.)"""
+    if not (sd / "guides" / f"{cam}_mask_things.png").exists():      # (nothing of them shows in this frame)
+        return ""
+    try:
+        shot = next((x for x in json.loads((sd / "result.json").read_text()).get("shots") or []
+                     if x.get("name") == cam), {})
+        rounds = sorted(sd.glob("spec_round*.json"), key=lambda q: int(q.stem.split("round")[1]))
+        c = next((c for c in json.loads(rounds[-1].read_text()).get("cameras") or [] if c.get("name") == cam), {})
+    except (OSError, ValueError, IndexError):
+        return ""
+    called = {(k, x.get("asset")): str(x.get("name") or "").strip()
+              for k, xs in (c.get("carried") or {}).items() for x in xs or [] if isinstance(x, dict)}
+    nm = names(ppl, cast or {})
+    out = []
+    for k in [p[0] for p in ppl]:
+        w = (cast or {}).get(k) or {}
+        got = [called.get((k, t.get("asset"))) for t in shot.get("things") or []
+               if t.get("person") == k and t.get("at") not in ("head", "on")]
+        got = list(dict.fromkeys(x for x in got if x))
+        if not w.get("lora") or not got:
+            continue
+        who = nm.get(k, "the person")
+        his = {"man": "his", "boy": "his", "woman": "her", "girl": "her"}.get(who_of(cast or {}, k)["noun"], "the")
+        things = " and ".join(x if x.lower().split(" ")[0] in ("a", "an", "the") else
+                              f"{'an' if x[:1].lower() in 'aeiou' else 'a'} {x}" for x in got)
+        out.append(f"{who[0].upper() + who[1:]} holds {things} in {his} hand.")
+    return " ".join(out)
+
+
 def plain_prompt(kind: str, ppl: list, cast: dict | None, speaker: str | None, shot: dict | None,
                  outdoors: bool = False, style: str = "") -> str:
     """The book's way of painting, the shot's size, and who is in it: where each one is, which way they face, what
@@ -1350,7 +1383,8 @@ def main():
                     tag = f"__s{int(round(st * 100))}" + (f"__r{seed}" if run.get("seeds") else "")
                     j = {"id": f"{sd.name}__{cam}{tag}",
                          "prompt": plain_prompt(kind, ppl, cast or None, sh.get("speaker"), sh,
-                                                run.get("outdoors", False), run.get("style", "")) if PLAIN else
+                                                run.get("outdoors", False), run.get("style", ""))
+                         + (" " + held_line(sd, cam, ppl, cast)).rstrip() if PLAIN else
                          image_prompt(kind, ppl, run.get("wear", ""), room, run.get("trigger", ""),
                                                 set_words(sh, run.get("outdoors", False)) if run.get("set_facts")
                                                 else "", run.get("wear_back"), run.get("body_words", False), cast or None,
