@@ -163,6 +163,24 @@ elif flat_ and span_ > 0:
     # a flat thing (a rug, a sheaf of papers) by its footprint: by its 2 cm height, the shape model's few
     # centimetres of relief made a rug 3 cm across (12-04)
     want_h = max(sz_[:2]) * h / span_
+BOX_MOST = 2.0              # a made thing's longest side is at most this many times its asked box's longest
+
+
+def no_longer_than_asked(want_h, h, span, sz):
+    """The height to scale a made thing to, so that no side of it is longer than BOX_MOST times the longest side it
+    was asked at, whichever way up the shape model made it. (A hanging rigging rope, asked 0.23 by 0.23 by 2.66 m,
+    was made lying; scaled by its height alone it was 30 m long and 2 m thick across a ship's deck, in front of
+    the camera of every other shot, 12-15. Of the library's 1706 made things 4 were over twice their box; a group
+    of people made as one thing is up to 1.8 times one person's.)"""
+    most = BOX_MOST * max([float(v) for v in sz] or [0.0])
+    long_ = max(h, span) * want_h / h
+    return want_h * most / long_ if most > 0 and long_ > most else want_h
+
+
+_wh = want_h if SPEC.get("longest_m") else no_longer_than_asked(want_h, h, span_, sz_)
+if _wh < want_h:
+    print(f"[img3d model] longer than it was asked: height {want_h:.3f} -> {_wh:.3f} m")
+    want_h = _wh
 ob.data.transform(Matrix.Scale(want_h / h, 4))
 if flat_ and want_h > 2 * sz_[2]:
     # ... and no thicker than twice what it should be (a rug's drawn folds are no 20 cm of pile)
