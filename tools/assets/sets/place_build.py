@@ -5231,8 +5231,21 @@ def solid_world_stage(out: dict, spec: dict) -> dict:
         # of the sky's colour, and a soft sun
         out["lights"][0]["angle_deg"] = DRAWN_AIR_SUN_DEG
         out["lights"][1]["atmosphere"] = False
-        out["lights"].insert(2, drawn_air(sky, ev))
-        print(f"  sky: as drawn, {sky['hex']} (not the engine's clear blue)", flush=True)
+        air = drawn_air(sky, ev)
+        import sky_picture as SKP
+        tile = SKP.of_sheet(spec.get("_sheet_png"))
+        if tile:
+            # ... and the sky itself as the drawing shows it, on far walls round the world (sky_picture.py): under
+            # air of one flat colour the keys' painter took the even field over a ship's rail for a room's wall
+            far = SKP.far_of(out["structure"])
+            foot = min([0.0] + [float(g.get("z_m") or 0.0) for g in plan.get("ground") or [] if isinstance(g, dict)])
+            wst, wmats = SKP.walls(tile, ev, far, foot)
+            out["structure"] = out["structure"] + wst
+            out["materials"].update(wmats)
+            air = dict(drawn_air({"rgb": SKP.top_colour(tile)}, ev), start_m=round(far * SKP.AIR_START_K))
+        out["lights"].insert(2, air)
+        print(f"  sky: as drawn, {sky['hex']} (not the engine's clear blue)"
+              + (f", its picture on walls {far:.0f} m out" if tile else ""), flush=True)
     if dark and not plan.get("inside"):
         # a night in the open: the air over the far land glows a deep blue, the hills fade into it and the sky
         # above the horizon is that blue, not black (the engine's night sky is empty black, and its ground under
