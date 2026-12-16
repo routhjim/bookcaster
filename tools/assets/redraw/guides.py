@@ -391,6 +391,37 @@ def joints2d(sub: dict, cam: dict, mask: torch.Tensor | None, w: int, h: int) ->
     return out
 
 
+THINGS_GROW_PX = 9       # a held thing's share reaches this far round it (the fingers on it, its edge)
+THINGS_NEAR_CM = 6.0     # ... and only where the frame's depth is the thing's own, this near (what stands before it is not it)
+
+
+def things_mask(things: list, cam: dict, depth_cm: np.ndarray, w: int, h: int) -> np.ndarray | None:
+    """Where the still shows what people hold, wear on the head or work on (scene_job's shot "things": each a placed
+    box, set frame, m): the box's outline in the frame, where the frame's depth is the box's own, grown a little.
+    uint8, 255 inside; None when nothing of them shows. (12-16: a mug stood right in a hand in the frame and every
+    key painted the hand empty: a thing a few dozen pixels across does not outlast a redraw that keeps a fifth of
+    the frame, and the key's words say nothing of it.)"""
+    out = np.zeros((h, w), np.uint8)
+    for t in things or []:
+        c, e = t.get("center"), t.get("half_m")
+        if not c or not e:
+            continue
+        qs = [framing.project(cam, [c[0] + sx * e[0], c[1] + sy * e[1], c[2] + sz * e[2]], (w, h))
+              for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
+        if any(q is None for q in qs):
+            continue
+        hull = cv2.convexHull(np.array([[q[0] * w, q[1] * h] for q in qs], np.float32)).astype(np.int32)
+        one = np.zeros((h, w), np.uint8)
+        cv2.fillConvexPoly(one, hull, 255)
+        z0, z1 = min(q[2] for q in qs) * 100.0, max(q[2] for q in qs) * 100.0
+        one[(depth_cm < z0 - THINGS_NEAR_CM) | (depth_cm > z1 + THINGS_NEAR_CM)] = 0
+        out |= one
+    if not out.any():
+        return None
+    k = THINGS_GROW_PX
+    return cv2.dilate(out, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+
+
 def one_scene(sd: Path, dev, things=None, day=None):
     res = json.loads((sd / "result.json").read_text())
     g = sd / "guides"
@@ -511,6 +542,11 @@ def one_scene(sd: Path, dev, things=None, day=None):
                         cols = torch.arange(w, device=dev, dtype=torch.float32)[None, :].expand(h, w)
                         hd[((cols - cx_) ** 2 + (rows - cy_) ** 2) <= r_ ** 2] = gv(lv["lying_head"])
                 save(hd.clamp(0, 255), g / f"{cam}_mask_{mname}.png")
+        tm = things_mask(sh.get("things"), sh["camera"], d.cpu().numpy(), w, h)
+        if tm is not None:
+            cv2.imwrite(str(g / f"{cam}_mask_things.png"), tm)
+        else:
+            (g / f"{cam}_mask_things.png").unlink(missing_ok=True)
         lines = F.max_pool2d(lines.float()[None, None], 3, 1, 1)[0, 0] > 0.5     # 3 px lines
         save(lines.float() * 255, g / f"{cam}_lines.png")
         truth["shots"][cam] = {"still": sh["path"], "kind": sh.get("kind"), "camera": sh["camera"], "people": people,

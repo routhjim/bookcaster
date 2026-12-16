@@ -1313,7 +1313,16 @@ def _run(job, keep=False):
                 for a_, l0, r0 in moved:
                     a_.set_actor_location(l0, False, False)
                     a_.set_actor_rotation(r0, False)
-                shot = {"name": c["name"], "path": path, "guides": guides, "truth": truth(cs, r["subjects"]), "attach_ticks": shot_ticks, "kind": c["kind"], "camera": cs, "frame_check": chk, "others_check": everyone,
+                # what people hold, wear on the head or work on in this still, each by its placed box (set frame, m):
+                # the key's painter holds these near the frame (redraw/guides.py things_mask)
+                things_ = []
+                for tag, a_ in worn_actors.items():
+                    if tag in shown:
+                        o_, e_ = a_.get_actor_bounds(False)
+                        things_.append({"person": tag[0], "asset": tag[1],
+                                        "center": [round(o_.x / 100.0, 4), round(-o_.y / 100.0, 4), round(o_.z / 100.0, 4)],
+                                        "half_m": [round(e_.x / 100.0, 4), round(e_.y / 100.0, 4), round(e_.z / 100.0, 4)]})
+                shot = {"things": things_, "name": c["name"], "path": path, "guides": guides, "truth": truth(cs, r["subjects"]), "attach_ticks": shot_ticks, "kind": c["kind"], "camera": cs, "frame_check": chk, "others_check": everyone,
                         "attach": att, "still_s": round(time.time() - ts, 2), "t_s": round(time.time() - t0, 2)}
                 if not all(v["ok"] for v in att.values()):
                     shot["reject"] = "head detached from the body at capture"

@@ -461,6 +461,10 @@ def free_start(run: dict, still: str) -> str:
 
 DIRECTED_BG = 0.85           # how far a hand-directed shot's background may be drawn from the engine's frame ...
 DIRECTED_HOLD = 0.5          # ... and for what share of the drawing the frame's shapes hold it
+# what a person holds, wears on the head or works on is held this near the engine's frame (guides.py things_mask):
+# the staging put it in the hand, and at the frame's own strength a thing a few dozen pixels across was painted away
+# (12-16: a mug upright in a closed hand in the frame, an empty cupped hand in every key)
+THINGS_ST = 0.5
 FREE_STRENGTH = 0.95         # a free shot with a moment of its own is drawn this far from the place's picture
 
 
@@ -1391,6 +1395,9 @@ def main():
                         mk = run.get("mask_people") if isinstance(run.get("mask_people"), str) else "people"
                         j["init"]["mask"] = str(g / f"{cam}_mask_{mk}.png")
                         j["init"]["strength_bg"] = run.get("strength_bg", 0.6)
+                    tk = g / f"{cam}_mask_things.png"
+                    if tk.exists() and not free_:           # what is held or worn stays near the frame's own
+                        j["init"]["keep"] = {"mask": str(tk), "strength": THINGS_ST}
                     if dw and not free_:
                         # a shot directed by hand may show what the set has no piece for (a figure in the sky, a
                         # look on a face): its background follows the maker's words further than the engine's
