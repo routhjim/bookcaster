@@ -805,6 +805,57 @@ COMPACT_K = 2.0          # a thing whose longest side is within this many of its
 PALM_HANDLE_R_M = 0.015  # the handle's radius the palm point already allows for (palm_point)
 
 
+HEAD_FIT_SLICES = 8          # a head thing's own width is read at this many levels of its height
+HEAD_FIT_CORE = 0.25         # ... and its hollow's roof within this share of that width round its middle
+HEAD_FIT_ROOF_MIN = 0.02     # ... where at least this share of its points lie (fewer: a stray point, no roof)
+
+
+def head_fit(pts_m):
+    """How a thing worn on the head sits, from its own model's points (metres, z up): its width (the middle one
+    of its levels' widths, so a brim or a crest does not size it), its middle in plan, and how deep its hollow
+    is: the height of its roof's lowest point over its bottom rim, 0 for a ring open at the top (a crown, a
+    wreath) or a solid thing. Every head thing was sized as a helmet, 1.25 heads tall with its rim under the
+    chin: a paper crown came out 56 cm wide over the wearer's whole face (12-17)."""
+    if len(pts_m) < 24:
+        return None
+    lo = [min(p[i] for p in pts_m) for i in range(3)]
+    hi = [max(p[i] for p in pts_m) for i in range(3)]
+    h = hi[2] - lo[2]
+    if h <= 1e-4:
+        return None
+    ws, cs = [], []
+    for n in range(HEAD_FIT_SLICES):
+        z0, z1 = lo[2] + h * n / HEAD_FIT_SLICES, lo[2] + h * (n + 1) / HEAD_FIT_SLICES
+        sl = [p for p in pts_m if z0 <= p[2] <= z1]
+        if len(sl) < 3:
+            continue
+        ex = [(min(p[i] for p in sl), max(p[i] for p in sl)) for i in (0, 1)]
+        ws.append(((ex[0][1] - ex[0][0]) + (ex[1][1] - ex[1][0])) / 2.0)
+        cs.append([(ex[0][0] + ex[0][1]) / 2.0, (ex[1][0] + ex[1][1]) / 2.0])
+    if not ws:
+        return None
+    order = sorted(range(len(ws)), key=lambda n: ws[n])
+    mid = order[len(order) // 2]
+    w, c = ws[mid], cs[mid]
+    if w <= 1e-4:
+        return None
+    core = [p[2] for p in pts_m if math.hypot(p[0] - c[0], p[1] - c[1]) <= HEAD_FIT_CORE * w / 2.0]
+    roof = (min(core) - lo[2]) if len(core) >= HEAD_FIT_ROOF_MIN * len(pts_m) else 0.0
+    return {"width_m": round(w, 4), "center_m": [round(c[0], 4), round(c[1], 4)], "bottom_m": round(lo[2], 4),
+            "height_m": round(h, 4), "hollow_m": round(max(0.0, roof), 4)}
+
+
+def head_seat(fit, head_top_z, chin_z, girth=0.9, brow=0.28, under=0.15):
+    """The scale of a head thing and the height of its bottom rim on a head (set frame, m): its own width made
+    `girth` head heights (crown to chin), its hollow's roof resting on the head's top, its rim never higher than
+    the brow line (a ring or a shallow thing is pulled down to where a band sits) and never lower than just under
+    the chin (a helmet, a hood)."""
+    hh = head_top_z - chin_z
+    k = girth * hh / fit["width_m"]
+    z = min(head_top_z - fit["hollow_m"] * k, head_top_z - brow * hh)
+    return k, max(z, chin_z - under * hh)
+
+
 def body_grip(pts_m, lo, hi):
     """The grip of a compact thing with no handle, from its model's points, or None when a hand cannot close round
     it: gripped about its own upright (mesh z kept up), at the height of its middle of mass, round the narrower of

@@ -67,8 +67,11 @@ def to_set(v):
 
 GLOW_LIGHT = {"lumens": 250.0, "radius_m": 2.5, "over_m": 0.06}   # the light of a worked thing that glows of itself
 GLOW_COLOR = "#ff6a1a"      # ... at its own top, in the colour of hot metal and embers
-HEAD_THING = 1.25           # a thing worn on the head stands this many head heights (crown to chin) tall
+HEAD_THING = 1.25           # a head thing whose model could not be read stands this many head heights tall
 HEAD_OVER = 0.10            # ... its crown this share of a head's height over the head's own
+HEAD_GIRTH = 0.90           # a head thing's own width (pose.head_fit) is made this many head heights (crown to chin)
+HEAD_BROW = 0.28            # ... its rim no higher than this share of a head's height under the head's top
+HEAD_UNDER = 0.15           # ... and no lower than this share under the chin
 
 
 def to_ue(p):
@@ -687,6 +690,23 @@ def _run(job, keep=False):
                 except Exception as e_:                        # the size's own convention stands (pose.grip_frame)
                     r.setdefault("notes", []).append(f"grip of {asset_} not measured: {e_}")
             return (cm_ or {}).get("grip")
+
+        def model_head_fit(cm_):
+            """How a head thing sits, from its own model (pose.head_fit), measured once an editor."""
+            gk_ = (cm_.get("mesh"), "head", getattr(PO, "GRIP_REV", 0))
+            if gk_ not in GRIPS:
+                GRIPS[gk_] = None
+                try:
+                    mesh_ = EAL.load_asset(cm_["mesh"])
+                    pts_ = []
+                    for sec_ in range(mesh_.get_num_sections(0)):
+                        vs_ = unreal.ProceduralMeshLibrary.get_section_from_static_mesh(mesh_, 0, sec_)[0]
+                        st_ = max(1, len(vs_) // 6000)
+                        pts_ += [[vs_[n_].x / 100.0, vs_[n_].y / 100.0, vs_[n_].z / 100.0] for n_ in range(0, len(vs_), st_)]
+                    GRIPS[gk_] = PO.head_fit(pts_)
+                except Exception as e_:
+                    r.setdefault("notes", []).append(f"head fit of {cm_.get('mesh')} not measured: {e_}")
+            return GRIPS[gk_]
         for key, spec in job["characters"].items():
             pr_ = (spec.get("body_pose") or {}).get("params") or {}
             if model_grip(pr_.get("tool_asset")):
@@ -1166,10 +1186,16 @@ def _run(job, keep=False):
                             n_ = math.hypot(f_[0], f_[1]) or 1.0
                             f_ = [f_[0] / n_, f_[1] / n_]
                             hh_ = m_["head_top_z"] - m_["chin_z"]
+                            fit_ = model_head_fit(cm_)
                             k_ = HEAD_THING * hh_ / max(sz_[2], 1e-3)
                             # (the eyes stand at the face's front: the head's middle is half a head's depth behind them)
                             xy_ = [m_["eye_xy"][0] - f_[0] * 0.42 * hh_, m_["eye_xy"][1] - f_[1] * 0.42 * hh_]
                             z_ = m_["head_top_z"] + HEAD_OVER * hh_ - sz_[2] * k_
+                            if fit_:                 # fitted by its own width, seated by its own hollow
+                                k_, z_ = PO.head_seat(fit_, m_["head_top_z"], m_["chin_z"], HEAD_GIRTH, HEAD_BROW, HEAD_UNDER)
+                            r["subjects"][key].setdefault("worn", {})[t_["asset"]] = {
+                                "fit": fit_, "scale": round(k_, 3), "rim_z": round(z_, 3),
+                                "head_top_z": round(m_["head_top_z"], 3), "chin_z": round(m_["chin_z"], 3)}
                         else:                        # a thing in a hand: gripped as the pose holds it
                             got_ = hold_in_hand(key, t_, worn_actors[tag])
                             if got_ is None:
@@ -1205,6 +1231,13 @@ def _run(job, keep=False):
                                 glow_at(tag, unreal.Vector(o_.x, o_.y, o_.z + e_.z + GLOW_LIGHT["over_m"] * 100.0))
                         else:
                             a_.set_actor_rotation(unreal.Rotator(0, 0, yaw_), False)
+                            # by its own placed box: its middle over the head's, its rim at the seat's height (a
+                            # model's own origin is not always its bottom's middle)
+                            o_, e_ = a_.get_actor_bounds(False)
+                            want_ = to_ue([xy_[0], xy_[1], z_])
+                            l_ = a_.get_actor_location()
+                            a_.set_actor_location(unreal.Vector(l_.x + want_.x - o_.x, l_.y + want_.y - o_.y,
+                                                                l_.z + want_.z - (o_.z - e_.z)), False, False)
                         shown.add(tag)
                 # the staged check of each held thing (held_measure); a miss a re-solve can close (pose.needs_resolve:
                 # the working point off the measured target, the face turned off it) is not kept: the arm is solved again
