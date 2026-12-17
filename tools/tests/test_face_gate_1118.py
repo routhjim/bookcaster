@@ -68,7 +68,7 @@ def test_ask_crops_the_head_and_records_the_answer():
     frame = Image.new("RGB", (1152, 640), (90, 90, 90))
     j = FakeJudge("creature")
     got = FG.ask(j, frame, person())
-    assert got == {"human_face": "creature", "human_face_ok": False}
+    assert got == {"human_face": "creature", "human_face_ok": False, "human_face_wide": "creature"}
     (w, h), q = j.asked[0]
     assert q == FG.HUMAN_Q and max(w, h) >= FG.CROP_MIN and abs(w - h) <= 0.1 * w   # the head's square (top clipped)
     j2 = FakeJudge("human")

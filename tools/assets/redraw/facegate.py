@@ -19,6 +19,9 @@ FACE_GATE_DEG = 60.0     # head turned at most this far from the camera (keychec
 FACE_GATE_HEAD = 0.12    # head top to chin at least this share of the frame's height (scenelook.FACE_BAR: a head
                          # this tall, 77 px of 640, carries a face; below it the judge sees a few pixels)
 CROP_PAD = 0.35          # the judge's crop: the square on head top to chin, widened by this many head heights a side
+GATE_REV = 2             # raised when the gate's way of judging changes: a picture's kept check (story_keys.early_checked)
+#                          is of the same list entry in every word, so an older gate's answer is not kept
+CROP_WIDE = 1.0          # the second look at a head the first called no human face: this many head heights a side
 CROP_MIN = 336           # ... enlarged to at least this many pixels a side for the judge
 
 HUMAN_Q = ("The picture shows the head of one character in a film frame. What is drawn where the face is? Answer "
@@ -101,19 +104,19 @@ def head_height(j2: dict) -> float:
     return max(0.0, j2["chin"][1] - j2["head_top"][1])
 
 
-def crop_box(j2: dict, W: int, H: int) -> tuple:
+def crop_box(j2: dict, W: int, H: int, pad: float = CROP_PAD) -> tuple:
     """The judge's square (pixels x0, y0, x1, y1, clipped to the frame) around head top to chin (facecrop.py's
     rule with a tighter pad: the face, not the shoulders)."""
     hh = head_height(j2) * H
-    side = hh * (1 + 2 * CROP_PAD)
+    side = hh * (1 + 2 * pad)
     mx = (j2["head_top"][0] + j2["chin"][0]) / 2 * W
     my = (j2["head_top"][1] + j2["chin"][1]) / 2 * H
     return (int(max(0, mx - side / 2)), int(max(0, my - side / 2)), int(min(W, mx + side / 2)),
             int(min(H, my + side / 2)))
 
 
-def _head(frame, p: dict):
-    c = frame.crop(crop_box(p.get("joints2d") or {}, frame.width, frame.height))
+def _head(frame, p: dict, pad: float = CROP_PAD):
+    c = frame.crop(crop_box(p.get("joints2d") or {}, frame.width, frame.height, pad))
     if min(c.size) < 8:
         return None
     if max(c.size) < CROP_MIN:
@@ -143,6 +146,14 @@ def ask(judge, frame, p: dict, engine=None) -> dict:
         ae = str(judge.ask(ce, HUMAN_Q, 4, 512)).strip().lower() if ce is not None else ""
         if _word(ae) == "mask":
             out.update(human_face_ok=None, human_face_engine=ae)
+    if out["human_face_ok"] is False and _word(a) != "mask":
+        # a blocking answer must hold on a second, wider look (head and shoulders): the tight square alone read a
+        # plainly human face under a big hat as "statue" in both tries of two shots, which had no key (12-17)
+        cw = _head(frame, p, CROP_WIDE)
+        aw = str(judge.ask(cw, HUMAN_Q, 4, 512)).strip().lower() if cw is not None else ""
+        out["human_face_wide"] = aw
+        if verdict(aw):
+            out["human_face_ok"] = None
     if out["human_face_ok"] and p.get("sheet"):
         out.update(whiskers(judge, c, str(p["sheet"])))
     return out

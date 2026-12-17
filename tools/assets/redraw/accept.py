@@ -389,7 +389,7 @@ def cmd_checks(run: dict, out_p: Path, ids_from: str | None, pose_model: str):
                                  if t.get("large") and t["kind"] != "window" and t["name"] != "rug"]
         items.append({"id": iid, "redraw": path, "engine": m["still"], "look_opts": run.get("_look_opts") or [],
                       "depth": str(sd / "guides" / f"{m['cam']}_depth.png"), "people": ppl, "things": things,
-                      "lit": lit})
+                      "lit": lit, "gate": FG.GATE_REV})
     out_p.write_text(json.dumps({"out": str(out_p.with_suffix("")) + "_result.json", "pose_model": pose_model,
                                  "judge": True, "items": items}, indent=1))
     print(out_p, len(items))
@@ -400,6 +400,9 @@ ACTION_WORDS = {
     "look_at_sleeve": "{Who} bows {pos} head and looks down at the sleeve of {pos} raised left forearm.",
     "reach_to_forearm": "{Who} bends forward and lays {pos} hand on the other person's forearm."}
 
+PICTURE_FIX = {"lettered": "Nothing is written anywhere in the picture: no words, letters, signature, notice or "
+                           "sign.",
+               "unclothed": "Everyone in the picture is fully clothed, as on the character sheets."}
 FIX = {"clothes colour": "{Who}'s clothes keep exactly the colours of the character sheet.",
        "arms": "{Who}'s arms hang in their sleeves clear of the body, both sleeves and hands drawn.",
        "hands": "{Who}'s hands are drawn where the engine frame shows them.",
@@ -456,6 +459,12 @@ def cmd_retry(run: dict, checked: dict, out_jobs: Path):
                 add.append(f"{t['words'].split(' (')[0].capitalize()} {('(' + t['words'].split(' (', 1)[1]) if ' (' in t['words'] else ''}"
                            f"{', ' + t['place'] if t.get('place') else ''} keeps exactly the colour and shape of its "
                            f"reference picture.")
+        # a fault of the whole picture (item_fails' "picture": words painted into it, someone unclothed) is nobody's:
+        # it is drawn again from another seed with the fault said. (Read as a person's, "lettered" had no words
+        # of its own and the step ended on it: no picture of the place was drawn again, and five deck shots had
+        # no key after one try, 12-17)
+        for x in f.pop("picture", []):
+            add.append(PICTURE_FIX.get(x, ""))
         for k, fs in f.items():
             who = nm.get(k, "the person")
             w = RD.who_of(cast, k)
