@@ -1976,6 +1976,7 @@ BEHIND_M = 0.3               # someone this near the line from a camera to anoth
 FULL_LEAD_K = 1.5            # ... and none of the named more than this many times the head of the one it is about
 FULL_HEADS_K = 3.0           # in a full or wide shot of several people no head is more than this many times another's
 FALLBACK_FORE_DEG = 40.0      # someone nearer a wide's camera than its subject, this near its aim, is in its foreground
+FALLBACK_JUDGED = 60         # a judged last resort looks at this many clear standpoints at most
 FALLBACK_LEAD_K = 0.8        # a wide's other people stand no nearer its camera than this share of the first one's distance
 SPECK_H = 0.2                # a person under this share of a wide's height is a speck in it
 DEPTH_BACK_M = (5.0, 7.0, 9.0, 3.5)   # the depth view's camera: this far behind its foreground person ...
@@ -2035,7 +2036,7 @@ def depth_camera(ms: list, room, tried=(), arc: float = 180.0) -> dict | None:
     return None
 
 
-def fallback_camera(ms: list, room, tried=(), _fore=(), _arc: float | None = None) -> dict | None:
+def fallback_camera(ms: list, room, tried=(), _fore=(), _arc: float | None = None, judge=None) -> dict | None:
     """A wide on these measured people (the first: whom the shot is about) from the open floor: round them at a
     widening distance, from the nearest that holds them all in the lens, the first standpoint inside the place, clear
     of its things and of the cameras already tried, with a clear line to every one of their eyes, else to the
@@ -2044,13 +2045,19 @@ def fallback_camera(ms: list, room, tried=(), _fore=(), _arc: float | None = Non
     shot that had rendered black was rendered black again, 11-18.)
     In a place built from one picture (PICTURE_SIDE) the standpoint looks into the picture's side: the whole search
     within SIDE_ARC_DEG of its view first, then in wider arcs (side_arcs, said in the log), the last all the way
-    round: the search as it is in a room."""
+    round: the search as it is in a room.
+    judge: a camera's misses by the framing rules, as a number or a tuple to sort by (nothing missed: all zero).
+    With it the standpoint is the first that misses nothing, else of the first FALLBACK_JUDGED the one that misses
+    least. (The first clear standpoint was taken unasked: the last resort of a shot of four stood with a mast down
+    its middle, one of them cut by the frame's edge and one behind another; that of a shot of two had a third man
+    hidden behind one of them, and neither shot got a key, 12-17.)"""
     if not ms:
         return None
     if _arc is None:
         for arc in side_arcs():
-            got = fallback_camera(ms, room, tried, _fore, arc)
+            got = fallback_camera(ms, room, tried, _fore, arc, judge)
             if got:
+                got.pop("_miss", None)
                 if PICTURE_SIDE and arc > SIDE_ARC_DEG:
                     log(f"picture side: no wide within {SIDE_ARC_DEG:.0f} deg of the picture's view; widened to {arc:.0f}")
                 return got
@@ -2060,6 +2067,25 @@ def fallback_camera(ms: list, room, tried=(), _fore=(), _arc: float | None = Non
             ms[:1], room, tried, [[m["eye_xy"][0], m["eye_xy"][1], m["eye_z"]] for m in ms[1:]], _arc)
         if far:
             return far
+    best, judged = None, 0
+
+    def settled(q):
+        """Takes a standpoint; True when the search ends with it."""
+        nonlocal best, judged
+        if judge is None:
+            best = (0, q)
+            return True
+        n = q.pop("_miss", None)
+        n = judge(q) if n is None else n
+        judged += 1
+        if best is None or n < best[0]:
+            best = (n, q)
+        return not any(n if isinstance(n, tuple) else (n,)) or judged >= FALLBACK_JUDGED
+
+    def out():
+        if best is None:
+            return None
+        return dict(best[1], _miss=best[0]) if judge is not None else best[1]
     eyes = [[m["eye_xy"][0], m["eye_xy"][1], m["eye_z"]] for m in ms]
     mid = [sum(e[i] for e in eyes) / len(eyes) for i in range(3)]
     spread = max([math.dist(e[:2], mid[:2]) for e in eyes] + [0.5])
@@ -2082,9 +2108,9 @@ def fallback_camera(ms: list, room, tried=(), _fore=(), _arc: float | None = Non
             # (no standpoint holds them all with the first the nearer: then the first alone, from before their face,
             # the others not in its foreground - a wide on a man at work in a corner and a woman across the room had
             # no such standpoint, and stood by her, 11-20)
-            alone = fallback_camera(ms[:1], room, tried, eyes[1:], _arc) if len(ms) > 1 and not _fore else None
-            if alone:
-                return alone
+            alone = fallback_camera(ms[:1], room, tried, eyes[1:], _arc, judge) if len(ms) > 1 and not _fore else None
+            if alone and settled(alone):
+                return out()
             continue
         for r in [r0 + d for d in (0.0, 1.0, 2.0, 3.5, 5.0, 7.0, 9.0, 12.0)]:
             for z in zs:
@@ -2107,8 +2133,9 @@ def fallback_camera(ms: list, room, tried=(), _fore=(), _arc: float | None = Non
                          "target": [round(mid[0], 3), round(mid[1], 3), round(mid[2] - 0.3, 3)], "focal_mm": FALLBACK_MM}
                     if any(creature_view_why(q, "", m, "wide") for m in ms):
                         continue
-                    return q
-    return None
+                    if settled(q):
+                        return out()
+    return out()
 
 
 SHOWED_NOTHING = ("the still is nearly black", "the camera is outside the room", "the camera is inside ")
@@ -2626,6 +2653,17 @@ def main():
         """Is this one of the shots a restage is for (SPEAKERS_FALLBACK_ALL: their plan ids)?"""
         return bool(c.get("plan_id")) and c["plan_id"] in (os.environ.get("SPEAKERS_FALLBACK_ALL") or "").split(",")
 
+    def wide_judge(c):
+        """What a last resort wide for this shot misses by the framing rules of a full shot of its people, to sort
+        by: the misses about the people named for it, then all of them."""
+        show_ = fallback_people(c, subjects)
+        opts_ = cam_opts(spec, dict(c, kind="full"))
+
+        def judge(q):
+            why = framing_why(q, "full", None, None, False, show_, subjects, res, opts=opts_)[0]
+            return (len([w for w in why if "(named for the shot)" in w or "(the shot is about" in w]), len(why))
+        return judge
+
     def give_up(c):
         """A shot whose tries ran out: every shot ends with a key (a dropped shot leaves a hole in the video), so
         the least-bad rendered try becomes it, labelled with its misses and counted as not shippable."""
@@ -2648,7 +2686,8 @@ def main():
             # wide for two talk shots that had keys, and both lost them, 11-19)
             # every try stood inside a thing or off the ground (its still is a wall of rock or black): the last
             # resort is a wide from the open floor on the shot's people (fallback_camera), never no picture
-            fb = fallback_camera([subjects[k]["measured"] for k in fallback_people(c, subjects)], room)
+            fb = fallback_camera([subjects[k]["measured"] for k in fallback_people(c, subjects)], room,
+                                 judge=wide_judge(c))
             if fb:
                 cam_b = fb
                 shots[n_]["least_bad"]["fallback"] = True
@@ -2968,7 +3007,8 @@ def main():
             if not cands and t["fallback"] < 1 and showed_nothing(chk["why"]):
                 # a still that showed nothing with no camera left on the ladder: the clear wide on the shot's people
                 # is rendered and checked as one more try, before the search ends (it ended on the black try)
-                fb = fallback_camera([subjects[k]["measured"] for k in fallback_people(c, subjects)], room, tried[n_])
+                fb = fallback_camera([subjects[k]["measured"] for k in fallback_people(c, subjects)], room, tried[n_],
+                                     judge=wide_judge(c))
                 cands = [(fb, "fallback")] if fb else []
             if not cands:
                 give_up(c)

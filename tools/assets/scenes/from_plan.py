@@ -761,12 +761,14 @@ def work_thing(v: dict, things: list) -> dict | None:
     return tall[min(near)[1]] if near else None
 
 
-def work_place(t: dict, his: list, others: list, things: list, room: list) -> dict | None:
+def work_place(t: dict, his: list, others: list, things: list, room: list, size: float = 1.0) -> dict | None:
     """Where a person stands to work at a piece of the set with their hands (a start action of WORK_ACTIONS): at
     one of its faces, WORK_STAND_M off it and turned to it, the face nearest where they were that is inside the room,
     clear of the other pieces and people. -> {"position", "facing", "top_cm" (the piece's top above the floor),
     "fwd_cm" (how far forward of their hips the work lies), "near_cm" (how far its near face is)}; None when the
-    piece has no free face or no height."""
+    piece has no free face or no height. size: the person's scale (a child stands nearer by their size: their arms
+    are that much shorter, and from a grown person's distance the work lay past their hands, 12-17)."""
+    stand = WORK_STAND_M * min(1.0, float(size or 1.0))
     if len(t.get("center") or []) < 3 or len(t.get("half") or []) < 3:
         return None
     c, h = t["center"], t["half"]
@@ -774,7 +776,7 @@ def work_place(t: dict, his: list, others: list, things: list, room: list) -> di
     rest = [x for x in things if x is not t]
     best = None
     for ax, sg in ((0, 1), (0, -1), (1, 1), (1, -1)):
-        d = h[ax] + WORK_STAND_M
+        d = h[ax] + stand
         q = [c[0] + (sg * d if ax == 0 else 0.0), c[1] + (sg * d if ax == 1 else 0.0)]
         if abs(q[0]) > W or abs(q[1]) > D or not clear_of_fixtures(q, rest, -0.1) or too_near(q, others):
             continue
@@ -789,7 +791,7 @@ def work_place(t: dict, his: list, others: list, things: list, room: list) -> di
             # (11-18: fwd_cm was capped at WORK_REACH_M, so the pose aimed short of a work lying farther; the true
             # distance goes to the pose, which leans to it, and a worked thing's own top point overrides it there)
             "top_cm": round((c[2] + h[2]) * 100, 1), "fwd_cm": round(d * 100, 1),
-            "near_cm": round(WORK_STAND_M * 100, 1)}
+            "near_cm": round(stand * 100, 1)}
 
 
 def give_way(spot: list, t: dict, others: dict) -> dict | None:
@@ -995,15 +997,17 @@ WORK_HEAD_M = 1.55                              # a standing worker's head, for 
 
 
 def work_camera(wpos: list, thing: dict, kind: str, others: list, things: list, room: list, walls: bool = True,
-                take: int = 0) -> dict | None:
+                take: int = 0, size: float = 1.0) -> dict | None:
     """A camera on someone at work at a piece of the set (at wpos, turned to it): from beyond the piece, to one
     side of the line from them to it, looking back over the piece's top at them - their face, their hands, the
     tool and what lies on the piece in one frame. Inside the place, clear of the pieces, nobody else between it and
     the work; the side changes with take. None when no such place is free (the shot keeps its own camera). (A
     work shot was framed as a shot of the person: of a dozen shots of a smith forging, the piece he struck was in
-    frame in two, 11-20.)"""
+    frame in two, 11-20.) size: the worker's scale: the camera and its aim stand at their height (from a grown
+    person's eye height it looked down on a child's bowed head, no face in the frame, 12-17)."""
     if len(thing.get("center") or []) < 3 or len(thing.get("half") or []) < 3:
         return None
+    size = min(1.0, float(size or 1.0))
     c, top = thing["center"], thing["center"][2] + thing["half"][2]
     d = math.dist(wpos[:2], c[:2])
     if d < 0.2:
@@ -1015,14 +1019,14 @@ def work_camera(wpos: list, thing: dict, kind: str, others: list, things: list, 
     view = take % 3 if kind in WORK_CAM_M else 0
     dist = WORK_CAM_M.get(kind, WORK_CAM_FAR_M) + max(thing["half"][:2])
     W, D = bounds(room, 0.0, walls)
-    head = [wpos[0], wpos[1], WORK_HEAD_M]
+    head = [wpos[0], wpos[1], WORK_HEAD_M * size]
     work = [c[0], c[1], top + 0.1]
     # (every view has the worker and the piece in it: the close one leans to the work, it does not leave them out)
-    tgt = [(c[0] + wpos[0]) / 2, (c[1] + wpos[1]) / 2, (top + 1.35) / 2]
-    turns, z, focal = WORK_CAM_DEG, WORK_CAM_Z_M, 35
+    tgt = [(c[0] + wpos[0]) / 2, (c[1] + wpos[1]) / 2, (top + 1.35 * size) / 2]
+    turns, z, focal = WORK_CAM_DEG, round(max(WORK_CAM_Z_M * size, top + 0.3), 3), 35
     if view == 1:
         dist = WORK_CAM_M["close"] + max(thing["half"][:2])
-        tgt = [c[0] * 0.65 + wpos[0] * 0.35, c[1] * 0.65 + wpos[1] * 0.35, (top + 1.2) / 2]
+        tgt = [c[0] * 0.65 + wpos[0] * 0.35, c[1] * 0.65 + wpos[1] * 0.35, (top + 1.2 * size) / 2]
     elif view == 2:
         turns = (80, -80, 65, -65, 90, -90)      # (never past square: from behind their shoulder it is their back)
     if (take // 3) % 2:
@@ -2109,14 +2113,15 @@ def main():
                     # hands on its top (11-17: the smith stood a metre off the anvil, upright, hands in the air)
                     wt = work_thing(v, things)
                     oth = [st[kk]["position"] for kk in st if kk != k]
-                    wp = work_place(wt, v["position"], oth, things, room) if wt else None
+                    wp = work_place(wt, v["position"], oth, things, room, c.get("scale") or 1.0) if wt else None
                     # the work takes its place first: a person standing by who has another mark steps to it (an
                     # onlooker's mark at the anvil's long side put the smith at its end, the work 77 cm off, and he
                     # folded 34 deg to reach it, 11-19)
                     pzs = cam0.get("_poses") or {}
                     stay = [kk for kk in st if kk != k and (pzs.get(kk) in WORK_ACTIONS or st[kk]["pose"] == "sitting"
                                                            or not st[kk].get("marks"))]
-                    wp_free = work_place(wt, v["position"], [st[kk]["position"] for kk in stay], things, room) \
+                    wp_free = work_place(wt, v["position"], [st[kk]["position"] for kk in stay], things, room,
+                                         c.get("scale") or 1.0) \
                         if wt and len(stay) < len(st) - 1 else None
                     if wp_free and (not wp or wp_free["fwd_cm"] < wp["fwd_cm"] - 1.0):
                         step = give_way(wp_free["position"], wt, {kk: st[kk] for kk in st if kk != k and kk not in stay})
@@ -2189,7 +2194,8 @@ def main():
             wt_ = next((t for t in things if t["name"] == chars[kw]["work_at"]), None)
             wc = wt_ and work_camera(chars[kw]["position"], wt_, c_.get("kind"),
                                      [chars[k]["position"] for k in chars if k != kw and chars[k].get("position")],
-                                     things, room, walled, take=len(at_work))
+                                     things, room, walled, take=len(at_work),
+                                     size=chars[kw].get("scale") or 1.0)
             if wc:
                 at_work.append(c_.get("name"))
                 c_.update(wc, work={"person": kw, "thing": wt_["name"]})
