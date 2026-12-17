@@ -122,6 +122,7 @@ class Skel:
         rotations identity: the pose math off the engine (tests)."""
         s = cls.__new__(cls)
         s.body, s.inv_yaw, s.org = None, (0.0, 0.0, 0.0, 1.0), [0.0, 0.0, 0.0]
+        s.k = 1.0
         s.names = list(pos)
         s.parent = {nm: parent.get(nm) for nm in s.names}
         s.children = {nm: [] for nm in s.names}
@@ -148,14 +149,24 @@ class Skel:
         s.ref_rot = dict(snap["rot"])
         return s
 
+    # A child is posed at the body's own size and the posed figure is then scaled about its floor point
+    # (scene_job; k: that scale). The world's measures are therefore k times the body's: a table 75 cm high stands
+    # at 75 / k in the frame the pose is solved in. Handed over as they were, a girl of 0.72 put her hands at 54 cm,
+    # under the table's top, bowed her head down to it, and the shot had no face to draw (12-17).
+    k = 1.0
+
     def world(self, v, point=True):
         """Actor frame -> UE world (cm): a point (with the actor's location) or a direction."""
         w = qrot(qinv(self.inv_yaw), v)
-        return add(w, self.org) if point else w
+        return add(scale(w, self.k), self.org) if point else w
 
     def local_pt(self, v):
         """UE world point (cm) -> actor frame (the inverse of world)."""
-        return qrot(self.inv_yaw, sub(v, self.org))
+        return scale(qrot(self.inv_yaw, sub(v, self.org)), 1.0 / self.k)
+
+    def local_len(self, cm):
+        """A length of the world (cm) in the actor frame."""
+        return float(cm) / self.k
 
     def subtree(self, bone):
         out, stack = [], [bone]
@@ -2033,7 +2044,7 @@ def _work_pose(s, p, kind):
     target = s.local_pt(tgt_ue) if tgt_ue else None
     if kind in READY_ACTIONS:
         p = {k: v for k, v in p.items() if k not in ("work_top_cm", "fixture")}       # (no work top, no piece)
-    top = floor + float(p["work_top_cm"]) if "work_top_cm" in p else (target[2] if target else floor + 0.52 * H)
+    top = floor + s.local_len(p["work_top_cm"]) if "work_top_cm" in p else (target[2] if target else floor + 0.52 * H)
     # a blow at a worked thing works at its top (where the blow lands and the other hand steadies it), not at the top
     # of the piece it lies on (11-18: under a thick worked thing the other hand reached down to the piece's top, the
     # body folded deep for it and the face came down 16-34 deg off the work on the test figure; 0-5 deg now)
@@ -2058,9 +2069,10 @@ def _work_pose(s, p, kind):
     busy = ({hs} if tool else set()) | ({ot} if off_item else set()) | ({"l", "r"} if tool and grip["two_hands"] else set())
     fix, fx_rep = _fixture_choice(s, p, {"l", "r"} - busy, hs, H, floor)
     c = {"H": H, "hand": hs, "other": ot, "kind": kind, "spec": spec, "standing": standing, "top": top,
-         "wy": target[1] if target else s.ref_pos["pelvis"][1] + float(p.get("work_fwd_cm", 0.27 * H)),
+         "wy": target[1] if target else s.ref_pos["pelvis"][1] + (s.local_len(p["work_fwd_cm"]) if "work_fwd_cm" in p else 0.27 * H),
          "wx": target[0] if target else s.ref_pos["pelvis"][0],
-         "near": s.ref_pos["pelvis"][1] + float(p.get("work_near_cm", p.get("work_fwd_cm", 0.27 * H))),
+         "near": s.ref_pos["pelvis"][1] + (s.local_len(p.get("work_near_cm", p.get("work_fwd_cm")))
+                                           if ("work_near_cm" in p or "work_fwd_cm" in p) else 0.27 * H),
          "grip": grip, "target": target, "normal": [0.0, 0.0, 1.0], "off_item": off_item, "fix": fix}
     cfg = {"lean": float(p.get("lean_deg", spec["lean"] + spec["lean_cm"] * low)),
            "drop": min(0.08 * H, 0.03 * H + 0.1 * low) if standing else 0.0, "shift": [0.0, 0.0], "pull": 0.0}
@@ -2379,11 +2391,12 @@ def pose_skel(s, pose, params):
     return s
 
 
-def build(actor, body, pose, params, path, ref=None, keep=None):
+def build(actor, body, pose, params, path, ref=None, keep=None, scale_k=1.0):
     """Pose name + parameters -> AnimSequence at `path` (replaced). Returns (anim, info). ref: a Skel.ref_snapshot to
     start from instead of the body's current bones (a re-solve on a body already posed); keep: a dict that receives
-    this build's snapshot as keep["ref"]."""
+    this build's snapshot as keep["ref"]. scale_k: the scale the posed figure is given afterwards (a child)."""
     s = Skel.from_ref(ref, body) if ref else Skel(actor, body)
+    s.k = float(scale_k or 1.0)
     if keep is not None:
         keep["ref"] = s.ref_snapshot()
     pose_skel(s, pose, params)

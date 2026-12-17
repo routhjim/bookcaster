@@ -771,7 +771,8 @@ def _run(job, keep=False):
                     info, keep_["ref"] = json.loads(was_[1]), was_[2]
                     r["times_s"]["poses_kept"] = r["times_s"].get("poses_kept", 0) + 1
                 else:
-                    anim, info = PO.build(a, body, bp["pose"], bp.get("params"), path_, keep=keep_)
+                    anim, info = PO.build(a, body, bp["pose"], bp.get("params"), path_, keep=keep_,
+                                              scale_k=spec.get("scale"))
                     try:
                         POSES[path_] = (word_, json.dumps(info), keep_.get("ref"))
                     except (TypeError, ValueError):            # (a report that is not plain data: built each time)
@@ -923,7 +924,7 @@ def _run(job, keep=False):
                 pr_["fixture"] = dict(pr_["fixture"], pts_ue=fix_pts[key])
             a, body, face = comps(key)
             anim, info = PO.build(a, body, bp["pose"], pr_, f"/Game/Scene/Poses/AS_{job['id']}_{key}_re{n_}",
-                                  ref=bp.get("_ref"))
+                                  ref=bp.get("_ref"), scale_k=spec.get("scale"))
             bp["_anim"] = anim
             r["subjects"][key]["pose_build"] = info
             if spec.get("_face_anim") is not None:   # the face anim holds the body's old pose: made again, a new name
