@@ -177,6 +177,10 @@ Rules:
   toward the other. When three or more are here, open with a WIDE shot of them (up to {maxp}), where each stands and
   which way each faces; then the two or three who act or speak, and close reactions. A wide shot holds up to {maxp}; a
   medium or close shot at most {closemax}. One person alone only for a close reaction or a detail.
+- ONE GROUP: the people of a shot stand or sit TOGETHER in one part of the place, within a few steps of each other
+  and at about the same distance from the camera, so one view holds them all: their "at" names the same spot or
+  things right beside each other, never one in the foreground and another at the back wall or the far side. Someone
+  who is elsewhere in the place is not in that shot's "people".
 - WHEN: nothing of an event (an arrival, a light, a sound, a change) is in any shot before the second its sentence
   starts.
 - "place": where the shot is, one of the passage's places. "framing": "wide", "medium" or "close".
