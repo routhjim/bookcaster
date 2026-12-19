@@ -794,6 +794,40 @@ def work_place(t: dict, his: list, others: list, things: list, room: list, size:
             "near_cm": round(stand * 100, 1)}
 
 
+GROUP_REACH_M = 4.5       # the people of one picture stand within this of one of them (gather)
+GROUP_NEAR_M = (1.0, 2.6)   # ... and whoever steps in for it stops this far from that one
+
+
+def gather(shows: list, pos: dict, fixed: set, things: list, room: list, walls: bool = True, beasts=None) -> dict:
+    """Where the people of a group of shots step to so that each shot's people are in one view: for every shot that
+    shows two or more (shows: its people, the one it is about first), whoever stands further than GROUP_REACH_M from
+    the one the others are nearest to steps in beside them, to the free floor nearest that one. Those who sit, work
+    or are a creature (fixed) stay; so the one the rest step to is, first, the one who leaves the fewest of them out
+    of reach, then the one fewest have to step to, then the one the shot is about. -> {key: [x, y]} of those who
+    moved. beasts: {key: reach} of the creatures among them: no shot's people are gathered to or with one (a
+    person keeps its reach clear, and a creature and people far from it have a view of their own, depth_camera),
+    and whoever steps in stays out of its reach. (12-18: a song's director stood four people across a 14 m deck, at the foreground table, the back wall
+    and the far side, in 13 shots, and told to stand them together did it again: of the shots whose people stood
+    over 5 m apart, 14 of 17 were keyed with someone out of the frame; of those within 4.3 m, none of 13.)"""
+    now, out, beasts = {k: list(v[:2]) for k, v in pos.items()}, {}, beasts or {}
+    for show in shows:
+        who = [k for k in dict.fromkeys(show) if k in now and k not in beasts]
+        if len(who) < 2:
+            continue
+
+        def far(a):
+            return [k for k in who if k != a and math.dist(now[k], now[a]) > GROUP_REACH_M]
+        a = min(who, key=lambda a: (len([k for k in far(a) if k in fixed]), len(far(a)), who.index(a)))
+        for k in sorted(far(a), key=lambda k: math.dist(now[k], now[a])):
+            if k in fixed:
+                continue
+            m = free_mark(now[a], [now[q] + ([beasts[q]] if q in beasts else []) for q in now if q != k], things, room,
+                          GROUP_NEAR_M, walls=walls)
+            if m and math.dist(m, now[a]) <= GROUP_REACH_M:
+                now[k] = out[k] = [round(m[0], 3), round(m[1], 3)]
+    return out
+
+
 def give_way(spot: list, t: dict, others: dict) -> dict | None:
     """Where the people standing by go when a person takes spot to work at piece t: each one nearer the spot than
     PERSON_GAP_M to their nearest mark that is clear of it and no nearer the piece's middle than the worker (not
@@ -2164,6 +2198,27 @@ def main():
                 if kk in wd:
                     c[kk] = wd[kk]
             chars[k] = c
+        # the people of each shot within one view of each other (gather): after the work has placed its own
+        pzs_ = cam0.get("_poses") or {}
+        fixed_ = {kk for kk in chars if kk in crt or "work_at" in chars[kk] or kk in way or kk in reached
+                  or (st.get(kk) or {}).get("pose") != "standing" or pzs_.get(kk) in ACTION_NAMES
+                  or chars[kk].get("_pose_choice")}        # (only someone standing at ease steps in)
+        came = gather([c_.get("show") or [] for c_, _ in g if not c_.get("insert")],
+                      {kk: way.get(kk, v_["position"]) for kk, v_ in chars.items()}, fixed_, things, room, walled,
+                      {kk: crt[kk]["radius_m"] for kk in chars if kk in crt})
+        for kk, m in came.items():
+            chars[kk]["position"] = list(m)
+            chars[kk].pop("marks", None)                 # (the plan's marks are round the place they left)
+            for c_, _ in g:
+                facts[c_["plan_id"]].setdefault("pass", {}).setdefault("used", []).append(
+                    f"{kk} stepped in to {m}: over {GROUP_REACH_M} m from the others of a shot")
+        if came:                                         # whom each faces, from where they now stand
+            for kk, c in chars.items():
+                to = chars.get(c.get("facing_to") or "")
+                if to and (kk in came or c.get("facing_to") in came):
+                    d_ = [to["position"][0] - c["position"][0], to["position"][1] - c["position"][1]]
+                    n__ = math.hypot(*d_) or 1.0
+                    c["facing"] = [round(d_[0] / n__, 4), round(d_[1] / n__, 4)]
         for kk, m in way.items():                        # those who stepped aside for the work, at their other mark
             if kk in chars and "work_at" not in chars[kk]:
                 chars[kk]["position"] = list(m)
