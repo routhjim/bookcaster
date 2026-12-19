@@ -584,6 +584,31 @@ def fight_clip_ok(mp4: Path, people: int | None = None) -> list:
     return bad
 
 
+def new_thing_faults(mp4: Path) -> list:
+    """A clip in which nobody takes anything up (a talk clip): a thing in someone's hands or arms at its end that its
+    start does not have (the vision judge, the first frame beside one near the end). 12-18: a singer with empty hands
+    in the key held a coil of rope by the end of the clip, and no check said so."""
+    import characters as CH
+    try:
+        dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                    str(mp4)], capture_output=True, text=True).stdout.strip())
+    except ValueError:
+        return []
+    pair = []
+    for tag, t in (("a", 0.0), ("z", round(dur * 0.95, 2))):
+        png = mp4.with_name(f"{mp4.stem}_new{tag}.png")
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(t), "-i", str(mp4), "-frames:v", "1", str(png)])
+        if not png.exists():
+            return []
+        pair.append(str(png))
+    ans = CH.vl_ask([{"id": "new", "images": pair, "ask": {"new": NEW_THING_ASK}}]).get("new") or {}
+    return ["a thing in the hands at the end that the start does not have"] if CH._yes(ans.get("new")) else []
+
+
+NEW_THING_ASK = ("The first picture is the start of a film clip and the second is its end. Answer yes or no: in the "
+                 "second picture, does anyone hold or carry a thing that they do not have in the first picture?")
+
+
 def pin_frames(md: Path, mid: str, n: int) -> list:
     """The frames a landing action is pinned at besides 0: its HIT (the fastest-moving staged frame, hands and
     claws included, kept a second from either end) and its last frame - the guided clips (10-23 fight) followed
