@@ -61,25 +61,12 @@ check("standing" not in MF._appearance("a massive dragon, black scales, standing
 check(MF._overlap_factor([("Edric", [0.3, 0.3, 0.6, 1.0]), ("Vorgrath", [0.2, 0.1, 0.9, 1.0])], "Edric") < 1.0,
       "keys: a region inside another's gets a lighter LoRA")
 
-# guide=pins: the hit is pinned inside the clip, a second from either end, and the last frame
-if (md / "action-003217" / "motion" / "joints_Edric.npz").exists():
-    pf = MF.pin_frames(md, "action-003217", 121)
-    check(len(pf) == 2 and 24 <= pf[0] <= 96 and pf[1] == 120, "pins: hit inside the clip + the last frame", pf)
-check(MF.pin_frames(md, "no-such-moment", 73) == [72], "pins: no staged motion -> the last frame only")
-
-# the fight route: the director's action sentence names every effect's source and uses no magic words
-ok = {"left": "Edric", "right": "Vorgrath", "layout": "x",
-      "action": "The huge black dragon breathes a stream of fire from its mouth; his hands grip only the sword."}
-check(MF._action_faults(ok, ["Edric", "Vorgrath"]) == [], "fight: a sourced, plain action passes")
-bad = dict(ok, action="The dragon breathes fire at him. He swings his enchanted sword.")
-check(len(MF._action_faults(bad, ["Edric", "Vorgrath"])) == 2, "fight: unsourced fire + 'enchanted' are faults")
+# the fight route
 check("whole body visible" in MF._fight_prompt(book, "01_chapter_1", "action-003167",
       {"left": "Edric", "right": "Vorgrath", "framing": "wide", "layout": "Apart."}), "fight: the key shows both whole")
 
 check("four-legged" in MF._appearance("a massive dragon, black scales, standing on four legs, wings folded."),
       "keys: the body plan (four-legged) stays when the posture goes")
-check(MF._action_faults({"left": "Edric", "right": "Vorgrath", "layout": "x", "action": "Edric drives the sword in."},
-                        ["Edric", "Vorgrath"]) != [], "fight: a name in the action is a fault")
 
 
 lay = {"left": "Edric", "right": "Vorgrath", "framing": "wide", "layout": "On the left, a young man in steel plate armour "

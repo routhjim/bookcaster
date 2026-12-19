@@ -142,7 +142,7 @@ def test_keep_only_if_it_wins_both_orders():
 
 def test_options_are_off_by_default():
     src = (ROOT / "tools" / "assets" / "img3d" / "cast_char.py").read_text()
-    for flag in ("--face-blend", "--skin-age", "--conform"):
+    for flag in ("--face-blend", "--skin-age"):
         m = re.search(r'add_argument\("' + re.escape(flag) + r'",\s*action="store_true"', src)
         assert m, f"{flag} must be a switch that is off unless given"
     # the changed face reaches the built character only through the kept result of its comparison

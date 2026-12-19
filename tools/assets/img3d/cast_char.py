@@ -563,9 +563,7 @@ def main():
                          "head and generated clothes (11-14: the redrawn key from it kept the sheet's own garment)")
     ap.add_argument("--from", dest="from_step", default=None, choices=STEPS)
     ap.add_argument("--until", default=None, choices=["choose", "face", "mh", "shape", "seats"],
-                    help="stop after this step (face: after the conform; seats: after the seated stances)")
-    ap.add_argument("--conform", action="store_true",
-                    help="conform the picked face to the drawing (about 9 min; kept only if it wins the comparison)")
+                    help="stop after this step (face: after the face is picked; seats: after the seated stances)")
     ap.add_argument("--face-blend", action="store_true",
                     help="blend the comparison's best presets by their wins in the face model's coefficients (kept "
                          "only if the blended face wins the comparison against the plain pick in both orders)")
@@ -737,76 +735,9 @@ def main():
             blend_p.write_text(json.dumps({"weights": wts, "wins": wins, "keep": keep,
                                            "coeff_moved": mk.get("coeff_moved")}, indent=1))
             CH["blend"] = {"weights": wts, "wins": wins, "keep": keep}
-    # ---------------------------------------------------------------- conform: the picked face to the drawing
-    # the earlier likeness method: the drawn head redrawn as a bald photographic front view (Qwen-Image-Edit), a
-    # 3D head from it (image-to-3D), and the MetaHuman's face conformed to that head with 2D tracking of the same
-    # picture (char_fit.py, face only: the body stays). Then the same composite comparison once more: the conformed
-    # face against the unconformed pick, the drawing in the middle, both orders; the conform is kept only if it
-    # wins both
+    # a face conformed to the drawing by an earlier build (conform.json; the step that made it needed the
+    # image-to-3D head model, removed 12-19) is still worn where it was kept: see "the face the built character wears"
     conf_p = W / "conform.json"
-    if not a.mh and a.conform and not done("choose", conf_p):
-        @timed("conform")
-        def _():
-            cd = W / "conform"
-            cd.mkdir(exist_ok=True)
-            bald = cd / "bald_front.png"
-            jobs = [{"id": "bald_front", "seed": 7, "path": str(bald), "size": [768, 768],
-                     "images": [str(W / "sheet_head.png")],
-                     "prompt": "Draw the person from Picture 1 as a photorealistic studio photograph of their bare "
-                               "head and neck only: the same face at the same age, the same proportions and features, the "
-                               "same lines and creases of the skin, completely "
-                               "bald with a smooth scalp and no hair, no beard or moustache, a neutral relaxed "
-                               "expression, mouth closed, eyes open. No clothes, the neck ends at its base. Plain "
-                               "light grey seamless background, soft even diffuse light, sharp focus, the whole head "
-                               "in frame and centred, seen straight from the front, nothing else in the picture."}]
-            jp = cd / "edit_jobs.json"
-            jp.write_text(json.dumps(jobs, indent=1))
-            p = line(["--line-cmd", "image", "edit", "--id", f"cast_{tag}_bald", "--", "bash", "-c",
-                      f"cd {REPO} && bash {CARD} 05 {GUIDES_PY} -I tools/assets/qwen_edit.py {jp}"], W / "conform_edit.log")
-            if p.returncode or not bald.exists():
-                raise RuntimeError(f"bald front view failed: {p.stdout[-600:]}")
-            head = cd / "head.png"
-            subprocess.run([HY_PY, "-I", str(ASSETS / "characters" / "head_target.py"), "prep", str(bald), str(head),
-                            "--box", "0,0,768,768"], check=True, capture_output=True)
-            glb_h = cd / "head.glb"
-            p = line(["--line-cmd", "image", "shape", "--id", f"cast_{tag}_head3d", "--", "bash", "-c",
-                      f"cd {REPO} && bash {CARD} 05 {HY_PY} -I tools/blockout_shape.py {head} {glb_h} --seed 0 "
-                      f"--faces 80000"], W / "conform_head.log")
-            if p.returncode or not glb_h.exists():
-                raise RuntimeError(f"head mesh failed: {p.stdout[-600:]}")
-            tgt = cd / "target.json"
-            subprocess.run([HY_PY, "-I", str(ASSETS / "characters" / "head_target.py"), "target", str(glb_h),
-                            str(head), str(tgt)], check=True, capture_output=True)
-            from PIL import Image as _Im
-            bgra = cd / "bald_front.bgra"
-            bgra.write_bytes(_Im.open(bald).convert("RGBA").tobytes("raw", "BGRA"))
-            fit = {"target": str(tgt), "track": [str(bgra), 768, 768], "mode": "face"}
-            ch_ = json.loads((W / "choice.json").read_text())
-            pdir = W / "ue" / "faces"
-            pdir.mkdir(parents=True, exist_ok=True)
-            spec_ = {"name": f"MHC_CONF_{tag}", "folder": "/Game/Char/Cand", "base": ch_["base"], "grooms": ch_["grooms"],
-                     "clear_slots": ch_["clear_slots"], "params": ch_["params"], "body": ch_["body"], "fit": fit}
-            plain = dict(spec_, name=f"MHC_PICK_{tag}")
-            plain.pop("fit")
-            ue_job(W, "conform", str(ASSETS / "characters" / "char_render.py"), {
-                "map": "/Engine/Maps/Templates/Template_Default", "out": str(pdir), "warm_frames": 120,
-                "settle_frames": 30, "key_cd": 22, "fill_cd": 22, "rim_cd": 8, "exposure_bias": -0.5,
-                "make": [spec_, plain],
-                "characters": {"conformed": {"path": f"/Game/Char/Cand/MHC_CONF_{tag}"},
-                               "unconformed": {"path": f"/Game/Char/Cand/MHC_PICK_{tag}"}},
-                "shots": [{"name": "conformed", "char": "conformed", "frame": "close", "az": 0},
-                          {"name": "unconformed", "char": "unconformed", "frame": "close", "az": 0}]}, 2400)
-            res = cd / "versus.json"
-            p = line(["--line-cmd", "image", "choose", "--id", f"cast_{tag}_conform_check", "--", "bash", CARD, "05",
-                      HY_PY, "-I", str(ASSETS / "characters" / "face_pick.py"), str(W / "choice.json"), "--portraits",
-                      str(pdir), "--versus", "conformed", "unconformed", "--result", str(res), "--vl-python", QWEN_PY],
-                     W / "conform_check.log")
-            if p.returncode or not res.exists():
-                raise RuntimeError(f"conform check failed: {p.stdout[-600:]}")
-            wins = json.loads(res.read_text())["wins"]
-            keep = wins.get("conformed", 0) >= 2
-            conf_p.write_text(json.dumps({"fit": fit, "wins": wins, "keep": keep}, indent=1))
-            CH["conform"] = {"wins": wins, "keep": keep}
     if a.until == "face":
         save()
         log(f"stopped after the face: {ch['base']} {json.dumps((ch.get('scores') or {}).get('preset_compare'))}")

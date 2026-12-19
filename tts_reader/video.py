@@ -80,12 +80,6 @@ def period_line(path_or_period: str = "", period: str | None = None) -> str:
             f"hand-made, nothing modern.")
 
 
-def period_question(per: str) -> str:
-    """The vision judge's period check (yes = in period)."""
-    return (f"Answer yes or no: could everything in this picture (objects, tools, clothes, buildings, materials) "
-            f"have existed in {per}? Answer no if anything looks modern or machine-made.")
-
-
 DEFAULT_STYLE = ("detailed 19th-century book illustration, pen and ink linework with a soft "
                  "watercolour wash, muted period colours")
 ART_PYTHON = Path(os.environ.get("BOOKCASTER_ART_PYTHON",
@@ -1707,7 +1701,6 @@ def _run_drawer(jobs_file: Path, img_dir: Path, n_jobs: int, log) -> str:
     return "failed" if rc else "ok"
 
 
-
 def draw(pics: list[dict], img_dir: Path, log=print, plan: dict | None = None,
          style: str = "", refs_dir: Path | None = None) -> None:
     """Draw what isn't drawn yet: the references (if a plan is given), then
@@ -2112,7 +2105,6 @@ def _draw_attempts(jobs, jobs_file, img_dir, log) -> None:
         if attempt == 2 or left == 0:
             raise RuntimeError(f"drawing failed ({status}): " + " | ".join(tail))
         log(f"    drawing {status}, {left} picture(s) left: retrying once")
-
 
 
 # --- 3b. check (vision) -------------------------------------------------------------

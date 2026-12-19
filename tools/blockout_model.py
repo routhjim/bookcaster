@@ -3,7 +3,7 @@
     ~/tts-ab/.venv-pose/bin/python -I tools/blockout_model.py MESH.glb OUT_DIR [--height 1.8] [--yaw 90]
                                    [--texture cut.png] [--faces 60000] [--size 1024]
 
-MESH.glb is tools/blockout_shape.py's output (Hunyuan3D-2.1, glTF Y-up; Blender imports it Z-up facing -Y,
+MESH.glb is an image-to-3D shape (glTF Y-up; Blender imports it Z-up facing -Y,
 so --yaw 90 turns it to face +X, the rest pose tools/blockout_scene.py's import_model() expects).
 Steps (each one a Blender run with -t 16, or rtmlib on the CPU):
     1. prep   tools/blockout_model_bl.py: normalise (Z-up, facing +X, feet at 0, --height), decimate,
@@ -99,6 +99,3 @@ def main() -> int:
                       "rig_log": [ln for ln in so.splitlines() if ln.startswith("RIG")]}))
     return 0
 
-
-if __name__ == "__main__":
-    sys.exit(main())

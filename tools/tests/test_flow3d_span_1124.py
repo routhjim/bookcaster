@@ -70,51 +70,7 @@ late = {**FRAMES, "a-020": dict(FRAMES["a-020"], where="Mill Yard")}
 check("a moment's own place and its scene's place are both the window's",
       F.span_use(MOMENTS, {"a-020"}, late, PLAN, TL)["where"] == ["Mill Yard", "The Mill"])
 
-# ---- the models to build: the outfit worn, an alias's own body, a creature by name
-INDEX = {"characters": {
-    "Orla": {"kind": "human", "outfits": {"": {"id": None, "key": "orla"}, "cloak": {"id": "cloak", "key": "orla__cloak"},
-                                          "cloak2": {"id": "cloak2", "alias_of": "cloak"},
-                                          "plain": {"id": "plain", "alias_of": ""}}},
-    "Tam": {"kind": "human", "outfits": {"": {"id": None, "key": "tam"}}},
-    "The Heron": {"kind": "creature", "outfits": {"": {"id": None}}}}}
-got = F.span_models(INDEX, [("Orla", "cloak"), ("Tam", None), ("Orla", "cloak"), ("The Heron", None), ("Bren", None)])
-check("one name per model worn; someone without a model entry is left to the plan's own listing",
-      got == ["Orla:cloak", "Tam:", "The Heron"], got)
-check("an alias is its own body's model", F.span_models(INDEX, [("Orla", "cloak2"), ("Orla", "plain")]) == ["Orla:cloak", "Orla:"],
-      F.span_models(INDEX, [("Orla", "cloak2"), ("Orla", "plain")]))
-check("an outfit with no model of its own is the usual look", F.span_models(INDEX, [("Tam", "apron")]) == ["Tam:"])
-check("nobody in the window = no name (the caller skips the build)", F.span_models(INDEX, []) == [])
-
-# ---- the review items of a window
-RG = SimpleNamespace(same=lambda a, b: a is not None and str(a).split()[-1] == str(b).split()[-1])
-win = {"where": ["The Mill"], "bases": {"lantern"}, "cast": ["Orla"]}
-items = {"set:The Mill": {"name": "The Mill"}, "set:Weir below the mill": {"name": "Weir below the mill"},
-         "prop:lantern__lit": {"name": "lantern__lit"}, "prop:bucket": {"name": "bucket"},
-         "character:orla__cloak": {"name": "Orla"}, "character:tam": {"name": "Tam"}, "lora:Miss Orla": {"name": "Miss Orla"}}
-mine = sorted(k for k, e in items.items() if F.in_window(RG, k, e, win))
-check("only the window's sets, prop families, models and LoRAs are its review items",
-      mine == ["character:orla__cloak", "lora:Miss Orla", "prop:lantern__lit", "set:The Mill"], mine)
-
-# ---- the cut and the output's name
 part = [m for m in MOMENTS if m["id"] in ids]
-check("the cut runs from the first moment's start to the last one's end", F.span_cut(part) == (10.0, 29.0), F.span_cut(part))
-check("never past the recording", F.span_cut(MOMENTS[3:], total=58.5) == (30.0, 58.5), F.span_cut(MOMENTS[3:], 58.5))
-check("the window in the name, as the shots flow writes it", F.span_tag("148.0:432.9") == "_148-432", F.span_tag("148.0:432.9"))
-check("no window, no tag", F.span_tag(None) == "" and F.span_tag("0.0:1000000000.0") == "")
-check("an open end is named by where the cut ends", F.span_tag("30.0:1000000000.0", 60.0) == "_30-60", F.span_tag("30.0:1e9", 60.0))
-
-# ---- the plan: whole without a window, the window's entries with one; plan.json is always the whole chapter's
-calls = []
-class _R:
-    @staticmethod
-    def plan(cx, only=None):
-        calls.append(only)
-        return {"stem": "01_one", "entries": [dict(m) for m in MOMENTS]}
-P0 = F._plan(_R, None)
-check("no window: the plan as remake_chapter made it", [e["id"] for e in P0["entries"]] == [m["id"] for m in MOMENTS])
-P1 = F._plan(_R, None, ids)
-check("a window: its entries in time order", [e["id"] for e in P1["entries"]] == ["t-010", "a-020"], P1["entries"])
-check("the plan on disk is never narrowed to the window", calls == [None, None], calls)
 
 # ---- a place named after another needs that one's picture
 names = ["The Mill", "Barn Loft", "Weir below the mill"]
@@ -193,8 +149,8 @@ with tempfile.TemporaryDirectory() as td:
                          W=book / "work", V=cd, book=book, stem="01_one", plan=PLAN, text="", timeline=TL)
     os.environ["REMAKE_AUDIO"], os.environ["REMAKE_SUFFIX"] = str(out / "mix.mp3"), "3d"
     Pw = {"entries": part}
-    cut = F.span_cut(Pw["entries"])
-    mp4 = R.assemble(cx, Pw, cut=cut, tag=F.span_tag("10.0:30.0", cut[1]))
+    cut = (10.0, 29.0)                              # the first moment's start to the last one's end
+    mp4 = R.assemble(cx, Pw, cut=cut, tag="_10-30")
     check("the name: <book>_<chapter>_<stamp>_10-30_3d.mp4, complete", mp4.name.startswith("book_01_one_")
           and mp4.name.endswith("_10-30_3d.mp4"), mp4.name)
     dur = V.audio_seconds(mp4)

@@ -1,5 +1,5 @@
 """The unnamed people of a place (11-25: a ball of four people in an empty hall). A scene whose keyframes name a
-"crowd" gets guests standing behind its cast: a few plain models built once per place (characters.py extras), each
+"crowd" gets guests standing behind its cast: a few plain models built once per place (their builder was removed 12-19), each
 used several times, placed in pairs on the free floor away from the cast's marks. They are part of the SET: no
 motion, no checks, no questions asked of them; the renderers draw them (models()) from shot["crowd"].
 
@@ -140,7 +140,7 @@ def stage(where: str, moments, frames: dict, shots: dict, room, marks: dict, vd)
     poly = (room or {}).get("floor_polygon_xy")
     if not people or not poly:
         return [f"crowd at {where!r} ({text}): not staged ("
-                + ("no guest models: `characters.py extras`" if not people else "the place has no measured floor") + ")"]
+                + ("no guest models" if not people else "the place has no measured floor") + ")"]
     keep = [list(mk["at"])[:2] for mk in (marks or {}).values() if mk.get("at")]
     keep += [list(f["at"])[:2] for s in shots.values() for f in s.get("figures", []) if f.get("at")]
     spots = place(poly, keep, count(text, area(poly)), seed_of(where))

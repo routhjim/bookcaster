@@ -77,25 +77,6 @@ with tempfile.TemporaryDirectory() as td:
     check("no floor: said", "no measured floor" in CR.stage("the Hall", ["m2"], frames, {"m2": {"figures": []}}, None, {}, vd)[0])
     check("a scene with no crowd is left alone", CR.stage("the Hall", ["m1"], frames, {"m1": {"figures": []}}, room, {}, vd) == [])
 
-sys.path.insert(0, str(HERE.parent.parent))
-import flow3d as F
-with tempfile.TemporaryDirectory() as td:
-    book = Path(td) / "book"
-    for st, fr in (("01_one", [{"shot": "a1", "where": "the Hall", "crowd": "townsfolk at long tables"},
-                               {"shot": "a2", "where": "the Hall", "crowd": "pipers by the door"},
-                               {"shot": "a3", "where": "the Yard", "crowd": ""}]),
-                   ("02_two", [{"shot": "b1", "where": "the Quay", "crowd": "porters"}])):
-        (book / "work" / "video" / st / "anim").mkdir(parents=True)
-        (book / "work" / "video" / st / "anim" / "keyframes.json").write_text(json.dumps({"frames": fr}))
-    cp = F.crowd_places(book, ["01_one", "02_two"])
-    check("each place with a crowd, its first words", cp == {"the Hall": "townsfolk at long tables", "the Quay": "porters"}, cp)
-    check("a window's places only", F.crowd_places(book, ["01_one", "02_two"], ["the Quay"]) == {"the Quay": "porters"})
-    check("a chapter with no keyframes yet", F.crowd_places(book, ["03_three"]) == {})
-src = (HERE.parent / "flow3d.py").read_text()
-check("assets builds the guests of those places", '"characters.py", "extras", book, "--place", wh_' in src)
-ch = (HERE.parent / "characters.py").read_text()
-check("the guests go through the cast's build steps", all(x in ch.split("def extras(")[1].split("def main(")[0]
-      for x in ("step_draw(", "step_cut(", "step_shape(", "step_rig(", "step_qa(", "CR.index_path(vd)")))
 check("the stills draw them", "_CR.models(shot, cam[\"pos\"])" in (HERE.parent / "blockout.py").read_text())
 check("the clips draw them", '"models": models + guests_' in (HERE.parent / "blockout_video.py").read_text())
 check("a guest's hands are not checked", 'and lay != "set"' in (HERE.parent / "blockout_scene.py").read_text())

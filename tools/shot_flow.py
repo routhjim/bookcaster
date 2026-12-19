@@ -6723,7 +6723,7 @@ def _step(book: Path, text: str) -> None:
 
 
 def run(book: Path, stem: str, t0: float, t1: float, hero: Path | None, mix: Path, log=print,
-        until: str | None = None, guide: str | None = None, render: tuple | None = None,
+        until: str | None = None, render: tuple | None = None,
         review: str | None = None) -> Path:
     """The whole stretch: shots (director) -> keys (both cards) -> pick (+3 seeds where none passed) -> [until=keys:
     the review sheet] -> LTX (pipelined) -> takes judged -> the takes sheet -> assembled. review: off | agent | user

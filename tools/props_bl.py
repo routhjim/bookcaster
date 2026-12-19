@@ -1,8 +1,8 @@
-"""Blender side of tools/props_build.py: one prop mesh -> painted, aligned onto its library proxy, joints split.
+"""Blender side of the prop models (their builder in tools/props_build.py was removed 12-19): one prop mesh -> painted, aligned onto its library proxy, joints split.
 
     blender -b --factory-startup -t 8 --python tools/props_bl.py -- JOB.json
 
-JOB {"mesh": shape.glb (Hunyuan3D: Z-up after import, the drawing's view along +Y), "ref": the drawing cut-out
+JOB {"mesh": shape.glb (an image-to-3D shape: Z-up after import, the drawing's view along +Y), "ref": the drawing cut-out
      (RGBA), "proxy": the library entry's parts in the PROP FRAME (held: grip at the origin, handle along +X; set:
      floor centre at the origin, Z up), "size_m": the longest extent when there is no proxy, "joints": [...],
      "out_blend", "out_json", "qa_prefix"}

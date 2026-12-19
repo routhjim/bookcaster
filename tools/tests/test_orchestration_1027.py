@@ -224,7 +224,7 @@ sys.modules["shot_flow"] = types.SimpleNamespace(run=lambda *a, **k: remixed.app
 real_run_job = BC.run_job
 BC.run_job = lambda b, level, music_only=False, sfx=False: remixed.append((level, music_only)) or 1
 BC._status_path(b4).write_text("{}")
-rc = BC.run_mannequin_job(b4, "1", None, flow="shots")
+rc = BC.run_shots_job(b4, "1", None, flow="shots")
 st = BC.read_status(b4)
 check("video guard: remix first, and fail loudly when music still can't be made",
       remixed == [("music", True)] and rc == 1 and st["state"] == "failed" and "still has no music" in st["step"],

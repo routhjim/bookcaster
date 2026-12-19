@@ -163,7 +163,7 @@ def key_sheet(shots: list, keys: Path, out: Path, cols: int = 4, w: int = 480) -
 
 
 def run(book: Path, stem: str, t0: float, t1: float, hero, mix: Path, log=print, until: str | None = None,
-        guide: str | None = None, render: tuple | None = None, review: str | None = None, redo=(),
+        render: tuple | None = None, review: str | None = None, redo=(),
         stop: str | None = None, only: str | None = None) -> Path:
     import shot_flow as SF
     # (a place the engine already knows by no such name is said now, not after the plan and the cast's LoRAs: the

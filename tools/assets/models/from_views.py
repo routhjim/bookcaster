@@ -1,5 +1,4 @@
-"""Model script (method B): an asset from its reference drawings: the image-to-3D shape (tools/blockout_shape.py
---views, a .glb) cleaned up to the contract and textured by projecting the drawings onto it.
+"""Model script (method B): an asset from its reference drawings: an image-to-3D shape (a .glb) cleaned up to the contract and textured by projecting the drawings onto it.
 
 Spec block "from_views":
     "mesh":   the shape (.glb, Y-up as the image-to-3D model writes it; front +Z in glTF = -Y here)

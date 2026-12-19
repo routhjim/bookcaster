@@ -145,7 +145,6 @@ ARCH_WORDS = tuple(w for r in _PB.CLASSES["physical"] if r.get("architectural") 
 _ARCH_SIZE = {r["base"]: tuple(r.get("opening_m") or (1.0, 2.1)) for r in _PB.CLASSES["physical"] if r.get("architectural")}
 
 
-
 def canon_names(frames, cast):
     """Timeline / keyframe names -> the cast's names ("Maren", "Princess" -> "Princess Maren")."""
     BP.canon_frames(frames, list((cast.get("characters") or {})))
@@ -1012,8 +1011,6 @@ def _arch_word(pr):
     return _arch_rule(pr)["base"]
 
 
-
-
 def mount_arch(pr, scene, shot):
     """An ARCHITECTURAL prop (door, window, gate, hearth, shutters) is part of a wall, never free-standing:
     (1) the set's OWN one (world.json "anchors", tools/world_locate.py --anchors): that opening, hidden (the world
@@ -1595,6 +1592,3 @@ def main(argv=None) -> int:
                       "dir": str(cd / "stage")}))
     return 0
 
-
-if __name__ == "__main__":
-    sys.exit(main())
