@@ -2252,6 +2252,30 @@ def boundary_runs(shots: list, before: str = "", after: str = "") -> dict:
     return out
 
 
+# what the engine's staging says of a shot whose named person no view held (assets/scenes/speakers.py)
+NOT_SEEN = "(named for the shot) is not in the picture"
+
+
+def staged_lost(sd: Path, pa: float, pb: float) -> list:
+    """The shots of the passage pa-pb whose last staging in the engine left out someone the director named for them
+    (each place's keys.json beside the shots). 12-18: a song's director stood four people across a whole deck, the
+    foreground table, the back wall, the far side: 8 of 11 wide shots were keyed with someone outside the frame, and
+    a rule on standing together, added for it, changed nothing, its cached passages breaking no rule the code knew.
+    What the staging found is such a rule: the passage is asked once more."""
+    out = []
+    for kp in sorted((Path(sd).parent.parent / "engine").glob("*/keys.json")):
+        try:
+            rows = json.loads(kp.read_text())
+        except (OSError, ValueError):
+            continue
+        for r in rows if isinstance(rows, list) else []:
+            m = re.search(r"-(\d{6})$", str((r or {}).get("shot") or "")) if isinstance(r, dict) else None
+            if m and round(pa * 10) <= int(m.group(1)) < round(pb * 10) and any(
+                    NOT_SEEN in str(x) for x in r.get("staging_miss") or []):
+                out.append(r["shot"])
+    return sorted(set(out))
+
+
 def _shot_faults(a: dict, cast: list, sec: float, lines: list, places=()) -> list:
     """The director's passage answer against the rules: starts in order, lengths, talk shots on their own speaker's
     line, and the one-shot checks (_faults) on the rest."""
@@ -3063,6 +3087,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
 
         got = json.loads(cp.read_text()) if cp.exists() else {}
         hit = got.get("k") == k and bool(got.get("reply"))
+        regroup_ = False
         # 12-03 user ("make it smarter so it doesn't remake things unless there's something new"): an answer to the
         # same passage (the same question of the story, its people and what came before) is kept when only the
         # instructions' words, the effort or the model changed, as long as it passes every rule of today
@@ -3075,6 +3100,10 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             if new:         # 10-28: a rule added since (the desk shot's three verbs in one sentence) only logged on
                 hit = False     # a cached answer; the passage that breaks it now is asked again, the others replay
                 log(f"  passage {pa:.1f} s: asked again: its cached shots break a newer rule: {new[:2]}")
+            elif not got.get("regrouped") and (lost_ := staged_lost(sd, pa, pb)):
+                hit, regroup_ = False, True     # (once: the answer that comes back is kept whatever its staging)
+                log(f"  passage {pa:.1f} s: asked again: the staging lost people named for {len(lost_)} of its "
+                    f"shots {lost_[:3]}")
             elif same_in:
                 hit = True
                 log(f"  passage {pa:.1f} s: kept: the same passage, and its shots pass every rule "
@@ -3134,7 +3163,9 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             if a.get("shots"):          # kept with its own key, faults and all (10-27 audit: a faulted passage was
                 cp.write_text(json.dumps({"k": k, "reply": reply, "faults": faults,   # re-asked every run)
                                           "ask": {"system": system, "q": q0},   # (what a miss changed)
-                                          "song_rev": SONG_ASK_REV if song else ""}, indent=1))
+                                          "song_rev": SONG_ASK_REV if song else "",
+                                          **({"regrouped": True} if regroup_ else {})},
+                                         indent=1))
         said_ = a.pop("_said", None) or []
         if song:
             song_shown += [{"kind": x.get("kind"), "action": w_ or x.get("action")}
