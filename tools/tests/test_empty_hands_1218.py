@@ -44,5 +44,25 @@ check("the judge sees the start beside the end", len(asked) == 1 and len(asked[0
 CH.vl_ask = fake("No")
 check("none: no fault", S.MF.new_thing_faults(mp4) == [])
 check("a clip that cannot be read is no fault", S.MF.new_thing_faults(d / "missing.mp4") == [])
+# --- a passage whose staging lost named people is asked once more ----------------------------------------------------
+import json
+bk = Path(tempfile.mkdtemp()); sd_ = bk / "work" / "video" / "01_song" / "shots"; sd_.mkdir(parents=True)
+eg = bk / "work" / "video" / "engine" / "ship_deck"; eg.mkdir(parents=True)
+(eg / "keys.json").write_text(json.dumps([
+    {"shot": "quiet-00m43s-000433", "key": True, "staging_miss": ["b " + S.NOT_SEEN, "a thing covers 20% of the frame"]},
+    {"shot": "action-00m47s-000475", "key": True, "staging_miss": ["b's shins pass through the bench"]},
+    {"shot": "quiet-01m06s-000666", "key": True, "staging_miss": ["c " + S.NOT_SEEN]},
+    {"shot": "talk-00m41s-000415", "key": True}]))
+check("the passage's shots that lost a named person", S.staged_lost(sd_, 35.0, 51.6) == ["quiet-00m43s-000433"],
+      S.staged_lost(sd_, 35.0, 51.6))
+check("another passage's are not its own", S.staged_lost(sd_, 51.6, 66.6) == [], S.staged_lost(sd_, 51.6, 66.6))
+check("... the end is the next passage's start", S.staged_lost(sd_, 51.6, 68.5) == ["quiet-01m06s-000666"])
+check("a book never staged: nothing", S.staged_lost(Path(tempfile.mkdtemp()) / "a" / "b" / "shots", 0, 999) == [])
+(eg / "keys.json").write_text("{not json")
+check("a report that cannot be read: nothing", S.staged_lost(sd_, 0, 999) == [])
+sp_ = (HERE.parent / "assets" / "scenes" / "speakers.py").read_text()
+check("the words are the staging's own", S.NOT_SEEN in sp_)
+src_ = (HERE.parent / "shot_flow.py").read_text()
+check("asked once: the answer that comes back is marked", 'not got.get("regrouped")' in src_ and '"regrouped": True' in src_)
 sys.exit(1 if fails else 0)
 
