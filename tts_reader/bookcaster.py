@@ -1803,7 +1803,7 @@ def _status_path(book: Path) -> Path:
     return book / "work" / "job.json"
 
 
-# One writer of a job's outcome (10-27: `make` said "done" with the video failed - run_mannequin_job's "failed" was
+# One writer of a job's outcome (10-27: `make` said "done" with the video failed - run_shots_job's "failed" was
 # overwritten by the outer run_job): the runners count their nesting, a nested runner's state goes into the job's
 # "failures" instead, and the outermost runner's "done" becomes "failed" / "done with problems" listing what went
 # wrong. "problems" are degrades (no music, no effects, a fallback, a video not sent): degrade() adds one.
@@ -2117,7 +2117,7 @@ def run_job(book: Path, level: str = "music", music_only: bool = False, sfx: boo
         for n, f in enumerate(files, 1):
             _set_status(book, step=f"building video {n}/{len(files)}: {f.stem}")
             if level == "animated":              # the shot flow (10-24 user: everything optimised is the default)
-                if run_mannequin_job(book, f.stem, None, flow="shots"):   # its failure is in the job's failures
+                if run_shots_job(book, f.stem, None, flow="shots"):   # its failure is in the job's failures
                     _logger(book)(f"video failed for {f.stem}: see the shots flow lines above")
                 else:
                     outputs.append(str(book / "work" / "final" / f"{f.stem}.mp4"))
@@ -2152,19 +2152,17 @@ REBUILD_UNTIL = {"sets": "set", "sheet": "set"}
 
 
 @_runner
-def run_mannequin_job(book: Path, chapter: str | None, span: str | None, keys_only: bool = False,
-                      guide: str | None = None, flow: str = "mannequin", render: str | None = None,
+def run_shots_job(book: Path, chapter: str | None, span: str | None, keys_only: bool = False,
+                      flow: str = "3d", render: str | None = None,
                       review: str | None = None, rebuild: str | bool = False, place: str | None = None) -> int:
-    """The mannequin flow (tools/mannequin_flow.py) over one chapter's stretch, as the book's job: needs the 3D plan
-    + stage (the moments' shots and motion); draws the hero images and keys, runs LTX, assembles out/*_mannequin.mp4."""
+    """The shots flow (tools/shot_flow.py) or the 3D flow (tools/engine_flow.py: the same plan, keyed in the 3D
+    engine) over one chapter's stretch, as the book's job: the director's shot plan, the keys, LTX, the video."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import flow3d
-    import mannequin_flow as MF
-    if flow == "shots":                                       # the shot-list flow (tools/shot_flow.py, 10-23)
-        import shot_flow as MF                                # noqa: F811 - same run() contract
-    elif flow == "3d":                                        # the same plan, keyed in the 3D engine (11-25)
-        import engine_flow as MF                              # noqa: F811 - same run() contract
-    planned = flow in ("shots", "3d")                         # the director's shot plan is theirs both
+    if flow == "shots":
+        import shot_flow as MF
+    else:
+        import engine_flow as MF
     from . import animate
     log = _logger(book)
     stem = flow3d.chapter_stem(book, chapter or "1")
@@ -2183,10 +2181,9 @@ def run_mannequin_job(book: Path, chapter: str | None, span: str | None, keys_on
     resume = animate._servers("down", log)                   # keys + LTX use both cards
     try:
         mix = book / "work" / "final" / f"{stem}.mp3"
-        if planned:
-            shots_ready(book, stem, log, lambda **k: _set_status(book, **k))
-        kw = {"render": tuple(float(x) for x in render.split(":"))} if render and planned else {}
-        if review and planned:                                # 11-05: the action chains' review cards
+        shots_ready(book, stem, log, lambda **k: _set_status(book, **k))
+        kw = {"render": tuple(float(x) for x in render.split(":"))} if render else {}
+        if review:                                # 11-05: the action chains' review cards
             kw["review"] = review
         if rebuild and flow == "3d":                          # the stretch's places built again from their spec,
             kw["redo"] = REBUILD_REDO[rebuild if rebuild in REBUILD_REDO else "places"]   # or only their keys drawn
@@ -2194,7 +2191,7 @@ def run_mannequin_job(book: Path, chapter: str | None, span: str | None, keys_on
                 kw["stop"] = REBUILD_UNTIL[rebuild]
             if place:
                 kw["only"] = place
-        out = MF.run(book, stem, t0, t1, None, mix, log, until="keys" if keys_only else None, guide=guide, **kw)
+        out = MF.run(book, stem, t0, t1, None, mix, log, until="keys" if keys_only else None, **kw)
         if not keys_only and not render and (span is None or covers_chapter(book, stem, out)):  # a whole chapter is the chapter's video
             chapter_video(book, stem, out, log, send=span is None)   # a CLI span run is never sent on its own
         _set_status(book, state="done", step=f"{flow} flow finished: {out}", outputs=[str(out)],
@@ -2361,77 +2358,21 @@ def chapter_video(book: Path, stem: str, mp4: Path, log=print, send: bool = True
 
 
 @_runner
-def run_flow3d_job(book: Path, stage: str, chapter: str | None = None, auto: bool = False,
-                   jellyfin: bool = False, keys_only: bool = False, span: str | None = None) -> int:
-    """The assets and stage steps draw on both XTX cards too: the voice and music servers are paused for them as
-    for video (10-21: `bookcaster stop` brought the servers back onto card 05 and the stage step's prop drawing
-    ran out of memory there), and come back after. assets pauses them only around its GPU steps (10-27: its CPU
-    planning kept them down for nothing)."""
-    from . import animate
-    paused: list = []
-
-    def gpu_on():
-        if not paused:
-            paused.extend(animate._servers("down", _logger(book)) or ["none"])
-
-    def gpu_off():
-        if paused:
-            animate._servers("up", _logger(book), [k for k in paused if k != "none"])
-            paused.clear()
-    if stage == "stage":
-        gpu_on()
-    try:
-        return _run_flow3d_job(book, stage, chapter, auto, jellyfin, keys_only, gpu_on, gpu_off, span)
-    finally:
-        gpu_off()
-
-
-def _run_flow3d_job(book: Path, stage: str, chapter: str | None = None, auto: bool = False,
-                    jellyfin: bool = False, keys_only: bool = False, gpu_on=None, gpu_off=None,
-                    span: str | None = None) -> int:
-    """A full-3D stage as the book's job (tools/flow3d.py): plan | assets | stage | video, per chapter.
-    span "t0:t1" (11-24): assets | stage | video for the moments of that stretch of ONE chapter only."""
+def run_flow3d_job(book: Path, stage: str, chapter: str | None = None) -> int:
+    """`bookcaster plan` as the book's job: each chapter planned from the text (tools/flow3d.py plan; no GPU)."""
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import flow3d
     log = _logger(book)
     chapters = [chapter] if chapter else [f.stem for f in chapter_files(book) if final_path(book, f).exists()]
-    _set_status(book, state="running", step=f"3d {stage}" + (f" {span.replace(':', '-')} s" if span else ""),
-                chapters=len(chapters), done=0, outputs=[],
+    _set_status(book, state="running", step=f"3d {stage}", chapters=len(chapters), done=0, outputs=[],
                 started=time.strftime("%Y-%m-%d %H:%M"))
     outputs = []
     try:
-        if stage == "plan":                                   # stage 0: from the text (no animation)
-            for n, c in enumerate(chapters, 1):
-                r = flow3d.plan(book, c, log=log)
-                outputs.append(r["manifest"])
-                _set_status(book, done=n, outputs=outputs)
-            _set_status(book, state="done", step=f"3d plan finished: next `bookcaster assets {book.name}`",
-                        outputs=outputs, finished=time.strftime("%Y-%m-%d %H:%M"))
-            return 0
-        if stage == "assets":
-            r = flow3d.assets(book, chapter, log=log, gpu_on=gpu_on, gpu_off=gpu_off, span=span)
-            _set_status(book, state="done", step=f"3d assets: {len(r['pending'])} item(s) wait for review "
-                        f"(`bookcaster review {book.name}`)", finished=time.strftime("%Y-%m-%d %H:%M"))
-            return 0
         for n, c in enumerate(chapters, 1):
-            if stage == "stage":
-                flow3d.stage(book, c, log=log, span=span)
-            else:
-                resume = None
-                from . import animate
-                resume = animate._servers("down", log)        # LTX needs both cards (voice + music paused)
-                try:
-                    mp4 = flow3d.video(book, c, log=log, status=lambda **k: _set_status(book, **k), auto=auto,
-                                       jellyfin=jellyfin, keys_only=keys_only, span=span)
-                finally:
-                    animate._servers("up", log, resume)
-                if mp4 is None:                               # waiting for review / nothing ready: say so
-                    _set_status(book, state="waiting", step=f"3d {stage}: waiting (see the log: review, holds or blocked)",
-                                finished=time.strftime("%Y-%m-%d %H:%M"))
-                    return 2
-                outputs.append(str(mp4))
+            r = flow3d.plan(book, c, log=log)
+            outputs.append(r["manifest"])
             _set_status(book, done=n, outputs=outputs)
-    except SystemExit as exc:                                 # the preflight / a stage refused: say why
+    except SystemExit as exc:                                 # the plan refused: say why
         log(f"3d {stage} stopped: {exc}")
         _set_status(book, state="failed", step=f"3d {stage}: {exc}"[:300])
         return 1
@@ -2534,16 +2475,11 @@ def _span(a) -> str | None:
     return f"{_secs(a.t_from, 0.0)}:{_secs(a.t_to, 1e9)}" if (a.t_from or a.t_to) else None
 
 
-def _span_args(s, what: str) -> None:
-    s.add_argument("--from", dest="t_from", help=f"{what}: its start (seconds or m:ss; default 0)")
-    s.add_argument("--to", dest="t_to", help="its end (seconds or m:ss; default the chapter's end)")
-
-
 def start_job(book: Path, level: str = "music", music_only: bool = False,
               video_only: bool = False, storyboard: bool = False, sfx: bool = False,
               sfx_only: bool = False, flow3d: str | None = None, chapter: str | None = None,
               auto_approve: bool = False, jellyfin: bool = False, keys_only: bool = False,
-              span: str | None = None, guide: str | None = None, render: str | None = None,
+              span: str | None = None, render: str | None = None,
               review: str | None = None, rebuild: str | bool = False, place: str | None = None) -> None:
     from . import boxlease
     unit = unit_name(book)
@@ -2589,7 +2525,6 @@ def start_job(book: Path, level: str = "music", music_only: bool = False,
             (["--keys-only"] if keys_only else []) + (["--span", span] if span else []) + \
             (["--render", render] if render else []) + \
             (["--review", review] if review else []) + \
-            (["--guide", guide] if guide else []) + \
             (["--rebuild", rebuild if rebuild in REBUILD_REDO else "places"] if rebuild else []) + \
             (["--place", place] if place else [])
     r = subprocess.run(cmd, capture_output=True, text=True)
@@ -2699,13 +2634,6 @@ def set_book_flow(book: Path, flow: str | None) -> None:
         (book / "flow.txt").write_text(flow + "\n")
 
 
-# The 3D flow of October (figures shaped and staged outside the engine: `assets`, `stage`, `review`, `approve`, and
-# `video --flow mannequin`) is retired (11-25): the 3D flow is `video --flow 3d`, which plans, builds, stages and
-# keys in one job (tools/engine_flow.py). Its commands say so and start nothing.
-RETIRED_CMDS = ("assets", "stage", "review", "approve")
-RETIRED = ("{what} belongs to the 3D flow retired on 11-25 and starts nothing. The 3D flow is one command now: "
-           "bookcaster video <book> --flow 3d [--chapter N] [--from T --to T] [--keys-only]")
-
 # --- CLI ------------------------------------------------------------------------
 
 def main(argv: list[str] | None = None) -> int:
@@ -2812,14 +2740,13 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("book")
     s.add_argument("--level", choices=LEVELS[2:], default="pictures",
                    help="pictures (stills, default) | moments (+ animated key moments) | animated")
-    s.add_argument("--flow", choices=["2d", "3d", "mannequin", "shots"], default=None,
+    s.add_argument("--flow", choices=["2d", "3d", "shots"], default=None,
                    help="default 3d. shots: the director splits the narration into 2-5 s shots of one action each -> one opening "
                         "picture per shot (LoRAs + the place, no 3D) -> LTX two-stage for action (two takes), pipelined; "
                         "3d: the same shots, each staged in the 3D engine (a figure per person made from their sheet, "
-                        "a set per place) and its still redrawn into the opening picture -> the same LTX render; "
-                        "mannequin: retired")
-    s.add_argument("--from", dest="t_from", help="mannequin, shots, 3d: the stretch's start (seconds or m:ss; default 0)")
-    s.add_argument("--to", dest="t_to", help="mannequin, shots, 3d: the stretch's end (seconds or m:ss; default the "
+                        "a set per place) and its still redrawn into the opening picture -> the same LTX render")
+    s.add_argument("--from", dest="t_from", help="shots, 3d: the stretch's start (seconds or m:ss; default 0)")
+    s.add_argument("--to", dest="t_to", help="shots, 3d: the stretch's end (seconds or m:ss; default the "
                    "chapter's end)")
     s.add_argument("--render", default=None, help="shots: direct the whole --from/--to stretch but draw, render and "
                    "assemble only this window, e.g. 1:06-2:06 (10-27 user: a minute per learning cycle)")
@@ -2841,10 +2768,6 @@ def main(argv: list[str] | None = None) -> int:
                         "again in it and their keys drawn again. A place's drawing is kept through every rebuild; "
                         "`--rebuild sheet` draws it again too")
     s.add_argument("--place", help="3d, with --rebuild: only the place whose name holds these words")
-    s.add_argument("--guide", choices=["depth", "full", "pins"],
-                   help="mannequin: how a landing action's staging steers its clip - depth (the staged depth video, "
-                        "light), full (the depth video at full strength), pins (start/hit/end keys drawn on the staging)")
-    # the full-3D stages (tools/flow3d.py): each resumable, cached under work/video/
     s = sub.add_parser("song", help="make a song (audio + lyrics) into a one-chapter book for the shot flow's music video "
                        "(vocals separated, lyric lines timed); then `bookcaster video <dir> --level animated`")
     s.add_argument("dir", help="the song's book folder (made if missing)")
@@ -2861,31 +2784,6 @@ def main(argv: list[str] | None = None) -> int:
     s = sub.add_parser("plan", help="3d stage 0: plan a chapter from the text (pictures, looks, moments, ref sheets)")
     s.add_argument("book")
     s.add_argument("--chapter", required=True)
-    # 10-27: `assets <book>` started a 35-min GPU job (servers paused) on a shots-flow book; now it lists, --do builds
-    s = sub.add_parser("assets", help="3d: list what the book's 3D models would be (no --do), or build them "
-                                      "(--do: background job, both cards)")
-    s.add_argument("book")
-    s.add_argument("--chapter")
-    s.add_argument("--do", action="store_true", help="build them (a background job on both cards)")
-    s.add_argument("--flow", choices=["3d", "mannequin"], help="the book's video flow is this (set once; the 3D "
-                   "assets are only for the 3d / mannequin flows)")
-    s.add_argument("--plan-only", action="store_true", help="(the default) plan and list, no GPU")
-    _span_args(s, "only what the moments of this stretch of --chapter use (people, LoRAs, props, places)")
-    s = sub.add_parser("stage", help="3d: list (no --do) or stage (--do: background job) every scene of a chapter")
-    s.add_argument("book")
-    s.add_argument("--chapter", required=True)
-    s.add_argument("--do", action="store_true", help="stage them (a background job)")
-    s.add_argument("--flow", choices=["3d", "mannequin"], help="the book's video flow is this (set once)")
-    s.add_argument("--plan-only", action="store_true", help="(the default)")
-    _span_args(s, "only the moments of this stretch of the chapter")
-    s = sub.add_parser("review", help="3d: the QA sheets to look at and what still waits for approval")
-    s.add_argument("book")
-    s.add_argument("--chapter")
-    s = sub.add_parser("approve", help="3d: approve assets/scenes (names from `bookcaster review`)")
-    s.add_argument("book")
-    s.add_argument("items", nargs="*")
-    s.add_argument("--auto", action="store_true", help="approve whatever passed its automated checks")
-    s.add_argument("--reject", action="store_true")
     s = sub.add_parser("estimate", help="rough box time for each level")
     s.add_argument("book")
     s = sub.add_parser("pace", help="set or show the listening speed (1.25 = a quarter faster, pitch kept)")
@@ -2964,18 +2862,15 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--storyboard", action="store_true")
     s.add_argument("--sfx", action="store_true")
     s.add_argument("--sfx-only", action="store_true")
-    s.add_argument("--flow3d", choices=["plan", "assets", "stage", "video", "mannequin", "shots", "3d"], help="a full-3D stage (tools/flow3d.py)")
+    s.add_argument("--flow3d", choices=["plan", "shots", "3d"], help="the plan, or the shots / 3d flow's video")
     s.add_argument("--chapter")
     s.add_argument("--plan-only", action="store_true")
     s.add_argument("--auto-approve", action="store_true")
     s.add_argument("--jellyfin", action="store_true")
     s.add_argument("--keys-only", action="store_true")
-    s.add_argument("--guide")
     s.add_argument("--rebuild", nargs="?", const="places", choices=sorted(REBUILD_REDO))
     s.add_argument("--place")
     a = ap.parse_args(argv)
-    if a.cmd in RETIRED_CMDS or (a.cmd == "video" and a.flow == "mannequin"):
-        sys.exit(RETIRED.format(what=f"`bookcaster {a.cmd}`" + (" --flow mannequin" if a.cmd == "video" else "")))
     if a.cmd == "video" and a.flow is None:          # the 3D engine flow is the default (12-03 user); --flow 2d / shots ask
         a.flow = "3d"                                # for the older ones
 
@@ -3185,7 +3080,7 @@ def main(argv: list[str] | None = None) -> int:
                          f"({f0:g}-{f1:g} s), e.g. 1:06-2:06 or 288.4-303.4")
             render = f"{w0}:{w1}"
         set_book_flow(d, a.flow)
-        start_job(d, flow3d=a.flow, chapter=a.chapter or "1", span=span, keys_only=a.keys_only, guide=a.guide,
+        start_job(d, flow3d=a.flow, chapter=a.chapter or "1", span=span, keys_only=a.keys_only,
                   render=render, review=getattr(a, "review", None), rebuild=getattr(a, "rebuild", False),
                   place=getattr(a, "place", None))
         print(f"making the {a.flow}-flow {'keyframes (stops before the video; review sheet in out/)' if a.keys_only else 'video'} "
@@ -3205,41 +3100,7 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "plan":
         d = book_dir(a.book)
         start_job(d, flow3d="plan", chapter=a.chapter)
-        print(f"3d plan for {d.name} in the background — `bookcaster status {d.name}`, then `bookcaster assets {d.name}`")
-    elif a.cmd in ("assets", "stage"):
-        d = book_dir(a.book)
-        if a.flow:
-            set_book_flow(d, a.flow)
-        if a.do and a.plan_only:
-            sys.exit("--do builds, --plan-only lists: pick one")
-        span = _span(a)
-        if span and not a.chapter:
-            sys.exit("--from/--to is a stretch of one chapter: give --chapter")
-        if a.do and book_flow(d) not in ("3d", "mannequin"):
-            sys.exit(f"{d.name}'s videos use the {book_flow(d)} flow, which needs no 3D {a.cmd}: nothing started. To "
-                     f"build them for the 3D flow: bookcaster {a.cmd} {d.name} --do --flow 3d")
-        if not a.do:
-            sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-            import flow3d
-            with foreground(d, f"{a.cmd} (list)", gpu=False):
-                r = (flow3d.assets(d, a.chapter, plan_only=True, span=span) if a.cmd == "assets"
-                     else flow3d.stage(d, a.chapter, plan_only=True, span=span))
-            print("\n".join(r.get("blocked", [])) or json.dumps(r.get("pending", r.get("rc", {})), indent=1))
-            print(f"(a listing: nothing built. `bookcaster {a.cmd} {d.name} --do` builds them in a background job "
-                  "on both cards, pausing the voice and music servers)")
-        else:
-            start_job(d, flow3d=a.cmd, chapter=a.chapter, span=span)
-            print(f"3d {a.cmd} for {d.name}" + (f" ({a.t_from or '0'}-{a.t_to or 'end'})" if span else "")
-                  + f" in the background — `bookcaster status {d.name}`, then `bookcaster review {d.name}`")
-    elif a.cmd in ("review", "approve"):
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
-        import flow3d
-        d = book_dir(a.book)
-        if a.cmd == "review":
-            flow3d.review(d, a.chapter)
-        else:
-            done = flow3d.auto_approve(d) if a.auto else flow3d.approve(d, a.items, "rejected" if a.reject else "approved")
-            print(f"{'rejected' if a.reject else 'approved'}: {', '.join(done)}" if done else "nothing matched")
+        print(f"3d plan for {d.name} in the background — `bookcaster status {d.name}`")
     elif a.cmd == "video":
         d = book_dir(a.book)
         if not any(final_path(d, f).exists() for f in chapter_files(d)):
@@ -3363,13 +3224,12 @@ def main(argv: list[str] | None = None) -> int:
     elif a.cmd == "_job":
         def job():
             if a.flow3d in ("shots", "3d"):
-                return run_mannequin_job(Path(a.book), a.chapter, a.span, keys_only=a.keys_only, guide=a.guide,
+                return run_shots_job(Path(a.book), a.chapter, a.span, keys_only=a.keys_only,
                                          flow=a.flow3d, render=getattr(a, "render", None),
                                          review=getattr(a, "review", None), rebuild=getattr(a, "rebuild", False),
                                          place=getattr(a, "place", None))
             if a.flow3d:
-                return run_flow3d_job(Path(a.book), a.flow3d, a.chapter, auto=a.auto_approve, jellyfin=a.jellyfin,
-                                      keys_only=a.keys_only, span=a.span)
+                return run_flow3d_job(Path(a.book), a.flow3d, a.chapter)
             if a.storyboard:
                 return run_storyboard_job(Path(a.book))
             if a.sfx_only:

@@ -15,7 +15,7 @@ def check(name, ok, got=None):
         fails.append(name)
 
 check("person keys: Dr. = Doctor, folder = name", F.person_key("Dr. Watson") == F.person_key("Doctor Watson")
-      and MF._person_key("doctor_watson") == MF._person_key("Dr. Watson"))
+      and F.person_key("doctor_watson") == F.person_key("Dr. Watson"))
 with tempfile.TemporaryDirectory() as d:
     book = Path(d)
     vd = book / "work" / "video"

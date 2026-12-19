@@ -270,6 +270,3 @@ def main(spec_path, out_dir):
     (out / "skeleton.json").write_text(json.dumps(sk, indent=1))
     print(json.dumps(st))
 
-
-if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])

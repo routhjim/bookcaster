@@ -5,7 +5,7 @@ picture's own pixel frame, so the conform's 2D face tracking (done on the same p
         crop the head out of a reference picture and key its plain background to alpha (by the corner colour);
         rows below --cut-y are cleared, and below the neck line Y only the columns X0..X1 are kept (drops the
         collar and shoulders so the target is a head and neck). Pasting and keying only (numpy, milliseconds).
-    <image-to-3D>  head.png -> head.glb   (tools/blockout_shape.py, single view, on a locked card)
+    <image-to-3D>  head.png -> head.glb   (an image-to-3D model's mesh; the tool that made it here was removed 12-19)
     python head_target.py target head.glb head.png target.json [--forward +z|-z|+x|-x] [--faces N]
         mesh (Y up, as the image-to-3D model writes it) -> turned so the face looks at the viewer, scaled and
         placed so that its front projection covers the picture's keyed foreground (bounding boxes matched, the

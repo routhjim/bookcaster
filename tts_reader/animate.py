@@ -58,8 +58,8 @@ TALK_MIN_PER_S = float(os.environ.get("BOOKCASTER_TALK_MIN_PER_S", "0.73"))
 # "ltx" (10-20, default) = LTX-2.5 on both XTXs (tools/ltx_flow.py): LTX I2V from the checked keyframe; the staging
 # chain (motion -> blockout render -> keyframe -> Mode 2 depth 0.35) only with BOOKCASTER_LTX_STAGE=1
 ACTION_ENGINE = os.environ.get("BOOKCASTER_ACTION_ENGINE", "ltx")
-# talking shots: "infinitetalk" (run_infinitetalk.py, 10-17) or "a2v" (SkyReels A2V 19B: intermittent NaNs)
-# or "ltx" (10-20, default: LTX A2Vid, <= 5 s chunks, camera lock, face/age-checked first frame)
+# talking shots: "ltx" (10-20, default: LTX A2Vid, <= 5 s chunks, camera lock, face/age-checked first frame)
+# or "a2v" (SkyReels A2V 19B: intermittent NaNs)
 TALK_ENGINE = os.environ.get("BOOKCASTER_TALK_ENGINE", "ltx")
 if TALK_ENGINE == "ltx" and "BOOKCASTER_TALK_MIN_PER_S" not in os.environ:
     TALK_MIN_PER_S = 0.8          # ~190 s per <= 5 s chunk, one job on both cards (10-20 knight ch1)
@@ -67,9 +67,6 @@ if TALK_ENGINE == "ltx" and "BOOKCASTER_TALK_MIN_PER_S" not in os.environ:
 # S of the 4 steps dense (they set the composition: the clip keeps dense's picture); "0" = dense. 1:1
 # chosen by the user 10-18 over pure D1 (motion wandered: John left the frame) - step 17.3 -> ~19 s avg
 ACTION_SPARSE = os.environ.get("BOOKCASTER_ACTION_SPARSE", "1:1")
-# the same for InfiniteTalk's talking shots (the pinned motion frames stay global): 10-18 D1 window
-# 150 -> 113 s, lip shapes frame-for-frame with dense; 1:1 like the action shots
-TALK_SPARSE = os.environ.get("BOOKCASTER_TALK_SPARSE", "1:1")
 
 
 def _sparse_args(spec: str) -> list[str]:
@@ -84,7 +81,7 @@ ACTION_MIN_PER_CLIP = float(os.environ.get("BOOKCASTER_ACTION_MIN_PER_CLIP",
 ACTION_S = 5.0
 MOMENTS_TALK = int(os.environ.get("BOOKCASTER_MOMENTS_TALK", "4"))
 MOMENTS_ACTION = int(os.environ.get("BOOKCASTER_MOMENTS_ACTION", "4"))
-# InfiniteTalk's first window costs the same for 1 s as for 3 s; short lines ("You see it, Watson?")
+# a talking shot's first window costs the same for 1 s as for 3 s; short lines ("You see it, Watson?")
 # left as stills meant nobody's lips moved (user, 10-17)
 TALK_MIN_S, TALK_MAX_S = float(os.environ.get("BOOKCASTER_TALK_MIN_S", "1.0")), 30.0
 MIN_GAP_S = 2.0                        # a hole shorter than this keeps the still
@@ -2428,7 +2425,7 @@ def render(shots: list[dict], pics: list[dict], plan: dict, style: str, work: Pa
             _portraits(todo, by_id, plan, style, work, log)
         resume = _servers("down", log)
         if ACTION_ENGINE != "ltx" or TALK_ENGINE != "ltx":
-            igpu("vae", log)                    # talking shots' VAE and action shots' decode (Wan / InfiniteTalk)
+            igpu("vae", log)                    # talking shots' VAE and action shots' decode (Wan)
         started = True
         for s in [s for s in todo if s.get("mode") == "still" and s.get("still_image")]:
             _still_clip(s["still_image"], s["dur"], s["out"])
@@ -2767,27 +2764,10 @@ def _talk_jobs(todo: list[dict], audio: Path, work: Path) -> list[dict]:
 
 
 def _render_talks(jobs: list[dict], work: Path, bus: str, log) -> None:
-    """The talking shots not rendered yet, on one card (blocks). Both cards run
-    the same lists: run_infinitetalk.py claims a shot as it starts it.
-    InfiniteTalk on the 4-step I2V base (10-17): no NaN in any test, ~53 s of
-    render per second of speech; one speaker = "single" weights, a two-shot =
-    "multi" (listener silent). No expandable_segments: with it the XTX's first
-    VAE passes came out NaN."""
-    if TALK_ENGINE != "infinitetalk":         # run_a2v.py has no claims: bus 05 renders them all
-        if bus == "05":
-            _render_talks_a2v(jobs, work, log)
-        return
-    env = {"HIP_VISIBLE_DEVICES": _gpu(bus), "MIOPEN_FIND_MODE": "FAST", "OMP_NUM_THREADS": "8",
-           "IT_AUDIO_CFG": "1.0"}
-    for variant, group in (("single", [j for j in jobs if not j.get("bbox")]),
-                           ("multi", [j for j in jobs if j.get("bbox")])):
-        if not [j for j in group if not Path(j["out"]).exists()]:
-            continue
-        gf = work / "anim" / f"it-jobs-{variant}-{bus}.json"
-        gf.write_text(json.dumps(group, indent=1))
-        _scope(48, {**env, "IT_VARIANT": variant},
-               [str(SKYREELS_PY), "-I", "-X", "faulthandler", "-u", "run_infinitetalk.py", "--jobs", str(gf),
-                "--vae-server", str(VAE_SOCK), *_sparse_args(TALK_SPARSE)], work / "anim" / f"it-{bus}.log").wait()
+    """The talking shots not rendered yet (blocks): run_a2v.py has no claims, so bus 05 renders them all and the
+    other card's call returns at once."""
+    if bus == "05":
+        _render_talks_a2v(jobs, work, log)
 
 
 def _render_talks_a2v(jobs: list[dict], work: Path, log) -> None:

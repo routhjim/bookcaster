@@ -1,5 +1,5 @@
 """Pick the four multi-view inputs (front, left, back, right) from the orbit frames by their reconstructed azimuths
-and write RGBA cut-outs (full-resolution frame + its mask), plus a shape_mv.py runs file.
+and write RGBA cut-outs (full-resolution frame + its mask), plus a runs file for a multi-view shape model.
 
     python3 -I pick_views.py RECON_DIR OUT_DIR --front-clip c [--back-clip m] [--seeds 0 1]
 

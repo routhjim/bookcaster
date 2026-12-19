@@ -1,5 +1,5 @@
 """11-25: the 3D flow is one job: the director's plan (nothing drawn), its shots keyed in the engine, the shots flow's
-own render from those keys. The October 3D flow's commands are retired and start nothing."""
+own render from those keys. The October 3D flow's commands are gone."""
 import json, subprocess, sys, tempfile, types
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -127,16 +127,18 @@ BL.holder = lambda: {}
 check("a free box is anyone's", BL.mine_or_free())
 BL.holder, BL.held = real_holder, real_held
 
-# --- the retired commands --------------------------------------------------------------------------------------------
+# --- the October 3D flow's commands are gone (12-19): the parser knows none of them ------------------------------------
+import contextlib, io
 from tts_reader import bookcaster as BC
 for argv in (["assets", "orla", "--do"], ["stage", "orla", "--chapter", "1", "--do"], ["review", "orla"],
              ["approve", "orla"], ["video", "orla", "--flow", "mannequin"]):
+    what = f"`{argv[0]}{' --flow mannequin' if argv[0] == 'video' else ''}`"
     try:
-        BC.main(argv)
-        check(f"`{' '.join(argv[:1])}` is retired", False)
+        with contextlib.redirect_stderr(io.StringIO()):
+            BC.main(argv)
+        check(f"{what} is no command", False)
     except SystemExit as e:
-        check(f"`{argv[0]}{' --flow mannequin' if argv[0] == 'video' else ''}` starts nothing and names the one command",
-              "retired" in str(e.code) and "video <book> --flow 3d" in str(e.code), e.code)
+        check(f"{what} is no command: the parser refuses it and nothing starts", e.code == 2, e.code)
 
 print("all passed" if not fails else f"FAILED: {fails}")
 sys.exit(1 if fails else 0)

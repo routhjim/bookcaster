@@ -11,7 +11,7 @@ Everything that computes runs on a GPU; each step takes its card with `card.sh` 
 | 2 cameras | `../../../` lab `recon.py` (WorldMirror, `RECON_SIZE=672`, 36 frames, 15 GB) | XTX | per-frame cameras + depth in one world |
 | 3 masks | `masks_cams.py` | XTX / iGPU | colour key against a smooth 2-D background, AND above the reconstructed floor (drops shadows), dark interior patches filled where the geometry says subject; azimuth per frame |
 | 4 views | `pick_views.py` | - | front = most mirror-symmetric frame of the front clip, sides = front +- 90, back = front + 180, RGBA cut-outs; both left/right assignments as runs |
-| 5 shape | `shape_mv.py` (Hunyuan3D-2mv via `tools/blockout_shape.py`) | XTX | one load, several runs; marching cubes and decimation are CPU inside the model code (measured below) |
+| 5 shape | a multi-view image-to-3D model (the runner used here, `shape_mv.py` on Hunyuan3D-2mv, was removed 12-19) | XTX | one load, several runs; marching cubes and decimation are CPU inside the model code (measured below) |
 | 6 fit | `fit.py` | XTX | mesh -> recon world by soft point-splat silhouettes (yaw grid, then Adam; one global focal aspect; then per-frame camera corrections); writes the mesh and the cameras in the asset frame |
 | 7 UV + texels | `bl_prep.py` | XTX (Cycles) | smart UV, texel position / normal bakes |
 | 8 view positions | `bl_views.py` | XTX (Cycles) | per camera, the surface point at every pixel (1 spp, no filter) |

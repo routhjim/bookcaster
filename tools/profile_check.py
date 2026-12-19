@@ -64,6 +64,3 @@ def main() -> int:
     sys.stdout.write("\nJSON " + json.dumps({p: check(p, m) for p in sys.argv[1:]}) + "\n")
     return 0
 
-
-if __name__ == "__main__":
-    sys.exit(main())

@@ -100,7 +100,6 @@ def test_the_directors_calls_use_it_and_the_picture_calls_do_not():
     bc = (ROOT / "tts_reader" / "bookcaster.py").read_text()
     assert "video._look_at(LLM_URL, LLM_MODEL" in bc and "_look_at(DIRECTOR" not in bc
     assert "director_call" in (ROOT / "tools" / "plan_review.py").read_text()
-    assert (ROOT / "tools" / "mannequin_flow.py").read_text().count("BC.director_call(") == 2
     assert "BOOKCASTER_DIRECTOR_URL" in (ROOT / "README.md").read_text()
 
 
