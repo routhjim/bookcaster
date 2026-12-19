@@ -187,13 +187,16 @@ Rules:
   leaning back in a chair is sitting), "at" (where on the set: "in the armchair by the fire", "at the writing desk",
   "in bed"; where the passage itself says where someone is, "at" is that place in the passage's own words, and two
   people the passage puts in different parts of the place are never given the same one), "facing" (toward whom or
-  what) and "holds" (what is in their hands, or ""). [] for a thing alone.
+  what) and "holds" (what is in their hands in THIS shot, or ""). [] for a thing alone.
+- EMPTY HANDS: a thing is in someone's hands only in a shot whose action uses it, or where the passage itself says
+  they hold it. In every other shot their "holds" is "": what they used before stands or lies where they put it down,
+  named in "setting" when it is in the picture. Most people in most shots hold nothing.
 - "setting": one sentence for the rest of the OPENING picture: the things and light the shot needs, every object the
   action will use, set up for the action's first moment (his hand already at the drawer; a thing the action takes out
   is in sight or in an open drawer). Never a person's position or posture here (they are in "people"), nothing in mid-action, never
   writing, a title or a caption: the video model can't draw letters.
 - "action": what moves in the shot, in order, plain physical verbs, played through. Every effect names its source. A
-  change over time is written as visible steps. Say what the hands hold. Call each person by their NAME (the film
+  change over time is written as visible steps. Where a hand uses a thing, say which. Call each person by their NAME (the film
   turns each name into how they look and where they are in the picture), never "the man", "she" or "the other one"
   when more than one person is in the shot. No magic words (magic, enchanted, spell), no camera directions, no
   written words or titles. At most 50 words.
@@ -207,12 +210,12 @@ Rules:
 - ACTION SHOTS also give "moment": one sentence, the picture at the instant the action BEGINS, the movement already
   under way - not the calm before it: the moving part already in motion toward what it reaches, the thing it changes
   starting to change, the one it reaches already reacting. Name each
-  one; say what each holds and where any fire, light or blow comes from; someone sitting or lying stays so. Frame an
+  one; say what a hand holds where the action uses it, and where any fire, light or blow comes from; someone sitting or lying stays so. Frame an
   action "medium" or "close", "wide" only to show where everyone is.
 - HANDS ON A THING: when hands change a thing (bend, break, open, pour, write, strike metal, take a pulse), its
   shot is "close" on the hands and the thing as the change starts; the next shot, wider, shows what it did (the bent
   poker in his hand, the open box).
-- "state_end": how things stand at the END of the passage: what each one holds, each one's posture and where they
+- "state_end": how things stand at the END of the passage: what anyone is still using in their hands (else where it was put down), each one's posture and where they
   are, and any visible change to the place (a lamp lit, a door open, a letter on the table). Not their clothes: the
   wardrobe keeps those. Plain words, at most 80.
 Reply to each passage with JSON only: {{"state_end": "...", "shots": [{{"start": 0.0, "kind": "quiet", "place": "...", "framing": "...", "people": [{{"name": "...", "side": "left", "pose": "sitting", "at": "...", "facing": "...", "holds": ""}}], "setting": "...", "action": "...", "pose_end": {{"<name>": "sitting"}}}}, {{"start": 2.9, "kind": "action", "place": "...", "framing": "close", "people": [...], "setting": "...", "moment": "...", "action": "...", "pose_end": {{...}}}}, {{"start": 4.2, "kind": "talk", "speaker": "...", "listener": "...", "framing": "two"}}]}}"""
@@ -244,7 +247,7 @@ them. The song's own recording is the whole sound of the film; nobody speaks.
   starts when its line starts and runs to the line's end. Two talk shots never run back to back (another shot is
   between them), and the talk shots of a passage together take at most half of it.
 - A talk shot here ALSO gives "people" and "setting", as the other shots do: where {singer} is in that shot, in what
-  posture, holding what, and who is with them. Across the song the talk shots differ from one another: {singer} in
+  posture, and who is with them. Across the song the talk shots differ from one another: {singer} in
   different spots of the place, with different people, in different framings; never the same picture twice running.
 - Between the talk shots, cut to the others: singing along with the song in the choruses, or reacting to it.
 {beat}- A line marked ALL SING is sung by many voices together. Its talk shot is framed "group": {singer} with the others
@@ -256,7 +259,7 @@ them. The song's own recording is the whole sound of the film; nobody speaks.
 - A section heard again is never the same shots again: other angles, other people, the story moved on.
 - No two shots of the whole song show the same thing: every shot's action says something no shot before it said.
   The singer is one of the people there, not the only one: in every passage at least one shot is another person
-  of the scene alone, doing what the story gives THEM to do with what they hold, and over the song each of the
+  of the scene alone, doing what the story gives THEM to do, and over the song each of the
   scene's people gets shots of their own.
 - People move as the song goes on: at a new section say where each one is now (another spot of the place, nearer
   another person, at another thing), so the same person is not in the same spot from the first line to the last.
@@ -630,6 +633,8 @@ def _chain_hold(cx, s: dict) -> str:
     return _pose_hold(cx, dict(s, pose_held=held, pose_after=after))
 
 
+# 12-18: a singer whose key had empty hands gripped a rope by the clip's end (the talk words said nothing of things)
+NOTHING_NEW = " Nobody picks anything up, and no new thing comes into the picture."
 ONLY_HERE = " Only the {n} already in the picture {be} ever in it: nobody else comes into the picture."
 GROUP_OFF = re.compile(r"\b(?:the|two|both)\s+(?:other\s+)?(?:men|women|people|others|visitors|gentlemen|ladies)\b", re.I)
 
@@ -4085,7 +4090,7 @@ def _talk_prompt(R, cx, e: dict, here: str, s: dict | None = None) -> str:
     says = (f' {dict(his="He says", her="She says").get(pron, "They say")}, "{e["words"]}"'
             if e.get("words") else "")      # the line itself, as LTX's captions quote it (10-29)
     return (f"Static camera, the framing does not change. {who}{pos}, {look}{at}, speaks{emo} lips and jaw moving "
-            f"clearly in sync with {pron} voice.{says}{lst} No text anywhere in the picture.")
+            f"clearly in sync with {pron} voice.{says}{lst} No text anywhere in the picture.{NOTHING_NEW}")
 
 
 WHO_NOUN = r"\b(man|woman|boy|girl|child|lady|gentleman|creature|dragon|horse|dog|wolf|beast)\b"
@@ -6203,7 +6208,7 @@ def _sync_as_they_land(book: Path, R, L: Path, talk: list, stop, log=print, chec
                 c = L / "out" / f"{n}.mp4"
                 if not check or not c.exists():
                     continue
-                fa = _take_faults(c, shots[n][0].get("people"))
+                fa = _take_faults(c, shots[n][0].get("people")) + MF.new_thing_faults(c)
                 (L / "out" / f"{n}.judged").write_text(json.dumps({"take1": fa}))
                 if fa:                  # lean (10-28 user): counted as a defect to fix upstream, not re-rendered
                     _problem(book, log, f"{n}: talk clip defect {fa}")
