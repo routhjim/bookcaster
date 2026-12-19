@@ -27,7 +27,7 @@ check("... to within reach of every other", spread(pos, "abcd", got) <= 2 * FP.G
 check("... and not onto anyone", all(math.dist(got["a"], pos[k]) >= 0.5 for k in "bcd"), got)
 check("... the three who stood together stay", not set(got) & set("bcd"))
 # people within reach of each other: nobody moves (a shot the staging held as it was)
-near = {"a": [0.0, 0.0], "b": [3.0, 0.5], "c": [-2.0, 3.0], "d": [1.0, 3.5]}
+near = {"a": [0.0, 0.0], "b": [2.5, 0.5], "c": [-1.5, 2.5], "d": [1.0, 3.0]}
 check("a group within one view is left as it stands", FP.gather([["a", "b", "c", "d"]], near, set(), [], ROOM) == {})
 # someone seated far off stays seated: the others come to them
 got = FP.gather([["a", "b"]], {"a": [-5.0, 0.0], "b": [4.0, 0.0]}, {"b"}, [], ROOM)
@@ -50,4 +50,12 @@ check("nobody is gathered to a creature", FP.gather([["a", "x"]], bp, {"x"}, [],
 got = FP.gather([["b", "a", "x"]], {"a": [-6.0, 0.0], "b": [3.0, 0.0], "x": [5.0, 3.0]}, {"x"}, [], ROOM, beasts={"x": 2.0})
 check("who steps in keeps the creature's reach clear", list(got) == ["a"] and
       math.dist(got["a"], [5.0, 3.0]) >= 2.0 + FP.PERSON_GAP_M - 1e-6, got)
+# who only stands there steps in, a thing held idle before the chest or not; who acts stays
+check("someone holding a thing idle is at ease", FP.at_ease(FP.HOLD_POSE, None) and FP.at_ease(None, None))
+check("someone at an act is not", not FP.at_ease(FP.WORK_ACTIONS[0], None) and not FP.at_ease(None, FP.WORK_ACTIONS[0]))
+# two within reach of the one, on either side of them, but 6 m from each other: one of them steps in too
+got = FP.gather([["a", "b", "c"]], {"a": [0.0, 0.0], "b": [3.0, 0.0], "c": [-3.0, 0.0]}, set(), [], ROOM)
+p3 = {"a": [0.0, 0.0], "b": [3.0, 0.0], "c": [-3.0, 0.0], **got}
+check("no two of a shot's people are left out of each other's reach", got and spread(p3, "abc", {}) <= FP.GROUP_REACH_M, got)
+check("a player and one who raises a thing step in as well", FP.at_ease(FP.PLAY_ACTIONS[0]) and FP.at_ease(FP.RAISE_ACTIONS[0]))
 sys.exit(1 if fails else 0)

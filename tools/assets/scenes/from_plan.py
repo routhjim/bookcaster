@@ -798,6 +798,15 @@ GROUP_REACH_M = 4.5       # the people of one picture stand within this of one o
 GROUP_NEAR_M = (1.0, 2.6)   # ... and whoever steps in for it stops this far from that one
 
 
+def at_ease(*poses) -> bool:
+    """Whether someone of these start poses (the staging's choice, the pass's) only stands there: no pose of an act.
+    Holding a small thing up before the chest (HOLD_POSE) is standing there too: it is what an idle hand with a thing
+    does; so is playing an instrument or raising what is in the hand, done as well a step away (a pose at a thing or
+    a person, at work, a reach, a guard, is not). (Counted as an act, three of a shot's four people, each with a cup or a candle, stayed 8 m apart and only
+    the one with empty hands stepped in, 12-18.)"""
+    return not any(p in ACTION_NAMES and p != HOLD_POSE and p not in PLAY_ACTIONS + RAISE_ACTIONS for p in poses)
+
+
 def gather(shows: list, pos: dict, fixed: set, things: list, room: list, walls: bool = True, beasts=None) -> dict:
     """Where the people of a group of shots step to so that each shot's people are in one view: for every shot that
     shows two or more (shows: its people, the one it is about first), whoever stands further than GROUP_REACH_M from
@@ -818,8 +827,12 @@ def gather(shows: list, pos: dict, fixed: set, things: list, room: list, walls: 
         def far(a):
             return [k for k in who if k != a and math.dist(now[k], now[a]) > GROUP_REACH_M]
         a = min(who, key=lambda a: (len([k for k in far(a) if k in fixed]), len(far(a)), who.index(a)))
-        for k in sorted(far(a), key=lambda k: math.dist(now[k], now[a])):
-            if k in fixed:
+        def apart(k):                    # (how far from the furthest of the shot's others)
+            return max(math.dist(now[k], now[q]) for q in who if q != k)
+        # whoever is out of the one's reach, then whoever is still that far from another of them (two within reach
+        # of the one, on either side of them, stood 6 m apart)
+        for k in sorted(far(a), key=lambda k: math.dist(now[k], now[a])) + [k for k in who if k != a and k not in far(a)]:
+            if k in fixed or apart(k) <= GROUP_REACH_M:
                 continue
             m = free_mark(now[a], [now[q] + ([beasts[q]] if q in beasts else []) for q in now if q != k], things, room,
                           GROUP_NEAR_M, walls=walls)
@@ -2201,8 +2214,8 @@ def main():
         # the people of each shot within one view of each other (gather): after the work has placed its own
         pzs_ = cam0.get("_poses") or {}
         fixed_ = {kk for kk in chars if kk in crt or "work_at" in chars[kk] or kk in way or kk in reached
-                  or (st.get(kk) or {}).get("pose") != "standing" or pzs_.get(kk) in ACTION_NAMES
-                  or chars[kk].get("_pose_choice")}        # (only someone standing at ease steps in)
+                  or (st.get(kk) or {}).get("pose") != "standing"
+                  or not at_ease(chars[kk].get("_pose_choice"), pzs_.get(kk))}
         came = gather([c_.get("show") or [] for c_, _ in g if not c_.get("insert")],
                       {kk: way.get(kk, v_["position"]) for kk, v_ in chars.items()}, fixed_, things, room, walled,
                       {kk: crt[kk]["radius_m"] for kk in chars if kk in crt})
