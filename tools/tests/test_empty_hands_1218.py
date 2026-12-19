@@ -16,6 +16,8 @@ def check(name, ok, got=None):
 r = S.SHOT_RULES
 check("the director is told when a thing is in a hand", "EMPTY HANDS" in r and "only in a shot whose action uses it" in r)
 check("... and no longer to say what every hand holds", "Say what the hands hold" not in r and "say what each holds" not in r)
+# four people scattered over a deck (foreground table, back wall, far side): 8 of 11 wide shots lost someone
+check("a shot's people stand together", "ONE GROUP" in r and "one view holds them all" in r)
 check("the passage's end names only what is still in use", "what each one holds" not in r)
 check("a song's people are not shown by what they hold", "with what they hold" not in S.SONG_RULES
       and "holding what" not in S.SONG_RULES)
@@ -43,3 +45,4 @@ CH.vl_ask = fake("No")
 check("none: no fault", S.MF.new_thing_faults(mp4) == [])
 check("a clip that cannot be read is no fault", S.MF.new_thing_faults(d / "missing.mp4") == [])
 sys.exit(1 if fails else 0)
+
