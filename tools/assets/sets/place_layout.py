@@ -30,6 +30,7 @@ import math
 import random
 import re
 import sys
+import time
 from collections import deque
 from pathlib import Path
 
@@ -384,6 +385,45 @@ def same_thing(c: dict, p: dict, size_c=None, size_p=None, R: dict | None = None
     pr = picture_rules(R or {})
     big = max([max((size_c or [0, 0])[:2]), max((size_p or [0, 0])[:2])])
     return math.dist(c["at_xy"], p["at_xy"]) <= max(float(pr["double_m"]), float(pr["double_k"]) * big)
+
+
+# the words that end a thing's name in its look ("a tall wooden mast | with rope rigging"): a closed class of grammar
+_NAME_END = ("with", "of", "for", "in", "on", "at", "from", "by", "to", "over", "under", "against", "along", "near",
+             "beside", "into", "about", "above", "below", "behind", "between", "through", "upon")
+
+
+# the words that measure out things, whose name is the things' ("a set of doors", "a pile of crates")
+_MEASURES = ("set", "pair", "row", "pile", "stack", "heap", "collection", "group", "cluster", "bundle", "line",
+             "string", "couple", "number")
+
+
+def thing_names(p: dict) -> set:
+    """What sort of thing a piece is, for telling one spec's piece from another spec's words for the same thing:
+    its names. A piece of a kind of its own is that kind (its root: an armchair is a chair). A piece of a kind that
+    holds any thing (a landmark, a work piece) is named by its look: the last word before the name ends ("A sturdy
+    wooden table of dark oak" is a table, and of the kind "table" when that is a kind's word), and the word before
+    a last word in -ing ("mast rising from the deck": a mast). A measure of things is the things ("a set of wooden
+    doors": doors, the first of them said in the plural)."""
+    kind = p.get("kind")
+    if kind in PK and PK[kind].get("sized_by") != "longest":
+        return {_root(kind)}
+    raw = _words(re.split(r"[;,:.\u2014]", str(p.get("called") or p.get("look") or ""), maxsplit=1)[0])
+    ws = [noun_stem(w) for w in raw]
+    cut = next((i for i, w in enumerate(ws) if w in _NAME_END and i > 0), len(ws))
+    names = set(ws[max(0, cut - 2):cut] if ws[:cut] and ws[cut - 1].endswith("ing") else ws[cut - 1:cut])
+    if names & set(_MEASURES) and cut < len(ws) and ws[cut] == "of":
+        end = next((i for i in range(cut + 1, len(ws)) if ws[i] in _NAME_END), len(ws))
+        many = [ws[i] for i in range(cut + 1, end) if plural_noun(raw[i])]
+        names = set(many[:1] or ws[end - 1:end])
+    for k, d in PK.items():                 # (a kind's own word as the name: that kind)
+        if d.get("sized_by") != "longest" and names & {" ".join(_words(w)) for w in _kind_words(k)}:
+            names.add(_root(k))
+    return names
+
+
+def same_sort(a: dict, b: dict) -> bool:
+    """Whether two pieces are the same sort of thing: a name they share (thing_names)."""
+    return bool(thing_names(a) & thing_names(b))
 
 
 def row_spots(c: dict, n: int, sz, W: float, D: float, pr: dict, aisle: float = 0.0) -> list:
@@ -1692,8 +1732,13 @@ def solve_recover(spec: dict, records: dict | None = None, data: dict | None = N
     log, first = [], None
 
     def attempt(step: str, gave_up: str):
+        t0 = time.time()
         lay = solve(spec_k, records, data_k, seed, rules=R_k)
         log.append({"step": step, "gave_up": gave_up, "ok": lay["ok"], "unmet": list(lay["unmet"])})
+        # (said as it goes: a rung is minutes of search with nothing written, and nine of them in a row read as a
+        # job that had stopped, 12-20)
+        print(f"layout: {step} (gave up: {gave_up}): {'ok' if lay['ok'] else str(len(lay['unmet'])) + ' unmet'} "
+              f"in {time.time() - t0:.0f} s", file=sys.stderr, flush=True)
         return lay
 
     lay = attempt("as asked", "nothing")
@@ -1781,6 +1826,36 @@ def solve_recover(spec: dict, records: dict | None = None, data: dict | None = N
     else:
         lay["status"] = "unresolved"
         lay["reask"] = list(first["unmet"])          # the failures of the room as it was asked for
+    return lay
+
+
+def solve_once(spec: dict, records: dict, data: dict, memo: Path | None) -> dict:
+    """``solve_recover``, searched once for one room: the same spec, records and rules give the same layout (solve
+    is deterministic), so the answer is kept beside the set and read again while none of them, nor this code, has
+    changed. A place is built at several steps of one job and again by every job after it; each searched the same
+    room afresh (a deck: 97 minutes at one step, 37 at the next, 12-20)."""
+    import hashlib
+    import pickle
+    here = Path(__file__).resolve().parent
+    h = hashlib.sha256(json.dumps([spec, records, data], sort_keys=True, default=str).encode())
+    for f in ("place_layout.py", "place_cost.py", "layout_rules.json", "room_kinds.json", "../places/piece_kinds.json"):
+        h.update((here / f).read_bytes() if (here / f).exists() else b"")
+    key = h.hexdigest()
+    if memo is not None:
+        try:
+            was = pickle.loads(Path(memo).read_bytes())
+            if was.get("key") == key:
+                print("layout: as searched before for this same room", file=sys.stderr, flush=True)
+                return was["lay"]
+        except Exception:                           # (none yet, or of another version: searched)
+            pass
+    lay = solve_recover(spec, records, data)
+    if memo is not None:
+        try:
+            Path(memo).parent.mkdir(parents=True, exist_ok=True)
+            Path(memo).write_bytes(pickle.dumps({"key": key, "lay": lay}))
+        except Exception as e:
+            print(f"layout: not kept for the next build ({e})", file=sys.stderr)
     return lay
 
 

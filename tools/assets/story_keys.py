@@ -1206,25 +1206,40 @@ def keep_looks(before: dict, spec: dict) -> int:
 
 def keep_pieces(before: dict, spec: dict) -> list:
     """A place keeps the things it was built with when its spec is asked again for new shots (after keep_looks):
-    each piece of the spec before that the new one has not got (no piece with its look) is carried into it, named by
-    no phrase, unless it is far land (WP.far_off). Asked again when the song's shots were planned anew (12-11),
-    Savior's fields lost its animal pen and gate and was given one thing, a distant village; its world was planned
-    again round that and nothing of the fold its drawing has was left in its shots. A carried piece the drawing does
-    not show is left out by the set as any unnamed one is (place_build.left_unseen). -> the looks carried."""
+    each piece of the spec before that the new one has nothing of the same sort for (place_layout.same_sort) is
+    carried into it, named by no phrase, unless it is far land (WP.far_off). Asked again when the song's shots were
+    planned anew (12-11), Savior's fields lost its animal pen and gate and was given one thing, a distant village;
+    its world was planned again round that and nothing of the fold its drawing has was left in its shots. A carried
+    piece the drawing does not show is left out by the set as any unnamed one is (place_build.left_unseen).
+    -> the looks carried.
+
+    12-20: "has not got" was read off the look's words, and a spec asked again words every look anew: each new plan
+    carried the table, the benches, the masts and the doors of the plan before beside its own. A ship's deck stood
+    after five plans with 28 pieces, 18 of them carried - three masts, three tables, eight benches - and its layout
+    was searched for 97 minutes before a bench was dropped to make it fit. So: by the sort of thing. And of the
+    carried pieces of one sort, only those of one asking (``_kept_of``; before 12-20, those of one look): two
+    benches of the first plan stay two, the same bench of three plans is one."""
     if before.get("sheet", before).get("period_words") != spec.get("sheet", spec).get("period_words"):
         return []
     s = spec.get("sheet", spec)
     old = [p for p in (before.get("sheet", before).get("pieces") or []) if isinstance(p, dict) and p.get("look")]
     new = [p for p in (s.get("pieces") or []) if isinstance(p, dict)]
-    looks = {str(p.get("look")) for p in new}
+    own = list(new)
     sys.path.insert(0, str(HERE / "sets")) if str(HERE / "sets") not in sys.path else None
     import world_parts as _WP_
+    import place_layout as _PL_
     ids = [int(m.group(1)) for p in new for m in [re.fullmatch(r"p(\d+)", str(p.get("id") or ""))] if m]
-    nxt, out = max(ids, default=0) + 1, []
-    for o in old:
-        if str(o["look"]) in looks or _WP_.far_off(o):
+    nxt, out, took = max(ids, default=0) + 1, [], []
+    asked = str(before.get("sheet", before).get("_prompt_sha") or "")
+    of = lambda o: str(o.get("_kept_of") or o["look"]) if o.get("_kept") else ""     # ("": the last asking's own)
+    for o in sorted(old, key=lambda o: bool(o.get("_kept"))):                         # (the last asking's own first)
+        if _WP_.far_off(o) or any(_PL_.same_sort(o, p) for p in own):
             continue
-        new.append(dict(o, id=f"p{nxt}", phrases=[], _kept=True))
+        if any(_PL_.same_sort(o, t) and of(o) != of(t) for t in took):
+            continue
+        took.append(o)
+    for o in [o for o in old if any(o is t for t in took)]:                           # (in the spec's own order)
+        new.append(dict(o, id=f"p{nxt}", phrases=[], _kept=True, _kept_of=o.get("_kept_of") or asked))
         nxt += 1
         out.append(str(o["look"])[:40])
     if out:
