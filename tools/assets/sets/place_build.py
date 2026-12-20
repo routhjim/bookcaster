@@ -6046,7 +6046,9 @@ def build(spec: dict, set_id: str, library=None) -> tuple:
         relations=[r for r in spec.get("relations") or []
                    if not {r.get("a"), r.get("b"), r.get("c")} & {p["id"] for p in hung}],
         named_places={ph: v for ph, v in (spec.get("named_places") or {}).items() if v not in {p["id"] for p in hung}})
-    lay = L.solve_recover(floor_spec, rec, data)    # solve, then the ladder (never drops a piece the plan names)
+    # solve, then the ladder (never drops a piece the plan names); once for one room (L.solve_once)
+    import config as C
+    lay = L.solve_once(floor_spec, rec, data, Path(library or C.LIBRARY) / "set" / set_id / "layout_memo.pkl")
     # (a picture stage has no wall to hang anything on: whatever hangs there hangs on a post, however low)
     # (a world room has its walls, its shell's: what hangs, hangs on them, on no post)
     shell_ = any(p.get("kind") == "room" for p in (spec.get("_solid_world") or {}).get("parts") or [])
