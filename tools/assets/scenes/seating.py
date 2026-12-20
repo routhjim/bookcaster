@@ -30,6 +30,9 @@ FEET_TOL_M = 0.03
 EDGE_HIP_IN_M = 0.30          # on a bed's edge an adult's hips are this far in from the bed's side (the knees 0.12 m beyond it)
 EDGE_HIP_MIN_M = 0.13         # ... and never nearer the mattress's edge than this (check: "off the front edge")
 KNEE_AT_SEAT_M = 0.12         # knees no higher than this over the seat lie on it: feet that hang under them are right
+KNEE_CLEAR_M = 0.06           # a knee is this far beyond the seat's front edge, so the shin under it hangs clear of it
+HIP_FRONT_M = 0.12            # the hips are never nearer the seat's front edge than this (check: "off the front edge")
+KNEE_MOVE_MOST_M = 0.20       # a knee short of the edge by more than this is not mended by sitting further forward
 SEAT_WORDS = ("chair", "sofa", "settee", "stool", "bench", "seat")
 
 
@@ -311,8 +314,26 @@ def check(measured: dict, seat: dict, fitd: dict, place_x: float, scale: float =
         why.append(f"hips {hz:.2f} m, floating above the cushion ({b['seat_z_m']:.2f})")
     if hy + 0.10 > b["back_y_m"] + TOL_M:
         why.append(f"hips {hy:+.2f} m, into the back ({b['back_y_m']:+.2f})")
-    if hy < b["front_y_m"] + 0.12:
+    if hy < b["front_y_m"] + HIP_FRONT_M:
         why.append(f"hips {hy:+.2f} m, off the front edge ({b['front_y_m']:+.2f})")
+    # a knee still over the seat: the shin under it hangs down through the seat. On a deep seat, and on any open
+    # seat where the sitter is turned (turn_for: the knee on the side turned from swings back over the seat), the
+    # hips sat against the back leave it there (12-18: a man turned 30 degrees on a ship's bench 0.44 m deep had
+    # one knee 4 cm short of its front edge, and "his shins pass through the bench" in 13 of the deck's 57 shots;
+    # nothing moved him, the seat check looked at the hips alone). The hips come forward by what the knee lacks,
+    # as far as they may without leaving the seat.
+    kn = [to_seat(seat, j[k][:2]) + [j[k][2]] for k in ("calf_l", "calf_r") if k in j]
+    at_seat = [q[1] for q in kn if lo - TOL_M <= q[0] <= hi + TOL_M and q[2] <= b["seat_z_m"] + KNEE_AT_SEAT_M + 0.08]
+    over = [y for y in at_seat if y > b["front_y_m"] - KNEE_CLEAR_M]
+    # (how far the hips may still go back, or must come forward, for the rearmost knee to stand clear)
+    room_y = (b["front_y_m"] - KNEE_CLEAR_M) - max(at_seat) if at_seat else 1e9
+    if room_y < -KNEE_MOVE_MOST_M:
+        # (a seat far deeper than a thigh is long, a bench measured along its length: no place of the hips puts
+        # the knees past its edge; said, and the sitter is left where they are, not walked along the seat)
+        room_y = 1e9
+    if over:
+        why.append(f"a knee {max(over):+.2f} m, not past the seat's front edge ({b['front_y_m']:+.2f}): the shin "
+                   "hangs through the seat")
     feet = measured.get("feet_above_floor_m")
     # (feet that hang over a high seat's edge are as they should be: the knees lie at the seat, ue/pose.py
     # pose_seated; feet lifted with the knees up, or under the floor, are not)
@@ -320,7 +341,11 @@ def check(measured: dict, seat: dict, fitd: dict, place_x: float, scale: float =
     hang = bool(knees) and feet is not None and feet > 0 and max(knees) <= b["seat_z_m"] + KNEE_AT_SEAT_M
     if feet is not None and abs(feet) > FEET_TOL_M and not hang:
         why.append(f"feet {feet:+.2f} m off the floor")
-    err = [place_x - hx, hip_y(b, fitd, scale) - hy]
+    # (the hips' place in the seat's depth: against the back, but never so far back that a knee is over the seat,
+    # nor forward off its front edge)
+    ey = min(hip_y(b, fitd, scale) - hy, room_y)
+    ey = max(ey, min(0.0, (b["front_y_m"] + HIP_FRONT_M + 0.005) - hy))
+    err = [place_x - hx, ey]
     return {"ok": not why, "why": why, "hips_seat_frame": [round(hx, 3), round(hy, 3), round(hz, 3)],
             "error_m": [round(e, 3) for e in err]}
 
