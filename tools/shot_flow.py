@@ -2276,6 +2276,29 @@ def staged_lost(sd: Path, pa: float, pb: float) -> list:
     return sorted(set(out))
 
 
+def _talk_voices(shots: list, sec: float, lines: list, cast: list) -> int:
+    """A talk shot's speaker is a fact of the sound, not a thing to ask for: the one whose line the shot sits on
+    (12-20, a song's chorus: 13 of 23 sung shots came with "speaker" blank - "ALL SING" - and each was thrown out for
+    a filler of the first of the cast alone). Where the shot names nobody, or someone silent then, and exactly one
+    voice is heard in it, that voice is its speaker. Returns how many were set."""
+    try:
+        st = [float(s.get("start")) for s in shots]
+    except (TypeError, ValueError):
+        return 0
+    n = 0
+    for s, a_, b in zip(shots, st, st[1:] + [sec]):
+        if s.get("kind") != "talk" or b <= a_:
+            continue
+        heard = {}
+        for x0, x1, w in lines:
+            if w in cast and min(b, x1) - max(a_, x0) >= 0.6 * min(b - a_, x1 - x0) > 0:
+                heard[w] = heard.get(w, 0.0) + min(b, x1) - max(a_, x0)
+        if len(heard) == 1 and MF._cast_name(s.get("speaker"), cast, []) not in heard:
+            s["speaker"] = next(iter(heard))
+            n += 1
+    return n
+
+
 def _shot_faults(a: dict, cast: list, sec: float, lines: list, places=()) -> list:
     """The director's passage answer against the rules: starts in order, lengths, talk shots on their own speaker's
     line, and the one-shot checks (_faults) on the rest."""
@@ -3073,6 +3096,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                     if x.get("action"):
                         x["action"] = unname(str(x["action"]), cast, dress, x["who"])
             a["shots"] = [x for x in a["shots"] if isinstance(x, dict)]
+            _talk_voices(a["shots"], sec, quotes, cast)
             ends_ = boundary_runs(a["shots"], *edge)
             faults = _shot_faults(a, cast, sec, quotes, RGB.places() + [home] + others) + _repeats(a, pics_before, pics_scene) + (
                 _song_faults(a["shots"], sec) + _song_repeats(a["shots"], song_shown, a["_said"]) if song else []) + [
