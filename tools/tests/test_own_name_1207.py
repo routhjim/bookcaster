@@ -13,6 +13,8 @@ assert N({"kind": "landmark", "look": "Lamp post; iron"}) == "lamp post"
 assert N({"kind": "lantern", "look": "Oil lamp: small, open clay dish with a wick"}) == "oil lamp"
 assert N({"kind": "bench", "look": "Bench: a simple seat"}) == ""                 # (its kind's own name)
 assert N({"kind": "cradle", "look": "manger, a rectangular wooden feeding trough"}) == ""       # (no colon: its look)
-assert N({"kind": "work_piece", "look": "a long low thing of many words that names nothing at all, grey"}) == ""
+# (12-20: a name ends where the look goes on to describe the thing - "of", "with" - so only what comes before counts)
+assert N({"kind": "work_piece", "look": "a long low thing of many words that names nothing at all, grey"}) == "long low thing"
+assert N({"kind": "work_piece", "look": "a long low grey battered heavy old weathered thing, grey"}) == ""
 assert N({"kind": "work_piece", "look": "x", "called": "the anvil"}) == "the anvil" and N({"kind": "work_piece"}) == ""
 print("ok a piece's own name")

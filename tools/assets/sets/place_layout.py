@@ -260,6 +260,16 @@ def _words(s) -> list:
     return [t for t in re.sub(r"[^a-z0-9 ]+", " ", str(s or "").lower().replace("-", " ")).split() if t]
 
 
+# the words that end a thing's name in its look ("a tall wooden mast | with rope rigging"): a closed class of grammar
+_NAME_END = ("with", "of", "for", "in", "on", "at", "from", "by", "to", "over", "under", "against", "along", "near",
+             "beside", "into", "about", "above", "below", "behind", "between", "through", "upon")
+
+
+# the words that measure out things, whose name is the things' ("a set of doors", "a pile of crates")
+_MEASURES = ("set", "pair", "row", "pile", "stack", "heap", "collection", "group", "cluster", "bundle", "line",
+             "string", "couple", "number")
+
+
 def own_name(p: dict) -> str:
     """What a piece is called in a picture's words: what the story or the picture's judge calls it; else, of a kind
     that holds any thing (a work piece, a landmark), the name its look begins with; of any other kind, the name its
@@ -271,10 +281,21 @@ def own_name(p: dict) -> str:
     look, kind = str(p.get("look") or "").strip(), str(p.get("kind") or "").replace("_", " ")
     m = re.match(r"[^,:;.]+", look)
     head = re.sub(r"^(?:a|an|the) ", "", " ".join(_words(m.group(0))) if m else "")
+    if kind in ("work piece", "landmark"):
+        # the name ends where the look goes on to say what it has or is made of ("Tall wooden mast | with rope
+        # rigging and blocks"): read to the comma, that was eight words, no name, and the mast was "the landmark"
+        # in every picture's words (9 of a deck's pieces, 12-20)
+        hw = head.split()
+        cut = next((i for i, w in enumerate(hw) if i > 0 and (w in _NAME_END or (
+            w.endswith("ing") and hw[i + 1:i + 2] and hw[i + 1] in ("a", "an", "the", "its")))), len(hw))
+        if hw[cut - 1:cut] and hw[cut - 1] in _MEASURES and hw[cut:cut + 1] == ["of"]:
+            # (a measure of things is named with them: "set of wooden doors", not "set")
+            end = next((i for i in range(cut + 1, len(hw)) if hw[i] in _NAME_END), len(hw))
+            cut = next((i + 1 for i in range(cut + 1, end) if plural_noun(hw[i])), end)
+        head = " ".join(hw[:cut])
+        return head if head and len(head.split()) <= 6 else ""
     if not head or len(head.split()) > 5:
         return ""
-    if kind in ("work piece", "landmark"):
-        return head
     colon = look[m.end():m.end() + 1] == ":"
     return head if colon and not set(kind.split()) & set(head.split()) else ""
 
@@ -385,16 +406,6 @@ def same_thing(c: dict, p: dict, size_c=None, size_p=None, R: dict | None = None
     pr = picture_rules(R or {})
     big = max([max((size_c or [0, 0])[:2]), max((size_p or [0, 0])[:2])])
     return math.dist(c["at_xy"], p["at_xy"]) <= max(float(pr["double_m"]), float(pr["double_k"]) * big)
-
-
-# the words that end a thing's name in its look ("a tall wooden mast | with rope rigging"): a closed class of grammar
-_NAME_END = ("with", "of", "for", "in", "on", "at", "from", "by", "to", "over", "under", "against", "along", "near",
-             "beside", "into", "about", "above", "below", "behind", "between", "through", "upon")
-
-
-# the words that measure out things, whose name is the things' ("a set of doors", "a pile of crates")
-_MEASURES = ("set", "pair", "row", "pile", "stack", "heap", "collection", "group", "cluster", "bundle", "line",
-             "string", "couple", "number")
 
 
 def thing_names(p: dict) -> set:

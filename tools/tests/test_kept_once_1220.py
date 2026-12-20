@@ -54,6 +54,14 @@ SK.keep_pieces(n2, n3)
 check("two benches of one asking stay two, plan after plan", sum(p["kind"] == "bench" for p in n3["pieces"]) == 2,
       n3["pieces"])
 
+# a thing of a kind that holds any thing has the name its look begins with, ended where the look describes it
+N = lambda look: L.own_name({"kind": "landmark", "look": look})
+check("the mast is named, not 'the landmark'", N("Tall wooden mast with rope rigging and blocks, standing upright")
+      == "tall wooden mast" and N("Storage shed of rough split-plank timber walls") == "storage shed", N("x"))
+check("a measure of things is named with them", N("A set of wooden doors set in the ship's after structure, dark")
+      == "set of wooden doors", N("A set of wooden doors set in the ship's after structure, dark"))
+check("a short name is as it was", N("Animal pen, of rough poles") == "animal pen" and N("Bell post: tall") == "bell post")
+
 calls = []
 real = L.solve_recover
 L.solve_recover = lambda *a, **k: calls.append(1) or {"ok": True, "n": len(calls)}
