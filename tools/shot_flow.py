@@ -267,6 +267,21 @@ them. The song's own recording is the whole sound of the film; nobody speaks.
   scene's people gets shots of their own.
 - People move as the song goes on: at a new section say where each one is now (another spot of the place, nearer
   another person, at another thing), so the same person is not in the same spot from the first line to the last.
+- ONLY WHAT THE PICTURE HOLDS: the film plays every shot forward from its opening picture and can move only what
+  that picture shows; whatever else an action names, the film makes up on the spot, in any shape and any clothes.
+  So an action is done by the people in "people", with what is already in their hands in "holds" and the fixed
+  things of the place they stand at, and by nothing and nobody else: nobody arrives, walks in or gathers round,
+  and nothing is brought out, unwrapped, uncovered or picked up that the opening picture does not already show in
+  a hand. A thing a hand will use is in that hand, in "holds", when the shot opens. The unnamed people around them
+  stay where they stand and are never what the action is about: at most they sway, clap or sing where they are.
+- FEW THINGS, WITH JUDGEMENT: over the whole song only the few things the lyrics themselves name or the story turns
+  on are ever in a hand, each of them one person's own; never a new thing for a new shot, and never a thing only
+  because a hand is free. EMPTY HANDS above stands: a thing used once is in a hand only in the shot that uses it.
+  But a thing someone carries through a stretch of the song (what they play, what they light the way with) is in
+  their "holds" in every shot of that stretch they are in, the talk shots too: it is never in a hand in one shot,
+  gone in the next and back in the third. Most of what people do in a song they do with empty hands: a look, a
+  turn of the head, a step toward someone in the picture, a hand on a shoulder, an embrace, a nod, clapping,
+  swaying, singing.
 """
 # (a song's breakdown only, so no book's cached breakdown is asked again: 11-08, the cabin was "Ship Deck (inside)")
 SIDES_RULE = (" A new place's \"(inside)\" or \"(outside)\" only ever means the inside or the outside of the SAME "
@@ -2377,7 +2392,8 @@ def _song_faults(shots: list, sec: float) -> list:
     return out
 
 
-SONG_ASK_REV = "2"           # 2 (11-28): history of kept answers only, the server keeps it, no try that mends nothing
+SONG_ASK_REV = "3"           # 3 (12-21): a song's shots move only what their opening picture holds, few things in hands
+#                              and kept (SONG_RULES); 2 (11-28): history of kept answers only, the server keeps it
 SHOWN_MOST = 80              # the list of a song's shots so far the director reads: its last so many
 SONG_SAME = 0.82             # two action lines this alike (difflib) are the same shot again
 

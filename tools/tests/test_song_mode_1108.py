@@ -56,7 +56,7 @@ check("the book's passage header is what song mode replaces",
 src = inspect.getsource(SF.direct)
 check("song mode adds its rules to the director's", "SONG_RULES.format(singer=" in src and "SINGS" in src)
 check("the song rules are general (no quoted examples: only the answer's own field names)",
-      '"' not in re.sub(r'"(talk|people|setting|group|beat)"', "", SF.SONG_RULES), SF.SONG_RULES)
+      '"' not in re.sub(r'"(talk|people|setting|group|beat|holds)"', "", SF.SONG_RULES), SF.SONG_RULES)
 check("a song's talk shots are staged by the director, varied across the song",
       'gives "people" and "setting"' in SF.SONG_RULES and "never the same picture twice running" in SF.SONG_RULES)
 src_d = inspect.getsource(SF.direct)
@@ -214,5 +214,17 @@ check("the lip-sync checker skips beat clips; the cut trims their lead-in", 'not
       inspect.getsource(SF._sync_as_they_land) and 'if s.get("beat") and s.get("kind") != "talk"' in inspect.getsource(SF.assemble))
 check("the separation keeps the percussion stem beside the vocals", '"drums"' in S2._SEP_RUN and
       'drums.wav' in inspect.getsource(S2.separate))
+# 12-21 user, after looking at a song's film: "things still appear out of nowhere ... the director needs to use more
+# judgement about props, and when they are or aren't in people's hands" (an action that named a table the crew gather
+# at, a crowd singing along, a parcel opened: the film made each up on the spot, a laid table with strangers at it)
+check("a song's action moves only what its opening picture holds",
+      "ONLY WHAT THE PICTURE HOLDS" in SF.SONG_RULES and "nobody arrives, walks in or gathers round" in SF.SONG_RULES
+      and 'in that hand, in "holds", when the shot opens' in SF.SONG_RULES)
+check("... its crowd stays where it stands", "stay where they stand and are never what the action is about" in SF.SONG_RULES)
+check("a song has few things in hands, chosen with judgement, and a carried one is kept through its stretch",
+      "FEW THINGS, WITH JUDGEMENT" in SF.SONG_RULES and "never a new thing for a new shot" in SF.SONG_RULES
+      and "EMPTY HANDS above stands" in SF.SONG_RULES and "gone in the next and back in the third" in SF.SONG_RULES)
+check("the songs are asked again", SF.SONG_ASK_REV == "3")
+
 print(json.dumps({"fails": fails}))
 sys.exit(1 if fails else 0)
