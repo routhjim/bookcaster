@@ -19,6 +19,7 @@ Stdlib only (Pillow optional for the sheet).
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -142,6 +143,20 @@ def key_light(set_spec_path, ev=None) -> dict | None:
         return None
     ev = float(ev if ev is not None else ss.get("exposure_ev100") or 5.0)
     return {"toward_sun": sun["toward_sun"], "lux": round(max(float(sun.get("lux") or 0), KEY_LUX_EV * 2 ** ev), 1)}
+
+
+def crowd_of(set_spec_path) -> list:
+    """The set's own crowd, the standing figures its builder put on the free floor (place_build.with_crowd): each
+    one's name in the level, where it stands and which way it faces. The editor job stands them where each still's
+    camera looks (crowd_marks.py)."""
+    try:
+        s = json.loads(Path(set_spec_path).read_text())
+    except (OSError, ValueError):
+        return []
+    return [{"name": t["name"], "position": list(t["position"][:2]), "facing": list(t.get("facing") or [0, -1]),
+             "asset": t.get("asset")}
+            for t in (s.get("fixtures") or []) + (s.get("props") or [])
+            if re.fullmatch(r"bystander(_\d+)?", str(t.get("name") or "")) and t.get("position")]
 
 
 def fixture_params(c: dict, pr: dict) -> dict:
@@ -331,6 +346,7 @@ def resolve(spec, cams_wanted=None):
         if bp.get("pose"):
             chars[key]["body_pose"] = dict(bp, params=aim_params(fixture_params(c, bp.get("params") or {})))
     kl = key_light(lib / "set" / spec["set"] / "spec.json", spec.get("exposure_ev100"))
+    crowd = crowd_of(lib / "set" / spec["set"] / "spec.json") if any(c.get("crowd") for c in cams) else []
     return proj, {**({"key_light": kl} if kl else {}), "carried": carried, "id": spec["id"], "level": st["level"], "res": spec.get("res", [1152, 640]),
                   "char_tools": str(CHAR_TOOLS), "set_tools": str(SET_TOOLS), "bp_deps": bp_deps,
                   "characters": chars, "figures": figs, "cameras": cams, "lights": S.lights,
@@ -338,7 +354,8 @@ def resolve(spec, cams_wanted=None):
                   "exposure_ev100": spec.get("exposure_ev100"), "warm_frames": spec.get("warm_frames", 150),
                   "settle_frames": spec.get("settle_frames", 60), "attach_tol_cm": spec.get("attach_tol_cm", 0.1),
                   "guides": bool(spec.get("guides", False)), "hide": list(spec.get("hide") or []),
-                  "interior": st.get("interior"), "room": st.get("size_m")}
+                  "interior": st.get("interior"), "room": st.get("size_m"),
+                  **({"crowd": crowd, "crowd_tools": str(HERE / "crowd_marks.py")} if crowd else {})}
 
 
 def contact_sheet(shots, out):

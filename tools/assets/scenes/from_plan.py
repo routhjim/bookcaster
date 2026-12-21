@@ -1827,6 +1827,9 @@ def main():
                # the people the plan lists for the shot: anyone else present stays out of its frame (speakers.py)
                "listed": sorted(set(listed + must)) if listed else None,
                "shot_kind": sh.get("kind"),
+               # (the plan has the place's crowd in this shot: its figures are stood where the camera looks,
+               # crowd_marks.py)
+               **({"crowd": True} if sh.get("crowd") else {}),
                # (a shot directed by hand: the maker's words for it go to the key's drawing, said first)
                **({"moment": str(sh["moment"]), "directed": True} if sh.get("_directed") and sh.get("moment") else {})}
         # action shots in a row of the same people: each from another side (the same wide five times over, 11-17);
