@@ -1,8 +1,10 @@
 """A place built as a solid world: a world plan's parts -> the set spec's structure, lights and solids.
 
 A world plan (`world/1`) names the big things of a place by kind, real size and position; every kind here turns
-into plain solids (boxes, slabs, poles, balls) at that size. Structure and scale only: the drawing step paints the
-surfaces, so a part carries a colour and a material name and no detail. Nothing here is a picture, so the place
+into plain solids (boxes, slabs, poles, balls) at that size. Structure and scale: the drawing step paints the
+surfaces, so a part carries a colour and a material name; what a surface is BUILT of where the people stand by it (a
+rail's planks, posts and cap, a hull's strakes, a mast's parts and rigging) is built, since the drawing keeps a
+built thing as the engine frame has it and drew a slab as a slab (12-21). Nothing here is a picture, so the place
 looks right from every side and a camera may stand anywhere.
 
     {"schema": "world/1", "stage_m": [W, D, H], "ground": [...], "parts": [...], "lights": [...]}
@@ -134,7 +136,7 @@ def surfaces_words(structure: list, stage_m, changed=()) -> str:
     hx, hy = float(stage_m[0]) / 2 + SURFACES_NEAR_M, float(stage_m[1]) / 2 + SURFACES_NEAR_M
     seen = {}
     for e in structure:
-        m, b, s = str(e.get("material") or ""), e.get("base"), e.get("size_m")
+        m, b, s = str(e.get("material") or ""), e.get("base"), e.get("whole_m") or e.get("size_m")
         if e.get("kind") != "box" or m not in MATERIAL_WORDS or not b or not s:
             continue
         if abs(b[0]) - s[0] / 2 > hx or abs(b[1]) - s[1] / 2 > hy:        # (wholly off the stage and its edge)
@@ -240,13 +242,52 @@ def deck(o, p):
     o.box(p["name"], f(0, 0, -th), [sx, sy, th], p.get("material", "planks"), yaw, solid=False)
     h = p.get("rail_m") or 0.0
     if h:
-        t, gone = 0.15, set(p.get("rail_open") or [])
+        t, gone = RAIL_THICK_M, set(p.get("rail_open") or [])
         for side, (x, y, lx, ly) in {"north": (0, sy / 2, sx, t), "south": (0, -sy / 2, sx, t),
                                      "east": (sx / 2, 0, t, sy), "west": (-sx / 2, 0, t, sy)}.items():
             if side not in gone:
-                o.box(f"{p['name']}_rail_{side}", f(x, y), [lx, ly, h], p.get("rail_material", "timber"), yaw)
+                _bulwark(o, f"{p['name']}_rail_{side}", f, yaw, x, y, lx, ly, h, p.get("rail_material", "timber"))
                 ux, uy = (lx / 2, 0.0) if lx >= ly else (0.0, ly / 2)
                 o.rails.append((f(x - ux, y - uy, h), f(x + ux, y + uy, h)))
+
+
+RAIL_THICK_M = 0.15        # a deck's rail from its outer face to its posts' inner one
+RAIL_PLANK_M = 0.2         # about how high one plank of it is
+RAIL_POST_M = 1.1          # about how far apart its posts stand
+RAIL_CAP_M = (0.22, 0.07)  # its cap: how wide, how thick
+RAIL_LAP_M = 0.015         # every other plank stands this far out of the face: the seams are seen as shadow lines
+
+
+def _bulwark(o, name, f, yaw, x, y, lx, ly, h, mat):
+    """A deck's rail as it is built: planks one over another on posts that stand inboard, under a cap. As one slab
+    of one colour, 20 m long and 1 m high, it read as a painted board and no picture drew planks on it (12-21).
+    Every part goes by the rail's name and carries the whole's size ("whole_m": surfaces_words)."""
+    along_x = lx >= ly
+    ln = lx if along_x else ly
+    inb = -1.0 if (y if along_x else x) > 0 else 1.0       # toward the deck's middle
+    whole = [round(lx, 3), round(ly, 3), round(h, 3)]
+
+    def part(u, v, z, su, sv, sz):                         # u along the rail, v across it (inboard +)
+        cx, cy = (x + u, y + inb * v) if along_x else (x + inb * v, y + u)
+        o.box(name, f(cx, cy, z), [su, sv, sz] if along_x else [sv, su, sz], mat, yaw, solid=False)
+        o.structure[-1]["whole_m"] = whole
+
+    capw, caph = RAIL_CAP_M
+    body = max(h - caph, 0.05)
+    n = max(1, round(body / RAIL_PLANK_M))
+    skin = RAIL_THICK_M * 0.45
+    for i in range(n):
+        lap = RAIL_LAP_M if i % 2 else 0.0
+        part(0.0, -(RAIL_THICK_M - skin) / 2 - lap / 2, body * i / n, ln, skin + lap, body / n)
+    posts = max(2, round(ln / RAIL_POST_M) + 1)
+    pw = RAIL_THICK_M - skin
+    for i in range(posts):
+        u = -ln / 2 + pw / 2 + (ln - pw) * i / (posts - 1)
+        part(u, skin / 2, 0.0, pw, pw, body)
+    part(0.0, 0.0, body, ln, capw, caph)
+    c = f(x, y)                                            # (one solid for the whole of it, as the slab was)
+    o.solids.append([round(c[0], 3), round(c[1], 3), round(lx / 2, 3), round(ly / 2, 3), round(c[2], 3),
+                     round(c[2] + h, 3), round(yaw % 360, 2)])
 
 
 def _panes(o, name, f, yaw, x, y, z, sz, shadow=True):
@@ -329,39 +370,118 @@ def building(o, p):
         o.box(f"{n}_door", f(x, y, 0), sz, "timber", yaw, solid=False)
 
 
+HULL_BOW_SLICES = 12       # the slices a bow narrows in (in 5 it read as a flight of steps)
+HULL_STRAKE_M = 0.6        # every so far down a hull's side a strake of its planking stands out of it
+HULL_STRAKE_OUT_M = 0.03   # ... this far, and this high:
+HULL_STRAKE_HIGH_M = 0.3
+HULL_WALE_M = (0.22, 0.07) # the rubbing strake under the deck line: how high, how far out
+
+
+def _strakes(o, name, f, yaw, x, wide, long_, Dp, m):
+    """The planking's lines on one length of a hull: a wale under the deck line and a strake every so far down."""
+    wh, wo = HULL_WALE_M
+    o.box(name, f(x, 0, -0.1 - wh), [long_, wide + 2 * wo, wh], m, yaw, solid=False)
+    z = -0.1 - wh - HULL_STRAKE_M
+    while z - HULL_STRAKE_HIGH_M > -Dp:
+        o.box(name, f(x, 0, z - HULL_STRAKE_HIGH_M), [long_, wide + 2 * HULL_STRAKE_OUT_M, HULL_STRAKE_HIGH_M], m,
+              yaw, solid=False)
+        z -= HULL_STRAKE_M
+
+
 def hull(o, p):
-    """A ship's body, its deck line at "at"'s height: a straight middle and a bow that narrows, pointed at +x."""
+    """A ship's body, its deck line at "at"'s height: a straight middle and a bow that narrows, pointed at +x; its
+    planking's strakes stand out of its sides (a smooth black slab read as a wall, 12-21)."""
     f, yaw = _local(p)
     L, B, Dp = p["length_m"], p["beam_m"], p.get("depth_m", 4.0)
     m = p.get("material", "tarred_timber")
     mid = L * 0.7
     o.box(p["name"], f(-(L - mid) / 2, 0, -Dp), [mid, B, Dp - 0.05], m, yaw, solid=False)
-    bow, n_ = L - mid, 5
+    _strakes(o, p["name"], f, yaw, -(L - mid) / 2, B, mid, Dp, m)
+    bow, n_ = L - mid, HULL_BOW_SLICES
     for i in range(n_):                                     # (the bow in slices, each narrower)
         x0 = -L / 2 + mid + bow * i / n_
-        wd = B * (1 - ((i + 0.5) / n_) ** 1.6)
-        o.box(f"{p['name']}_bow", f(x0 + bow / n_ / 2, 0, -Dp), [bow / n_, max(wd, 0.4), Dp - 0.05], m, yaw,
-              solid=False)
+        wd = max(B * (1 - ((i + 0.5) / n_) ** 1.6), 0.4)
+        o.box(f"{p['name']}_bow", f(x0 + bow / n_ / 2, 0, -Dp), [bow / n_, wd, Dp - 0.05], m, yaw, solid=False)
+        _strakes(o, f"{p['name']}_bow", f, yaw, x0 + bow / n_ / 2, wd, bow / n_, Dp, m)
+
+
+MAST_PARTS = ((0.0, 0.46, 1.0), (0.42, 0.76, 0.72), (0.72, 1.0, 0.48))   # from, to (of its height), how thick
+MAST_PARTS_LOW = ((0.0, 0.64, 1.0), (0.6, 1.0, 0.66))                    # ... of a mast no higher than MAST_LOW_M
+MAST_LOW_M = 10.0
+MAST_HOOP_M = 1.5          # an iron hoop every so far up the lower mast
+SHROUDS = 4                # the shrouds on each side of a mast, their feet this far apart along the rail:
+SHROUD_FOOT_M = 0.55
+RATLINE_M = 0.45           # the rungs across them, this far apart
 
 
 def mast(o, p):
+    """A mast as it is made: a lower mast, a topmast and a topgallant, each thinner and stepped before the head of
+    the one under it, a top where the first two meet, iron hoops, yards thinner at their arms, and with "shrouds"
+    [half the beam, the rail's height] the shrouds to each rail with their ratlines. One pole of one thickness
+    from deck to truck read as a pipe (12-21)."""
     f, yaw = _local(p)
     H, d = p["height_m"], p.get("diameter_m", 0.5)
-    n = p["name"]
-    o.pole(n, f(0, 0, 0), f(0, 0, H), d, p.get("material", "timber"))
+    n, m = p["name"], p.get("material", "timber")
+    parts = MAST_PARTS if H > MAST_LOW_M else MAST_PARTS_LOW
+    x = 0.0
+    for i, (a, b, k) in enumerate(parts):
+        if i:
+            x += d * (parts[i - 1][2] + k) / 2          # (stepped before the one under it)
+        o.pole(n, f(x, 0, H * a), f(x, 0, H * b), round(d * k, 3), m)
+        if i:                                           # the cap that holds it to the head under it
+            o.box(n, f(x - d * k / 2, 0, H * parts[i - 1][1] - 0.12), [d * (parts[i - 1][2] + k) * 1.25, d * 1.3, 0.12],
+                  m, yaw, solid=False)
+    o.pole(n, f(0, 0, 0), f(0, 0, 0.2), round(d * 1.3, 3), m)                      # its collar at the deck
+    z = MAST_HOOP_M
+    while z < H * parts[0][1] - 0.5:
+        o.pole(f"{n}_hoop", f(0, 0, z), f(0, 0, z + 0.06), round(d * 1.06, 3), "iron")
+        z += MAST_HOOP_M
+    top_z = H * parts[1][0]
+    top_w = max(1.0, d * 3.2)
+    if H > MAST_LOW_M:
+        o.box(f"{n}_top", f(d * 0.4, 0, top_z), [top_w * 0.8, top_w, 0.08], m, yaw, solid=False)
+        for k in (-1, 1):                               # the crosstrees where the topgallant is stepped
+            o.box(f"{n}_top", f(x + k * d * 0.3, 0, H * parts[2][0]), [0.1, top_w * 0.7, 0.08], m, yaw, solid=False)
     a = _at(p)
     o.solids.append([round(a[0], 3), round(a[1], 3), d / 2, d / 2, round(a[2], 3), round(a[2] + H, 3), 0.0])
     for y_ in p.get("yards") or []:
         z, ln = y_["z_m"], y_["length_m"]
-        o.pole(f"{n}_yard", f(0, -ln / 2, z), f(0, ln / 2, z), 0.22, "timber")
+        yx = next(xx for (a_, b_, k_), xx in zip(parts, _mast_xs(parts, d)) if z <= H * b_ + 1e-6) + 0.2
+        o.pole(f"{n}_yard", f(yx, -ln / 4, z), f(yx, ln / 4, z), 0.22, "timber")
+        for k in (-1, 1):                               # (its arms thinner)
+            o.pole(f"{n}_yard", f(yx, k * ln / 4, z), f(yx, k * ln / 2, z), 0.15, "timber")
         if y_.get("sail") == "furled":
             # (a furled sail is a thin roll lashed under its yard: half a metre thick, it read as a white pipe, 12-15)
-            o.pole(f"{n}_sail", f(0, -ln * 0.46, z - 0.2), f(0, ln * 0.46, z - 0.2), FURLED_M, "canvas")
+            o.pole(f"{n}_sail", f(yx, -ln * 0.46, z - 0.2), f(yx, ln * 0.46, z - 0.2), FURLED_M, "canvas")
         elif y_.get("sail") == "set":
             dz = y_.get("drop_m", 5.0)
-            o.beam(f"{n}_sail", f(0.25, 0, z - 0.3), f(0.25, 0, z - 0.3 - dz), [ln * 0.92, 0.06], "canvas")
+            o.beam(f"{n}_sail", f(yx + 0.05, 0, z - 0.3), f(yx + 0.05, 0, z - 0.3 - dz), [ln * 0.92, 0.06], "canvas")
     for s in p.get("stays") or []:
-        o.pole(f"{n}_stay", f(0, 0, H * 0.92), list(s), 0.05, "rope")
+        o.pole(f"{n}_stay", f(x, 0, H * 0.92), list(s), 0.05, "rope")
+    sh = p.get("shrouds")
+    if sh and H > MAST_LOW_M:
+        hb, rz = float(sh[0]), float(sh[1])
+        for k in (-1, 1):
+            head = (d * 0.4, k * top_w / 2, top_z)
+            feet = [(-(i + 0.5) * SHROUD_FOOT_M, k * hb, rz) for i in range(SHROUDS)]
+            for ft in feet:
+                o.pole(f"{n}_shroud", f(*ft), f(*head), 0.04, "rope")
+            z = rz + 0.6
+            while z < top_z - 1.0:                      # a ratline from the first shroud to the last, at one height
+                t = (z - rz) / (top_z - rz)
+                ends = [tuple(ft[j] + (head[j] - ft[j]) * t for j in range(3)) for ft in (feet[0], feet[-1])]
+                o.pole(f"{n}_ratline", f(*ends[0]), f(*ends[1]), 0.025, "rope")
+                z += RATLINE_M
+
+
+def _mast_xs(parts, d) -> list:
+    """How far before the mast's foot each of its parts stands."""
+    xs, x = [], 0.0
+    for i, (_a, _b, k) in enumerate(parts):
+        if i:
+            x += d * (parts[i - 1][2] + k) / 2
+        xs.append(x)
+    return xs
 
 
 def pole(o, p):
@@ -1435,7 +1555,8 @@ def ship(o, p):
         yards = [{"z_m": round(mh * k, 2), "length_m": round(B * w, 2), "sail": sail}
                  for k, w in ((0.35, 2.0), (0.62, 1.5), (0.85, 1.0))][:3 if mh > 12 else 2 if mh > 6 else 1]
         mast(o, _sub(p, f, yaw, name=f"mast_{i + 1}", at=[mx, 0, mz], height_m=mh,
-                     diameter_m=round(max(0.15, mh / 45), 2), yards=yards,
+                     diameter_m=round(max(0.15, mh / 55), 2), yards=yards,
+                     shrouds=[B / 2, mz + (1.0 if L >= 8 else 0.5)],
                      stays=[[mx - 0.12 * L, B / 2, mz + 1.0], [mx - 0.12 * L, -B / 2, mz + 1.0],
                             [mx + 0.06 * L, B / 2, mz + 1.0], [mx + 0.06 * L, -B / 2, mz + 1.0]]))
     if L >= 10:
