@@ -323,6 +323,62 @@ def plan_angle(fwd, frm, to):
     return round(abs((a + 180) % 360 - 180), 1)
 
 
+CROWD_FOOT_M = 0.25      # a figure of the crowd stands where the floor is under it this far round its middle
+CROWD_FLOOR_M = 0.15     # ... at the height of the floor the shot's own people stand on, within this
+
+
+def stand_crowd(job, c, cs, res, subjects, CR, framing, moved, wild, displaced):
+    """One still's crowd (crowd_marks.marks): the set's standing figures moved to where this camera looks, those in
+    its way with nowhere to go hidden. Each moved figure is listed in `moved` and each hidden one in `wild`, which
+    the still's own end puts back; `displaced` holds them for the job's end, should the still fail first.
+    -> {"moved": [names], "hidden": [names], "stay": [names]}"""
+    CM = _load("scene_crowd_marks", job["crowd_tools"])
+    by = {b["name"]: b for b in job["crowd"]}
+    actors = {a.get_actor_label(): a for a in act.get_all_level_actors() if a.get_actor_label() in by}
+    crowd = [b for b in job["crowd"] if b["name"] in actors]
+    named = [list(v["measured"]["eye_xy"]) + [v["measured"]["eye_z"]] for v in subjects.values() if v.get("measured")]
+    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+    ignore = list(actors.values())
+    for pair in (CR.S.get("actors") or {}).values():
+        ignore.append(pair[0])
+        ignore += list((CR.S.get("followers") or {}).get(id(pair[0]), []))
+
+    def floor(x, y):
+        h = _hit(world, to_ue([x, y, 1.9]), to_ue([x, y, -0.5]), ignore)
+        return None if h is None or h[1] is None else h[1].z / 100.0
+    # (the floor the shot's people stand on, asked of the engine: where the meshes answer no line, every spot of
+    # the room is taken as floor)
+    z0 = floor(named[0][0], named[0][1]) if named else None
+    if z0 is not None and z0 > 1.0:          # (a thing over their head answered, not the floor)
+        z0 = None
+
+    def free(x, y):
+        return all(abs((floor(x + dx, y + dy) if floor(x + dx, y + dy) is not None else 99.0) - z0) <= CROWD_FLOOR_M
+                   for dx, dy in ((0, 0), (CROWD_FOOT_M, 0), (-CROWD_FOOT_M, 0), (0, CROWD_FOOT_M), (0, -CROWD_FOOT_M)))
+    of = [list(subjects[k]["measured"]["eye_xy"]) + [subjects[k]["measured"]["eye_z"]]
+          for k in (c.get("show") or [c.get("subject")]) if (subjects.get(k) or {}).get("measured")]
+    got = CM.marks(framing.project, cs, c["kind"], named, crowd, job["room"], res, free if z0 is not None else None,
+                   of or None)
+    for name, m in got["move"].items():
+        a_ = actors[name]
+        l0, r0 = a_.get_actor_location(), a_.get_actor_rotation()
+        f0 = by[name]["facing"]
+        turn = math.degrees(math.atan2(m["facing"][1], m["facing"][0]) - math.atan2(f0[1], f0[0]))
+        moved.append((a_, l0, r0))
+        displaced.append((a_, l0, r0))
+        a_.set_actor_location(unreal.Vector(m["position"][0] * 100.0, -m["position"][1] * 100.0, l0.z), False, False)
+        a_.set_actor_rotation(unreal.Rotator(r0.roll, r0.pitch, r0.yaw - turn), False)
+    for name in got["hide"]:
+        a_ = actors[name]
+        if not a_.is_hidden_ed():
+            displaced.append((a_, a_.get_actor_location(), a_.get_actor_rotation()))
+            a_.set_is_temporarily_hidden_in_editor(True)
+            a_.set_actor_hidden_in_game(True)
+            wild.append(a_)
+    return {"moved": sorted(got["move"]), "hidden": list(got["hide"]), "stay": list(got["stay"]),
+            "floor": z0 is not None}
+
+
 def truth(cs, subjects):
     """Per person, from the scene itself: the angle between where the head (and the body) faces and the camera."""
     out = {}
@@ -513,6 +569,7 @@ def _run(job, keep=False):
     res = job.get("res", [1152, 640])
     temp = []
     hidden = []
+    displaced = []       # (the crowd's figures stood elsewhere for a still: each put back, also when a still fails)
     post_old = None
     sun_old = None
     CR = None
@@ -1142,6 +1199,14 @@ def _run(job, keep=False):
                             turn = math.degrees(math.atan2(d_[1], d_[0]) - math.atan2(vw_["ahead"][1], vw_["ahead"][0]))
                             a_.set_actor_location(unreal.Vector(at_[0] * 100.0, -at_[1] * 100.0, l0.z), False, False)
                             a_.set_actor_rotation(unreal.Rotator(r0.roll, r0.pitch, r0.yaw - turn), False)
+                # the place's crowd in a shot the plan gives one: its figures stood where this camera looks, behind
+                # the people of the shot and to both sides of them (crowd_marks.py), and put back after the still
+                crowd_ = None
+                if c.get("crowd") and job.get("crowd") and job.get("room"):
+                    try:
+                        crowd_ = stand_crowd(job, c, cs, res, r["subjects"], CR, framing, moved, wild, displaced)
+                    except Exception:
+                        r["notes"].append(f"crowd of {c['name']}: " + traceback.format_exc()[-300:])
                 # what the people of this shot wear on the head or carry in a hand (from_plan's "carried"): each made
                 # object set on the head, sized to it, or gripped in its hand; those of other shots hidden
                 shown, glow_on = set(), set()
@@ -1359,6 +1424,8 @@ def _run(job, keep=False):
                                         "half_m": [round(e_.x / 100.0, 4), round(e_.y / 100.0, 4), round(e_.z / 100.0, 4)]})
                 shot = {"things": things_, "name": c["name"], "path": path, "guides": guides, "truth": truth(cs, r["subjects"]), "attach_ticks": shot_ticks, "kind": c["kind"], "camera": cs, "frame_check": chk, "others_check": everyone,
                         "attach": att, "still_s": round(time.time() - ts, 2), "t_s": round(time.time() - t0, 2)}
+                if crowd_ is not None:
+                    shot["crowd"] = crowd_
                 if not all(v["ok"] for v in att.values()):
                     shot["reject"] = "head detached from the body at capture"
                 r["shots"].append(shot)
@@ -1414,6 +1481,14 @@ def _run(job, keep=False):
                 pass
         for a in hidden:
             try:
+                a.set_is_temporarily_hidden_in_editor(False)
+                a.set_actor_hidden_in_game(False)
+            except Exception:
+                pass
+        for a, l0, r0 in displaced:
+            try:
+                a.set_actor_location(l0, False, False)
+                a.set_actor_rotation(r0, False)
                 a.set_is_temporarily_hidden_in_editor(False)
                 a.set_actor_hidden_in_game(False)
             except Exception:

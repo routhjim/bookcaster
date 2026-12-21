@@ -6269,6 +6269,11 @@ def main():
         spec = with_solids(spec, json.loads(Path(a[a.index("--solid-pieces") + 1]).read_text()))
     if "--emit" in a:                                  # the spec as it is built (after the concept check)
         Path(a[a.index("--emit") + 1]).write_text(json.dumps(spec, indent=1))
+        if "--write" not in a and "--models-out" not in a:
+            # (asked for the spec alone, the room is not laid out: every step that makes the place's pieces asks
+            # for it, up to eight times a place, and each one searched a whole layout nobody read, ten rungs of
+            # the ladder with the pieces not yet made: 97 minutes of one night's deck, 12-19)
+            return 0
     lib = Path(a[a.index("--library") + 1]) if "--library" in a else None
     if "--models-out" in a:
         # each piece the drawing shows with the model made for it: what img3d/sheet_fit.py stands in the drawing
