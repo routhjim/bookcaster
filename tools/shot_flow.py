@@ -274,6 +274,11 @@ them. The song's own recording is the whole sound of the film; nobody speaks.
   and nothing is brought out, unwrapped, uncovered or picked up that the opening picture does not already show in
   a hand. A thing a hand will use is in that hand, in "holds", when the shot opens. The unnamed people around them
   stay where they stand and are never what the action is about: at most they sway, clap or sing where they are.
+  The place holds its fixed things and nothing more: its tables, benches and shelves are bare, nothing lies or
+  stands on them waiting to be used, and "setting" names no thing for an action to take up (the rule above that
+  sets every object the action will use into "setting" does not hold in a song: here such a thing is in "holds"
+  or it is not in the shot). Every action is read against its opening picture before the film is made, and one
+  that needs what the picture does not show comes back to be written again.
 - FEW THINGS, WITH JUDGEMENT: over the whole song only the few things the lyrics themselves name or the story turns
   on are ever in a hand, each of them one person's own; never a new thing for a new shot, and never a thing only
   because a hand is free. EMPTY HANDS above stands: a thing used once is in a hand only in the shot that uses it.
@@ -2392,7 +2397,62 @@ def _song_faults(shots: list, sec: float) -> list:
     return out
 
 
-SONG_ASK_REV = "3"           # 3 (12-21): a song's shots move only what their opening picture holds, few things in hands
+HELD_ASK = """A film is made of each shot below by playing it forward from its opening picture. That picture shows only
+the people listed for the shot, what is in each one's hands, and the place's fixed things, standing bare: nothing lies
+or stands on them. Whatever else the action calls for, the film has to make up on the spot, and it comes out wrong.
+
+The place's fixed things: {room}
+
+{shots}
+
+For each shot, list what its action needs that its opening picture does not show:
+- a thing someone takes, lifts, opens, passes, eats, drinks, lights, plays or handles in any way that is not in that
+  same person's hands when the shot opens (a thing lying on a table or bench is not in the picture);
+- a person who is not listed and does something, or anyone arriving or coming into view;
+- the unnamed people around them moving from where they stand, or doing more than swaying, clapping or singing.
+These need nothing and are never listed: a look, a gesture, a step, a turn, an embrace or a touch among the listed
+people; anything done with what is in one's own hands; sitting on, leaning on, standing at or touching a fixed thing;
+pointing or looking at anything at all; the light, the weather, the sea.
+Answer with JSON only, every shot's number with its list, [] when the action needs nothing more:
+{{"1": [], "2": ["the candle picked up from the table"]}}"""
+
+
+def _song_held(shots: list, said: list, room: str, ask) -> list:
+    """A song's shots against their opening pictures (SONG_RULES, ONLY WHAT THE PICTURE HOLDS): one question of
+    every action at once, what it needs that the people, their hands and the place's fixed things do not give.
+    `ask`: a question -> the model's words. -> the faults, for the passage's re-ask. (12-22: under the rule alone 8
+    of a song's 26 actions still took a parcel, a candle, a teacup from a table or bench, or sent the crew to a
+    feast; the set held none of it and the video model made up the thing, with a laid table and guests around it.
+    No answer or no JSON: no faults, the plan goes on as before.)"""
+    rows = []
+    for i, x in enumerate(shots, 1):
+        act = str((said[i - 1] if i <= len(said) else x.get("action")) or "").strip()
+        ppl = "; ".join(f"{p_.get('name')} ({'holds ' + str(p_['holds']) if p_.get('holds') else 'empty hands'})"
+                        for p_ in x.get("people") or [] if isinstance(p_, dict) and p_.get("name"))
+        if act:
+            rows.append(f"Shot {i}. In the picture: {ppl or 'nobody'}. The action: {act}")
+    if not rows:
+        return []
+    m = re.search(r"\{.*\}", ask(HELD_ASK.format(room=room or "(as the place is described)",
+                                                 shots="\n".join(rows))) or "", re.S)
+    try:
+        got = json.loads(m.group(0)) if m else {}
+    except ValueError:
+        got = {}
+    out = []
+    for i in range(1, len(shots) + 1):
+        need = got.get(str(i)) if isinstance(got, dict) else None
+        need = [str(n_).strip() for n_ in need if str(n_).strip()] if isinstance(need, list) else []
+        if need:
+            out.append(f"shot {i}'s action {HELD_FAULT} ({'; '.join(need[:4])}): "
+                       "the film would make it up. Write an action the people in its \"people\" do with empty hands "
+                       "or with what is already in their own \"holds\", and name no such thing in its \"setting\"")
+    return out
+
+
+HELD_FAULT = "needs what its opening picture does not show"    # (_song_held's fault, as the passage's file keeps it)
+SONG_ASK_REV = "4"           # 4 (12-22): the place's furniture is bare, and every action is read against its opening
+#                              picture (_song_held); 3 (12-21): a song's shots move only what their opening picture holds, few things in hands
 #                              and kept (SONG_RULES); 2 (11-28): history of kept answers only, the server keeps it
 SHOWN_MOST = 80              # the list of a song's shots so far the director reads: its last so many
 SONG_SAME = 0.82             # two action lines this alike (difflib) are the same shot again
@@ -3136,6 +3196,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
         if hit or same_in:
             reply = got["reply"]
             a, faults, scr = process(reply)
+            faults += [f for f in got.get("faults") or [] if HELD_FAULT in f and song]   # (_song_held: asked once)
             new = [f for f in faults if f not in (got.get("faults") or [])]
             if new:         # 10-28: a rule added since (the desk shot's three verbs in one sentence) only logged on
                 hit = False     # a cached answer; the passage that breaks it now is asked again, the others replay
@@ -3171,6 +3232,12 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                                           prefix=1 + len(talk_))
                 log(f"  passage {pa:.1f} s: {cached} of the prompt's tokens cached")
                 a, faults, scr = process(reply)
+                if song and a.get("shots"):
+                    held_ = _song_held(a["shots"], a.get("_said") or [], hs.get("room") or "", lambda q_: _direct(
+                        log, [{"role": "user", "content": q_}], max_tokens=1500)[0])
+                    faults = faults + held_
+                else:
+                    held_ = []
                 if not a.get("shots") and (ASKED.get(threading.get_ident()) or {}).get("end") == "length" and try_ < 2:
                     # cut off before its answer (a server that ended it mid-thought): no answer is not the
                     # director having nothing to show. Asked again as it was; two such passages were filled with
@@ -3185,10 +3252,11 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                     # five of them the same answer word for word three times: 18 of the director's 27 calls)
                     log(f"  passage {pa:.1f} s: no fewer faults than the try before: not asked again")
                     if best_ and best_[0] < len(faults):
-                        reply = best_[1]
+                        reply, held_ = best_[1], best_[2]
                         a, faults, scr = process(reply)
+                        faults = faults + held_
                     break
-                best_ = (len(faults), reply)
+                best_ = (len(faults), reply, held_)
                 turn += [{"role": "assistant", "content": reply or ""},
                          {"role": "user", "content": "Your last answer broke the rules: " + "; ".join(faults) +
                           ". Write it again, the whole passage."}]
@@ -3197,6 +3265,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                                                                      [{"role": "user", "content": q_}], max_tokens=400)[0], named_in)
                 if r2:
                     a2, f2, s2 = process(r2)
+                    f2 = f2 + held_         # (what the opening picture lacks is not a sentence to mend)
                     if len(f2) < len(faults):
                         log(f"  passage {pa:.1f} s: mended {len(faults) - len(f2)} fault(s) one sentence at a time")
                         a, faults, scr, reply = a2, f2, s2, r2
@@ -3212,6 +3281,12 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                            for x, w_ in zip(a.get("shots") or [], said_ + [""] * 99)]
         if faults:
             _problem(book, log, f"passage {pa:.1f}-{pb:.1f} s: the director's shots still break the rules: {faults}")
+            for i_, x in enumerate(a.get("shots") or [], 1):
+                # (a song's action that still needs what its picture lacks after every try is not played: the shot
+                # holds as its opening picture, the people moving a little, rather than a thing made up in it)
+                if x.get("kind") != "talk" and any(f.startswith(f"shot {i_}'s action {HELD_FAULT}") for f in faults):
+                    log(f"  passage {pa:.1f} s: shot {i_} plays without its action ({str(x.get('action'))[:80]})")
+                    x.update(action="", kind="quiet")
             for x in a.get("shots") or []:      # what would contradict "people" in the picture leaves the setting
                 if x.get("kind") != "talk" and named_in(x.get("setting"), cast):
                     x["setting"] = " ".join(z for z in re.split(r"(?<=[.;])\s+", str(x["setting"]))
