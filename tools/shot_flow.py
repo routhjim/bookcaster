@@ -2411,7 +2411,8 @@ For each shot, list what its action needs that its opening picture does not show
 - a person who is not listed and does something, or anyone arriving or coming into view;
 - the unnamed people around them moving from where they stand, or doing more than swaying, clapping or singing.
 These need nothing and are never listed: a look, a gesture, a step, a turn, an embrace or a touch among the listed
-people; anything done with what is in one's own hands; sitting on, leaning on, standing at or touching a fixed thing;
+people; anything done with what is in one's own hands, which comes whole, with what belongs to it (a fiddle with its
+bow, a lantern with its flame, a cup with its drink); sitting on, leaning on, standing at or touching a fixed thing;
 pointing or looking at anything at all; the light, the weather, the sea.
 Answer with JSON only, every shot's number with its list, [] when the action needs nothing more:
 {{"1": [], "2": ["the candle picked up from the table"]}}"""
