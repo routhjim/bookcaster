@@ -224,7 +224,7 @@ check("... its crowd stays where it stands", "stay where they stand and are neve
 check("a song has few things in hands, chosen with judgement, and a carried one is kept through its stretch",
       "FEW THINGS, WITH JUDGEMENT" in SF.SONG_RULES and "never a new thing for a new shot" in SF.SONG_RULES
       and "EMPTY HANDS above stands" in SF.SONG_RULES and "gone in the next and back in the third" in SF.SONG_RULES)
-check("the songs are asked again", SF.SONG_ASK_REV == "3")
+check("the songs are asked again", SF.SONG_ASK_REV == "4")
 
 print(json.dumps({"fails": fails}))
 sys.exit(1 if fails else 0)
