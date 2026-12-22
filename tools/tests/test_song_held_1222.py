@@ -40,6 +40,8 @@ def test_rule_and_wiring():
     assert 'x.update(action="", kind="quiet")' in src   # still faulted: the shot holds as its picture
     assert "{room}" in SF.HELD_ASK and "{shots}" in SF.HELD_ASK
     SF.HELD_ASK.format(room="r", shots="s")             # (its braces are sound)
+    # (the first plan read with it lost "lifts the fiddle under his chin": the check wanted a bow in "holds" too)
+    assert "comes whole, with what belongs to it" in SF.HELD_ASK
 
 
 if __name__ == "__main__":
