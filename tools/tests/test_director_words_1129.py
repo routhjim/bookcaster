@@ -81,3 +81,16 @@ def test_a_picture_never_leaves_the_box(monkeypatch):
 def test_the_text_helpers_all_route():
     assert "director.words(ask, url, model" in (ROOT / "tts_reader" / "score.py").read_text()
     assert "director.words(ask, url, model" in (ROOT / "tools" / "shot_flow.py").read_text()
+
+
+def test_the_directors_server_gets_no_model_name(monkeypatch):
+    """12-23: the desktop serves several models and routes a request by what it holds, when none is named."""
+    monkeypatch.setenv("BOOKCASTER_DIRECTOR_URL", DIR)
+    monkeypatch.delenv("BOOKCASTER_DIRECTOR_MODEL", raising=False)
+    b = {"model": "small", "messages": []}
+    assert D.named(b, DIR) == {"messages": []} and b["model"] == "small"
+    assert D.named(b, BOX) == b                                   # the box's own model is named as it was
+    monkeypatch.setenv("BOOKCASTER_DIRECTOR_MODEL", "big")
+    assert D.named(dict(b, model="big"), DIR)["model"] == "big"   # a model set by hand is named
+    for f in ("tts_reader/score.py", "tools/shot_flow.py", "tts_reader/speakers.py"):
+        assert "director.named(" in (ROOT / f).read_text(), f

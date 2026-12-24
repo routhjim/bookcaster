@@ -539,7 +539,7 @@ def post_chat(url: str, body: dict, timeout: float) -> dict:
     if "image_url" in text or "base64," in text:
         return _post_chat(url, body, timeout)
     from . import director
-    return director.words(lambda u, m: _post_chat(u, dict(body, model=m), timeout), url, str(body.get("model") or ""),
+    return director.words(lambda u, m: _post_chat(u, director.named(dict(body, model=m), u), timeout), url, str(body.get("model") or ""),
                           len(text), int(body.get("max_tokens") or 0))
 
 

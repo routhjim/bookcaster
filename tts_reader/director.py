@@ -36,6 +36,17 @@ def server() -> tuple:
             os.environ.get("BOOKCASTER_DIRECTOR_MODEL", "").strip())
 
 
+def named(body: dict, url: str) -> dict:
+    """The request's body as `url` is to get it: one for the director's own server names no model unless
+    BOOKCASTER_DIRECTOR_MODEL names one. (12-23 user: "as long as you didn't specify the model, the desktop server
+    will route things correctly": it serves several models and picks by what a request holds; every request of
+    words went there under the box's model's name.)"""
+    durl, dmodel = server()
+    if durl and url == durl and not dmodel:
+        return {k: v for k, v in body.items() if k != "model"}
+    return body
+
+
 def _say(key: str, msg: str, log) -> None:
     if key not in _STATE["said"]:
         _STATE["said"].add(key)
