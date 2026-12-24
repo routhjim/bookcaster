@@ -2626,13 +2626,13 @@ def _action_pipeline(todo: list[dict], by_id: dict, plan: dict, style: str, work
     return procs
 
 
-STRATA_UP = Path(os.environ.get("BOOKCASTER_STRATA_UP", Path.home() / "strata-eval" / "strata-best-up.sh"))
+STRATA_UP = Path(os.environ.get("BOOKCASTER_STRATA_UP", Path(__file__).resolve().parents[1] / "tools" / "llm_up.sh"))
 STRATA_UNIT = "strata-eval"
 
 
 def igpu(tenant: str, log=print) -> None:
     """Give the iGPU to one tenant: "strata" (the language model: planning, and seeing pictures for the
-    keyframe checks; ~90 GB of the shared RAM) or "vae" (the VAE server the renders decode on). They
+    keyframe checks; the desktop's, else NemoChonk Nano here, tools/llm_switch.py) or "vae" (the VAE server the renders decode on). They
     can't share the memory, so a job does all its language-model work first and switches once (10-17)."""
     def active(u):
         return subprocess.run(["systemctl", "--user", "is-active", "-q", u]).returncode == 0
@@ -2643,13 +2643,16 @@ def igpu(tenant: str, log=print) -> None:
         from . import boxlease
         if not boxlease.mine_or_free():        # 10-27: the lease holder owns the iGPU
             raise RuntimeError(f"not starting the language model: {boxlease.who(boxlease.holder())} holds the box")
-        ch = sys.modules.get("characters")      # the loaded vision judge (10-24) can't share the iGPU with it
-        if ch is not None and hasattr(ch, "vl_close"):
-            ch.vl_close()
-        _vae_server("down", log)
-        _flush()
-        strata_room(log)
-        log("  starting the language model on the iGPU")
+        if desktop_answers():                   # 12-24: its requests go to the desktop, nothing is loaded here
+            log("  the language model: the desktop's")
+        else:
+            ch = sys.modules.get("characters")  # the loaded vision judge (10-24) can't share the iGPU with it
+            if ch is not None and hasattr(ch, "vl_close"):
+                ch.vl_close()
+            _vae_server("down", log)
+            _flush()
+            strata_room(log)
+            log("  the desktop's language model does not answer: loading NemoChonk Nano on this box")
         subprocess.run([str(STRATA_UP)], capture_output=True)
         from urllib.request import urlopen
         for _ in range(120):
@@ -2662,6 +2665,25 @@ def igpu(tenant: str, log=print) -> None:
     strata_down(log, "the renders need the iGPU's memory")
     _flush()
     _vae_server("up", log)
+
+
+def desktop_answers() -> bool:
+    """Is the desktop's language model (BOOKCASTER_DIRECTOR_URL) there? Asked twice: its first answer can be slow."""
+    url = os.environ.get("BOOKCASTER_DIRECTOR_URL", "").strip()
+    if not url:
+        return False
+    from urllib.error import HTTPError
+    from urllib.request import urlopen
+    for _ in range(2):
+        try:
+            with urlopen(url.rsplit("/chat/", 1)[0] + "/models", timeout=5):
+                return True
+        except HTTPError as e:                  # (busy with another caller: it is there)
+            if e.code in (429, 503):
+                return True
+        except OSError:
+            pass
+    return False
 
 
 def strata_up() -> bool:
@@ -2684,7 +2706,7 @@ def strata_down(log=print, why: str = "") -> bool:
 STRATA_STOP_WAIT_S = 5
 
 
-STRATA_NEED_GB = int(os.environ.get("STRATA_NEED_GB", "96"))       # fish_stack.sh's figure: ~90 GB pinned + margin
+STRATA_NEED_GB = int(os.environ.get("STRATA_NEED_GB", "62"))       # NemoChonk Nano: its 52 GB file + margin (tools/llm_switch.py)
 STRATA_ROOM_WAIT_S = int(os.environ.get("BOOKCASTER_STRATA_ROOM_WAIT", "600"))
 
 
@@ -2694,7 +2716,7 @@ def mem_avail_gb() -> int:
 
 
 def strata_room(log=print) -> None:
-    """Refuse to start the ~90 GB language model without the room for it (10-27: igpu("strata") skipped fish_stack's
+    """Refuse to start the box's own language model without the room for it (10-27: igpu("strata") skipped fish_stack's
     room check and started it beside LoRA training / Qwen; the box has OOM-crashed before). Waits up to
     STRATA_ROOM_WAIT_S for memory to come back (a finishing step frees it), then raises with the numbers."""
     t_end, said = time.time() + STRATA_ROOM_WAIT_S, 0.0

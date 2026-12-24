@@ -104,6 +104,7 @@ check("servers up: only what was asked (no --music for the voice server alone)",
       got == ["fish"] and any(c[-1] == "up" for c in calls) and not any("--music" in c for c in calls), calls)
 animate.mem_avail_gb = lambda: 40
 animate._vae_server = lambda action, log: False
+os.environ["BOOKCASTER_DIRECTOR_URL"] = ""         # (no desktop: the box's own model is asked for, 12-24)
 try:
     animate.igpu("strata", print)
     check("igpu(strata): refused without room for it", False)

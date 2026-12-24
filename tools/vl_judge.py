@@ -126,7 +126,7 @@ class Judge:
 
 class RemoteJudge:
     """The same questions asked of a vision model behind an OpenAI-style server (llama-server with --mmproj, or the
-    box's own Flash-Next with pictures on), chosen by VL_URL: the 8B boxed one of the study's two bookcases and gave
+    box's own NemoChonk Nano with pictures on), chosen by VL_URL: the 8B boxed one of the study's two bookcases and gave
     one box for the quarters' two beds (12-04). VL_THINK=1 lets the model think first (VL_THINK_TOKENS of room);
     otherwise thinking is off and answers are as short as the 8B's. A server that stops answering during a job is
     left for the next one of *rest*, and after the last the 8B answers (12-05)."""
@@ -246,7 +246,7 @@ def sees(url: str, wait: float | None = None) -> bool:
 
 def servers() -> list:
     """The vision servers to ask, best first: VL_URL (the larger model on another machine), then VL_FALLBACK_URL
-    (the box's own Flash-Next with pictures on, where it is up). After them the 8B."""
+    (the box's own NemoChonk Nano with pictures on, where it is up). After them the 8B."""
     out = []
     for k in ("VL_URL", "VL_FALLBACK_URL"):
         u = os.environ.get(k, "").strip().rstrip("/")

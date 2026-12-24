@@ -479,7 +479,7 @@ def warmth(png) -> float:
 GROUND_SHARE = 0.4               # a world in the open is measured by the lowest this much of its stills and its drawing
 LIGHT_OFF_EV = 0.3               # a set's still this many stops lighter or darker than its drawing is exposed again
 LIGHT_SHIFT_MOST = 3.0           # ... its exposure moved from the rules' by this much at most
-LLM_NEED_GB = 96                 # what the directing model needs free to start (tts_reader/animate.py STRATA_NEED_GB)
+LLM_NEED_GB = 62                 # what the directing model needs free to start (tts_reader/animate.py STRATA_NEED_GB)
 
 
 def split_even(rows: list, n: int) -> list:
@@ -914,7 +914,7 @@ def box_model_job(jid: str, logf: Path, cmds: list, must: bool = True, env: dict
     return line("igpu", "llm", jid, logf, ["bash", str(script)])
 
 
-BOX_VISION_URL = "http://127.0.0.1:18100"     # the box's own model (Flash-Next on the iGPU, started with pictures on)
+BOX_VISION_URL = "http://127.0.0.1:18100"     # the box's own model (NemoChonk Nano, through tools/llm_switch.py)
 _VISION_SAID: set = set()
 
 

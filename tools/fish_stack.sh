@@ -3,12 +3,12 @@
 # as memory-capped systemd user units.
 #
 #   tools/fish_stack.sh up [--music]    engine (:8891) + adapter (:5014) [+ ACE :8001]
-#   tools/fish_stack.sh up all          + ACE + Strata Flash-Next on the iGPU (:18100) and the
+#   tools/fish_stack.sh up all          + ACE + the language model (:18100, llm_up.sh) and the
 #                                       Claude Code proxy (:18080): the audiobook agent's stack
 #   tools/fish_stack.sh down [--music|all]
 #   tools/fish_stack.sh status
 #
-# Memory: Strata pins ~90 GiB of the shared RAM, so it starts LAST, after the
+# Memory: the box's own model pins ~55 GiB of the shared RAM, so it starts LAST, after the
 # GPU page pool is flushed (freed GPU pages otherwise sit in the kernel's pool
 # and look used); every server start first checks there is room for its load
 # peak and refuses instead of tipping the box into an OOM.
@@ -48,13 +48,13 @@ hip_index() {
 FISH_GPU=${FISH_GPU:-$(hip_index "${FISH_BUS:-05}")}
 ACE_GPU=${ACE_GPU:-$(hip_index "${ACE_BUS:-65}")}
 FISH_WARM_REF=${FISH_WARM_REF:-$HOME/.local/share/tts_reader/f5_voices/bob.wav}
-STRATA_UP=${STRATA_UP:-$HOME/strata-eval/strata-best-up.sh}
+STRATA_UP=${STRATA_UP:-$HERE/llm_up.sh}
 FLUSH=${FLUSH:-/usr/local/sbin/gpu-pool-flush}
 # GiB that must be free before each start (its load peak plus margin).
 FISH_NEED_GB=${FISH_NEED_GB:-12}
 # ACE-Step loads onto its card: 0.7 GB peak RSS measured (10-18); 16 refused it beside Strata at 15 GB free
 ACE_NEED_GB=${ACE_NEED_GB:-12}
-STRATA_NEED_GB=${STRATA_NEED_GB:-96}
+STRATA_NEED_GB=${STRATA_NEED_GB:-62}
 
 music=0; strata=0
 case "${2:-}" in
@@ -119,7 +119,7 @@ up() {
       # Last: after the voice/music load peaks are over.
       room_for "$STRATA_NEED_GB" "Strata" || return 1
       "$STRATA_UP" >/dev/null
-      wait_for http://127.0.0.1:18100/v1/models "Strata Flash-Next" strata-eval
+      wait_for http://127.0.0.1:18100/v1/models "language model" strata-eval
     fi
     systemctl --user start cc-streamproxy
     wait_for http://127.0.0.1:18080/health "Claude Code proxy" cc-streamproxy
