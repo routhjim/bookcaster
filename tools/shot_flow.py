@@ -6810,13 +6810,20 @@ def assemble(book: Path, stem: str, es: list, shots_by: dict, mix: Path, out: Pa
         log(f"!!! picture is {got} frames, the timeline {edge[-1]}: out of sync by {(got - edge[-1]) / FPS:+.2f} s")
     song = song_of(book)
     if song:                            # a music video: the picture on the song's own (lossless) recording, nothing added
-        return song_mux(Path(song["audio"]), vid, t0, edge[-1] / FPS, out, len(segs), log)
+        return song_mux(Path(song["audio"]), vid, t0, edge[-1] / FPS, out, len(segs), log,
+                        kept=Path(book) / "work" / "final" / f"{stem}.mp3")
     fx = effects_mix(book, stem, mix, spans, log, pauses)
     return MF.mux(book, stem, vid, t0, edge[-1] / FPS, fx, out, hits, len(segs), log, planned=fx == mix)
 
 
-def song_mux(audio: Path, vid: Path, t0: float, dur: float, out: Path, n: int, log=print) -> Path:
-    """The cut on the song's own recording from t0, untouched (no limiter, no mix), swapped in whole."""
+def song_mux(audio: Path, vid: Path, t0: float, dur: float, out: Path, n: int, log=print,
+             kept: Path | None = None) -> Path:
+    """The cut on the song's own recording from t0, untouched (no limiter, no mix), swapped in whole. A recording
+    that is gone from where it was given (12-24: an upload folder was cleared, and a two-hour render failed at its
+    last step) gives way to `kept`, the book's own copy of the whole song (work/final, 320k mp3; never work/<stem>.mp3, the vocal stem)."""
+    if not Path(audio).exists() and kept and Path(kept).exists():
+        log(f"!!! the song's recording is gone ({audio}): the cut is on the book's own copy ({Path(kept).name})")
+        audio = Path(kept)
     tmp = Path(out).with_name(f".{Path(out).stem}.{os.getpid()}{Path(out).suffix}")
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(vid), "-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i",
                     str(audio), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k",
