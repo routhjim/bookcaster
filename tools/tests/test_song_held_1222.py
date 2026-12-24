@@ -34,7 +34,7 @@ def test_no_answer_is_no_fault():
 def test_rule_and_wiring():
     src = Path(SF.__file__).read_text()
     assert "bare" in SF.SONG_RULES and "comes back to be written again" in SF.SONG_RULES
-    assert SF.SONG_ASK_REV == "4"
+    assert SF.SONG_ASK_REV == "5"
     assert "if song and a.get(\"shots\"):\n                    held_ = _song_held(" in src      # fresh answers only
     assert "if HELD_FAULT in f and song" in src         # a kept answer keeps what the check found, unasked
     assert 'x.update(action="", kind="quiet")' in src   # still faulted: the shot holds as its picture
