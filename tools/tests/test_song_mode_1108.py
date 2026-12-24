@@ -79,6 +79,9 @@ check("a talk clip of a song never quotes a [section] label", "\\[[^\\]]*\\]" in
 check("a song gets no sound effects and no narration pauses",
       "if not song:" in inspect.getsource(SF.run) and "if not song else []" in inspect.getsource(SF.run))
 check("the cut is muxed on the song's own recording", "song_mux(Path(song[\"audio\"])" in inspect.getsource(SF.assemble))
+check("a recording that is gone gives way to the book's own copy",
+      "kept=Path(book) / \"work\"" in inspect.getsource(SF.assemble)
+      and "not Path(audio).exists() and kept" in inspect.getsource(SF.song_mux))
 with tempfile.TemporaryDirectory() as d:     # word timing: a book as before; a song only matches its sung words
     b = Path(d)
     (b / "chapters").mkdir()
