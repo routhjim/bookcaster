@@ -34,14 +34,22 @@ def test_no_answer_is_no_fault():
 def test_rule_and_wiring():
     src = Path(SF.__file__).read_text()
     assert "bare" in SF.SONG_RULES and "comes back to be written again" in SF.SONG_RULES
-    assert SF.SONG_ASK_REV == "7"
+    assert SF.SONG_ASK_REV == "8"
     assert "if song and a.get(\"shots\"):\n                    held_ = _song_held(" in src      # fresh answers only
     assert "if HELD_FAULT in f and song" in src         # a kept answer keeps what the check found, unasked
     assert 'x.update(action="", kind="quiet")' in src   # still faulted: the shot holds as its picture
     assert "{room}" in SF.HELD_ASK and "{shots}" in SF.HELD_ASK
-    SF.HELD_ASK.format(room="r", shots="s")             # (its braces are sound)
+    SF.HELD_ASK.format(room="r", shots="s", before="b")             # (its braces are sound)
     # (the first plan read with it lost "lifts the fiddle under his chin": the check wanted a bow in "holds" too)
     assert "comes whole, with what belongs to it" in SF.HELD_ASK
+    # 12-24: the director decides where each held thing is; a thing put down earlier may be taken up again
+    assert "WHERE EACH THING IS, YOUR DECISION" in SF.SONG_RULES and "put away" in SF.SONG_RULES
+    assert "{before}" in SF.HELD_ASK and "before=state or hs.get(\"now\")" in src
+    seen2 = []
+    SF._song_held([{"action": "x", "setting": "The lantern stands on the bench.", "people": []}], ["takes it up"], "",
+                  lambda q: seen2.append(q) or "{}", before="the lantern is put down on the bench")
+    assert "Put down in the picture: The lantern stands on the bench." in seen2[0]
+    assert "How things stood before the first of these shots: the lantern is put down on the bench" in seen2[0]
 
 
 if __name__ == "__main__":

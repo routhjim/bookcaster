@@ -277,16 +277,30 @@ them. The song's own recording is the whole sound of the film; nobody speaks.
   The place holds its fixed things and nothing more: its tables, benches and shelves are bare, nothing lies or
   stands on them waiting to be used, and "setting" names no thing for an action to take up (the rule above that
   sets every object the action will use into "setting" does not hold in a song: here such a thing is in "holds"
-  or it is not in the shot). Every action is read against its opening picture before the film is made, and one
+  or it is not in the shot). The one thing that ever lies on them is a thing someone held in an earlier shot and
+  put down there (WHERE EACH THING IS, below). Every action is read against its opening picture before the film is made, and one
   that needs what the picture does not show comes back to be written again.
 - FEW THINGS, WITH JUDGEMENT: over the whole song only the few things the lyrics themselves name or the story turns
   on are ever in a hand, each of them one person's own; never a new thing for a new shot, and never a thing only
-  because a hand is free. EMPTY HANDS above stands: a thing used once is in a hand only in the shot that uses it.
-  But a thing someone carries through a stretch of the song (what they play, what they light the way with) is in
-  their "holds" in every shot of that stretch they are in, the talk shots too: it is never in a hand in one shot,
-  gone in the next and back in the third. Most of what people do in a song they do with empty hands: a look, a
-  turn of the head, a step toward someone in the picture, a hand on a shoulder, an embrace, a nod, clapping,
-  swaying, singing.
+  because a hand is free. Most of what people do in a song they do with empty hands: a look, a turn of the head, a
+  step toward someone in the picture, a hand on a shoulder, an embrace, a nod, clapping, swaying, singing.
+- WHERE EACH THING IS, YOUR DECISION: a song has no narrator to say that something was put down, so you direct every
+  thing that is ever in a hand, from the shot it first shows in to the song's last. Before each shot ask of each
+  such thing, from what its holder does now and where the song has come to: is it still in that hand, has it been
+  put down, or has it been put away? Decide as a director watching the whole film would. It stays in the hand
+  while the person is still using it or would naturally keep hold of it (what they play while they play, what
+  lights their way while they walk), in every shot they are in through that stretch, the talk shots too: never in
+  a hand in one shot, gone in the next and back in the third. It has left the hand before that hand claps, hauls,
+  embraces, takes something else or reaches out to someone, and once it has done what it was for: nobody stands
+  through three verses with the same cup raised. Put AWAY (into a pocket, under a coat, off to where the picture
+  does not reach) it is gone, from "holds" and from every "setting", until a shot opens with it in a hand again.
+  Put DOWN it stands at one named fixed thing of the place and stays exactly there:
+  every later shot whose picture takes in that spot names it there in "setting", and no shot shows it anywhere
+  else. It is never in a hand and put down at once, never in two places, and changes hands only in a shot whose
+  action hands it over, both people in the picture. Where the putting down or taking up is worth seeing, make it
+  the shot's action, the thing in "holds" as the shot opens (or, to take it up, named in "setting" where it was
+  put down); otherwise it happens between shots, unseen. "state_end" says where every such thing is as the passage
+  ends: in whose hand, put down where, or put away.
 """
 # (a song's breakdown only, so no book's cached breakdown is asked again: 11-08, the cabin was "Ship Deck (inside)")
 SIDES_RULE = (" A new place's \"(inside)\" or \"(outside)\" only ever means the inside or the outside of the SAME "
@@ -2401,15 +2415,19 @@ def _song_faults(shots: list, sec: float) -> list:
 
 HELD_ASK = """A film is made of each shot below by playing it forward from its opening picture. That picture shows only
 the people listed for the shot, what is in each one's hands, and the place's fixed things, standing bare: nothing lies
-or stands on them. Whatever else the action calls for, the film has to make up on the spot, and it comes out wrong.
+or stands on them, but for a thing that was in someone's hand in an earlier shot and was put down there, which the
+shot then lists as "put down in the picture". Whatever else the action calls for, the film has to make up on the
+spot, and it comes out wrong.
 
 The place's fixed things: {room}
+How things stood before the first of these shots: {before}
 
 {shots}
 
 For each shot, list what its action needs that its opening picture does not show:
 - a thing someone takes, lifts, opens, passes, eats, drinks, lights, plays or handles in any way that is not in that
-  same person's hands when the shot opens (a thing lying on a table or bench is not in the picture);
+  same person's hands when the shot opens (a thing lying on a table or bench is not in the picture, unless the shot
+  lists it as put down in the picture AND it was in a hand in an earlier shot or in how things stood before);
 - a person who is not listed and does something, or anyone arriving or coming into view;
 - the unnamed people around them moving from where they stand, or doing more than swaying, clapping or singing.
 These need nothing and are never listed: a look, a gesture, a step, a turn, an embrace or a touch among the listed
@@ -2420,23 +2438,29 @@ Answer with JSON only, every shot's number with its list, [] when the action nee
 {{"1": [], "2": ["the candle picked up from the table"]}}"""
 
 
-def _song_held(shots: list, said: list, room: str, ask) -> list:
+def _song_held(shots: list, said: list, room: str, ask, before: str = "") -> list:
     """A song's shots against their opening pictures (SONG_RULES, ONLY WHAT THE PICTURE HOLDS): one question of
     every action at once, what it needs that the people, their hands and the place's fixed things do not give.
     `ask`: a question -> the model's words. -> the faults, for the passage's re-ask. (12-22: under the rule alone 8
     of a song's 26 actions still took a parcel, a candle, a teacup from a table or bench, or sent the crew to a
     feast; the set held none of it and the video model made up the thing, with a laid table and guests around it.
-    No answer or no JSON: no faults, the plan goes on as before.)"""
+    No answer or no JSON: no faults, the plan goes on as before.) `before`: how things stood as the passage began
+    (the director's own "state_end" of the one before), and each shot's "setting" is given as what is put down in
+    its picture: a thing a hand held earlier and put down may be taken up again (12-24, the user: the director
+    decides shot to shot when a thing is put away or put down; the judge only held "in a hand or not there")."""
     rows = []
     for i, x in enumerate(shots, 1):
         act = str((said[i - 1] if i <= len(said) else x.get("action")) or "").strip()
         ppl = "; ".join(f"{p_.get('name')} ({'holds ' + str(p_['holds']) if p_.get('holds') else 'empty hands'})"
                         for p_ in x.get("people") or [] if isinstance(p_, dict) and p_.get("name"))
         if act:
-            rows.append(f"Shot {i}. In the picture: {ppl or 'nobody'}. The action: {act}")
+            down = str(x.get("setting") or "").strip()
+            rows.append(f"Shot {i}. In the picture: {ppl or 'nobody'}. Put down in the picture: {down or 'nothing'} "
+                        f"The action: {act}")
     if not rows:
         return []
     m = re.search(r"\{.*\}", ask(HELD_ASK.format(room=room or "(as the place is described)",
+                                                 before=before or "(nothing noted)",
                                                  shots="\n".join(rows))) or "", re.S)
     try:
         got = json.loads(m.group(0)) if m else {}
@@ -2449,12 +2473,14 @@ def _song_held(shots: list, said: list, room: str, ask) -> list:
         if need:
             out.append(f"shot {i}'s action {HELD_FAULT} ({'; '.join(need[:4])}): "
                        "the film would make it up. Write an action the people in its \"people\" do with empty hands "
-                       "or with what is already in their own \"holds\", and name no such thing in its \"setting\"")
+                       "or with what is already in their own \"holds\", and name no such thing in its \"setting\" unless an "
+                       "earlier shot had it in a hand and put it down there")
     return out
 
 
 HELD_FAULT = "needs what its opening picture does not show"    # (_song_held's fault, as the passage's file keeps it)
-SONG_ASK_REV = "7"           # 7 (12-23): the director's server routes the requests itself (director.named);
+SONG_ASK_REV = "8"           # 8 (12-24): the director decides shot to shot where each held thing is (in the
+#                              hand, put down, put away); 7 (12-23): the director's server routes the requests itself (director.named);
 #                              6 (12-23): rev 5's first passage was answered by the box's own model (the desktop
 #                              did not answer for 5 s as the job started); 5 (12-23): the director's server was updated, the user: "a fresh run
 #                              (director) for the three songs"; 4 (12-22): the place's furniture is bare, and every action is read against its opening
@@ -3240,7 +3266,8 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
                 a, faults, scr = process(reply)
                 if song and a.get("shots"):
                     held_ = _song_held(a["shots"], a.get("_said") or [], hs.get("room") or "", lambda q_: _direct(
-                        log, [{"role": "user", "content": q_}], max_tokens=1500)[0])
+                        log, [{"role": "user", "content": q_}], max_tokens=1500)[0],
+                        before=state or hs.get("now") or "")
                     faults = faults + held_
                 else:
                     held_ = []
