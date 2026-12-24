@@ -56,7 +56,7 @@ check("the book's passage header is what song mode replaces",
 src = inspect.getsource(SF.direct)
 check("song mode adds its rules to the director's", "SONG_RULES.format(singer=" in src and "SINGS" in src)
 check("the song rules are general (no quoted examples: only the answer's own field names)",
-      '"' not in re.sub(r'"(talk|people|setting|group|beat|holds)"', "", SF.SONG_RULES), SF.SONG_RULES)
+      '"' not in re.sub(r'"(talk|people|setting|group|beat|holds|state_end)"', "", SF.SONG_RULES), SF.SONG_RULES)
 check("a song's talk shots are staged by the director, varied across the song",
       'gives "people" and "setting"' in SF.SONG_RULES and "never the same picture twice running" in SF.SONG_RULES)
 src_d = inspect.getsource(SF.direct)
