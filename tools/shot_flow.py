@@ -2452,7 +2452,8 @@ def _song_held(shots: list, said: list, room: str, ask) -> list:
 
 
 HELD_FAULT = "needs what its opening picture does not show"    # (_song_held's fault, as the passage's file keeps it)
-SONG_ASK_REV = "4"           # 4 (12-22): the place's furniture is bare, and every action is read against its opening
+SONG_ASK_REV = "5"           # 5 (12-23): the director's server was updated, the user: "a fresh run
+#                              (director) for the three songs"; 4 (12-22): the place's furniture is bare, and every action is read against its opening
 #                              picture (_song_held); 3 (12-21): a song's shots move only what their opening picture holds, few things in hands
 #                              and kept (SONG_RULES); 2 (11-28): history of kept answers only, the server keeps it
 SHOWN_MOST = 80              # the list of a song's shots so far the director reads: its last so many
