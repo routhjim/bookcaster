@@ -1062,6 +1062,7 @@ def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effo
     that point safe from them (Strata's "strata_prefix": one such point at a time; a server that does not know the
     field ignores it)."""
     from urllib.request import Request, urlopen
+    from tts_reader import director      # (words only: asked of the director's own server where there is one)
 
     def ask(url: str, model: str) -> tuple:
         body = {"model": model, "messages": messages, "temperature": DIRECT_TEMP if temp is None else temp,
@@ -1072,7 +1073,8 @@ def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effo
             body["reasoning_effort"] = effort
         else:
             body["chat_template_kwargs"] = {"enable_thinking": False}
-        req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        req = Request(url, data=json.dumps(director.named(body, url)).encode(),
+                      headers={"Content-Type": "application/json"})
         t_ = time.time()
         with urlopen(req, timeout=1800) as resp:
             r = json.loads(resp.read())
@@ -1082,12 +1084,12 @@ def _converse(url: str, model: str, messages: list, max_tokens: int = 5000, effo
         ASKED[threading.get_ident()] = {"out": int(u_.get("completion_tokens") or 0), "s": time.time() - t_,
                                         "read": int(u_.get("prompt_tokens") or 0), "cap": max_tokens,
                                         "end": str(r["choices"][0].get("finish_reason") or ""),
+                                        "by": str(r.get("model") or ""),     # (who answered: the server's word)
                                         # (its thinking, where the server says it apart: counted, or its words / 4)
                                         "thought": int((u_.get("completion_tokens_details") or {}).get("reasoning_tokens")
                                                        or len(str(m_.get("reasoning_content") or "")) // 4)}
         return (re.sub(r"(?s)^.*</think>", "", r["choices"][0]["message"]["content"] or ""),
                 ((r.get("usage") or {}).get("prompt_tokens_details") or {}).get("cached_tokens", 0))
-    from tts_reader import director      # (words only: asked of the director's own server where there is one)
     return director.words(ask, url, model, sum(len(str(m.get("content") or "")) for m in messages), max_tokens)
 
 
@@ -1112,7 +1114,7 @@ def _direct(log, messages: list, **kw) -> tuple:
         log(f"  director: {u_['out']} tokens written ({u_.get('thought', 0)} of them thinking; "
             + (f"CUT OFF at its cap of {u_.get('cap')}" if u_.get("end") == "length" else f"cap {u_.get('cap')}")
             + f") in {u_['s']:.0f} s ({u_['out'] / max(u_['s'], 0.1):.0f}/s), "
-            f"{u_['read']} read; {ASKED_ALL.get('cut', 0)} cut off; so far {ASKED_ALL['n']} requests, {ASKED_ALL['out']} tokens, {ASKED_ALL['s']:.0f} s")
+            f"{u_['read']} read{', answered by ' + u_['by'] if u_.get('by') else ''}; {ASKED_ALL.get('cut', 0)} cut off; so far {ASKED_ALL['n']} requests, {ASKED_ALL['out']} tokens, {ASKED_ALL['s']:.0f} s")
     return res
 
 
@@ -2452,7 +2454,8 @@ def _song_held(shots: list, said: list, room: str, ask) -> list:
 
 
 HELD_FAULT = "needs what its opening picture does not show"    # (_song_held's fault, as the passage's file keeps it)
-SONG_ASK_REV = "6"           # 6 (12-23): rev 5's first passage was answered by the box's own model (the desktop
+SONG_ASK_REV = "7"           # 7 (12-23): the director's server routes the requests itself (director.named);
+#                              6 (12-23): rev 5's first passage was answered by the box's own model (the desktop
 #                              did not answer for 5 s as the job started); 5 (12-23): the director's server was updated, the user: "a fresh run
 #                              (director) for the three songs"; 4 (12-22): the place's furniture is bare, and every action is read against its opening
 #                              picture (_song_held); 3 (12-21): a song's shots move only what their opening picture holds, few things in hands
