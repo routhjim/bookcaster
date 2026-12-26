@@ -1084,11 +1084,17 @@ def wear_words(ppl: list, wear: str, wear_back: str | None, cast: dict | None = 
 def frame_open(style: str = "") -> str:
     """A picture's first words: the book's own way of painting when it has one, else a photographed frame. Opened
     as "a photographed frame from a period film" with the book's watercolour said only at the end, every key of a
-    watercolour book came out as a painted photograph (12-11)."""
+    watercolour book came out as a painted photograph (12-11). A painted one is said to fill its frame: told only
+    its manner, some keys of a film came out as a sheet of paper, the painting fading to white at ragged edges,
+    among others painted to every edge (12-26)."""
     sty = (style or "").strip().rstrip(".")
     if not sty:
         return "A photographed frame from a period film."
-    return f"A frame from a period story, painted as {sty[0].lower() + sty[1:]}; real proportions and faces, not a cartoon."
+    return (f"A frame from a period story, painted as {sty[0].lower() + sty[1:]}; real proportions and faces, not a "
+            f"cartoon. {FILLS}")
+
+
+FILLS = "The painting fills the whole frame to every edge: no bare paper, border or unpainted margin."
 
 
 STANDING = "; standing there"
