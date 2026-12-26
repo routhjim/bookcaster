@@ -232,7 +232,7 @@ check("a song has few things in hands, chosen with judgement, and a carried one 
 check("the director decides shot to shot where each held thing is: in the hand, put down, or put away",
       "WHERE EACH THING IS, YOUR DECISION" in SF.SHOT_RULES and "Put AWAY" in SF.SHOT_RULES
       and "Put DOWN" in SF.SHOT_RULES and "WHERE EACH THING IS (above) is wholly yours" in SF.SONG_RULES)
-check("the songs are asked again", SF.SONG_ASK_REV == "8")
+check("the songs are asked again", SF.SONG_ASK_REV == "9")
 
 print(json.dumps({"fails": fails}))
 sys.exit(1 if fails else 0)
