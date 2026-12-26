@@ -415,13 +415,19 @@ def lora_by_head(lw: float, run: dict, hh: float | None, n: int) -> float:
     return round(lw + (one - lw) * t, 3)
 
 
-def crowd_in_view(res: dict, cam: str) -> int:
+def crowd_in_view(res: dict, cam: str, set_dir=None, part: str = "heads") -> int:
     """How many of the place's own people (its set's bystander figures) stand where this shot's camera looks: those
-    the staging moved into its view and those it left standing (scenes/crowd_marks.py; the shot's "crowd")."""
+    the staging moved into its view and those it left standing (scenes/crowd_marks.py; the shot's "crowd"). A shot
+    the staging stood no crowd for has no such record: its figures are counted where the set has them, through the
+    shot's own camera (setfacts.crowd_stood, `part` of them in the frame: their "heads", or "any" of them)."""
     for s in res.get("shots") or []:
         if isinstance(s, dict) and s.get("name") == cam:
-            c = s.get("crowd") or {}
-            return len(c.get("moved") or []) + len(c.get("stay") or []) if isinstance(c, dict) else 0
+            c = s.get("crowd")
+            if isinstance(c, dict) and c:
+                return len(c.get("moved") or []) + len(c.get("stay") or [])
+            if set_dir:
+                import setfacts
+                return int(setfacts.crowd_stood(set_dir, s.get("camera")).get(part) or 0)
     return 0
 
 
@@ -1378,7 +1384,7 @@ def main():
                                           f"the chin, {pos_} features only dimly seen through the dark cloth")
                         cast[k] = c2
                 worn_now = cam_wears(sd, cam)
-                beside = crowd_in_view(res, cam) if ppl and kind != "close" else 0
+                beside = crowd_in_view(res, cam, run.get("set")) if ppl and kind != "close" else 0
                 if cast:          # each person's own LoRA on their own region; their sheets as references
                     loras, sheets = [], []
                     for k, b, *rest_ in ppl:

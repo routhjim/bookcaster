@@ -1163,10 +1163,14 @@ def keys_back(keys: Path, aside: Path, rows_p: Path) -> list:
     return back
 
 
-def crowd_facts(keys: Path, shots: list, set_dir: Path) -> int:
+def crowd_facts(keys: Path, shots: list, set_dir: Path, seen: dict | None = None) -> int:
     """Each key's facts say when its place has a crowd ("crowd": true): the people of the place who stand behind the
     story's people are in the picture and in every clip made from it. Counted against the one person the key
-    lists, a ballroom's every take was faulted "5 people, not 1" and made four times over (11-26). -> keys marked."""
+    lists, a ballroom's every take was faulted "5 people, not 1" and made four times over (11-26). -> keys marked.
+    `seen`: {shot: how many of the place's people stand in its key's frame} (crowd_seen), for the shots it is known
+    of: a key with none of them in its frame is not marked. (12-25: every key of a place with a crowd was marked,
+    so every clip of a deck was told "the people in the background stay still" and none had its people counted;
+    where the key showed the singer alone, the video model drew people into the background.)"""
     try:
         crowd = str(json.loads((Path(set_dir) / "spec.json").read_text()).get("crowd") or "").strip()
     except (OSError, ValueError):
@@ -1174,12 +1178,30 @@ def crowd_facts(keys: Path, shots: list, set_dir: Path) -> int:
     n = 0
     for sid in shots if crowd else []:
         ff = Path(keys) / f"{sid}.shot_facts.json"
-        if ff.exists():
+        if ff.exists() and (seen or {}).get(sid, 1) > 0:
             f = json.loads(ff.read_text())
             f["crowd"] = crowd
             ff.write_text(json.dumps(f, indent=1))
             n += 1
     return n
+
+
+def crowd_seen(group: Path, cam: str, set_dir: Path):
+    """How many of the place's own people stand in a staged shot's frame (any part of them), from the group's
+    engine result: the staging's own count where it stood a crowd for the shot, else the set's figures seen through
+    the shot's camera. None when it cannot be told."""
+    try:
+        res = json.loads((Path(group) / "result.json").read_text())
+    except (OSError, ValueError):
+        return None
+    if not any(isinstance(s, dict) and s.get("name") == cam and (s.get("crowd") or s.get("camera"))
+               for s in res.get("shots") or []):
+        return None
+    rd = str(HERE / "redraw")
+    if rd not in sys.path:
+        sys.path.insert(0, rd)
+    import redraw as _RD_
+    return _RD_.crowd_in_view(res, cam, set_dir, part="any")
 
 
 def chapter_timeline(book: Path, plan_p: Path):
@@ -3790,7 +3812,7 @@ class Story:
         # tries the pick rejected outright (redraw/facegate.py: a person whose face shows drawn as a creature, a
         # statue or no face) are never a key, not even as the fallback or the replacement of a dark pick
         rejected = {t for v in acc.values() for t in v.get("rejected") or []}
-        rows = []
+        rows, crowd_n = [], {}               # (crowd_n: the place's own people in each key's frame, crowd_seen)
         for g in sorted((d / "seq").glob("pl_g*/"), key=lambda p: (len(p.name), p.name)):
             if not (g / "spec_round0.json").exists():
                 continue
@@ -3843,13 +3865,16 @@ class Story:
                 shutil.copy2(a["path"], self.keys / f"{c['plan_id']}_s0.png")
                 sh([PY, HERE / "scenes" / "shot_people.py", g, c["name"], self.look_p, d / "cast.json",
                     self.keys / c["plan_id"]], d / "keys.log")
+                n_ = crowd_seen(g, c["name"], self.set_dir(place))
+                if n_ is not None:
+                    crowd_n[c["plan_id"]] = n_
         staged = {r["shot"] for r in rows}
         rows += [{"shot": i, "key": False, "why": "no scene spec"} for i in self.shots_of(place) if i not in staged]
         for r in rows:                       # a shot with no key this time has none: an earlier run's picture left
             if not r["key"]:                 # in the folder is of another staging (eleven such went into a cut and
                 (self.keys / f"{r['shot']}_s0.png").unlink(missing_ok=True)      # the count called them keys, 11-14)
         (d / "keys.json").write_text(json.dumps(rows, indent=1))
-        crowd_facts(self.keys, [r["shot"] for r in rows if r["key"]], self.set_dir(place))
+        crowd_facts(self.keys, [r["shot"] for r in rows if r["key"]], self.set_dir(place), crowd_n)
         log(f"{place}: {sum(r['key'] for r in rows)} of {len(self.shots_of(place))} shots have a key")
         return True
 
