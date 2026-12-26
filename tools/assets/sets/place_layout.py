@@ -461,6 +461,19 @@ def said_of(p: dict) -> set:
     return set(ws[:cut])
 
 
+def shown_as(p: dict, names: list) -> str:
+    """The first of a drawing's things (their names, as its reader lists them: "Wooden stool") that a piece is: a
+    name they share, or, of a piece whose look is a sentence about it, the thing's name among what the look says of
+    it. "" when the drawing shows no such thing. Stricter than same_sort, which also takes a plainly named piece
+    for anything its look mentions: a "straw-strewn ground patch" is not the drawing's "bundled straw"."""
+    tn = thing_names(p)
+    for n in names or []:
+        t = thing_names({"look": str(n), "kind": "work_piece"})
+        if tn & t or (not named_plainly(p) and t & said_of(p)):
+            return str(n)
+    return ""
+
+
 def same_sort(a: dict, b: dict) -> bool:
     """Whether two pieces are the same sort of thing: a name they share (thing_names), or the plain name of one
     among what the other's look says of it. (12-25: the pieces a place carries from plan to plan had looks written

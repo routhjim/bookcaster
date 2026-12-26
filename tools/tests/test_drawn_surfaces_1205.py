@@ -54,3 +54,10 @@ ev = list(_SK.even_surface(vig)[0].convert("L").resize((4, 4), _I.BOX).getdata()
 assert (max(ev) - min(ev)) / (sum(ev) / 16) < 0.4 * (max(raw) - min(raw)) / (sum(raw) / 16)
 assert "no rug" in _SK.surface_prompt("floor", "")
 print("ok a drawn surface is even, with nothing on it")
+
+# a floor's covering is the floor (12-26: told "no straw", the stable's straw-strewn earth floor stood bare sand)
+_f = _SK.surface_prompt("floor", "the floor is packed earth covered in straw")
+assert "no straw" not in _f and "strewn or spread all over it" in _f and "packed earth covered in straw" in _f
+assert "no rug" in _f and "no furniture" in _f
+assert _SK.ROOM_SURFACE_REV["floor"] > _SK.ROOM_SURFACE_REV["wall"] == _SK.SURFACE_REV   # (walls drawn stay drawn)
+print("ok a floor keeps what is strewn over it")

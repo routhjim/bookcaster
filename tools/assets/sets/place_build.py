@@ -2961,6 +2961,37 @@ def drawn_dressing(plan: dict, sp: dict) -> dict:
     return dict(plan, parts=keep)
 
 
+HUNG_KINDS = {"garland", "lights", "flags"}     # what is strung up to dress a place
+
+
+def drawn_hangings(plan: dict, sp: dict) -> dict:
+    """A place in the open built from its drawing, less what its plan strings up that the drawing does not show: a
+    garland, a string of lights or of flags stays only when the drawing's words name one (by its kind, by the last
+    word of its name, or as greenery hung up: a wreath, a festoon, bunting). Its other things are the plan's own
+    (the land's cover, its sheaves and posts are not judged by a word).
+    (12-26: the shepherds' fields, drawn with a banner, a lantern and a fire, were hung with two garlands of
+    greenery and red berries between posts, in Roman Judea: the plan's own, for a Christmas song.)"""
+    said = " ".join(str(x) for x in (sp.get("_sheet_shows") or []))
+    sd = Path(str(sp.get("_sheet_png") or "")).with_name("world_sheet.said.txt") if sp.get("_sheet_png") else None
+    if sd and sd.exists():
+        said += " " + sd.read_text()
+    if not said.strip():
+        return plan
+    have = _said_words(said)
+    def shown(p) -> bool:
+        k = str(p.get("kind"))
+        if k not in HUNG_KINDS:
+            return True
+        last = (re.findall(r"[a-z]+", str(p.get("name") or "").lower()) or [""])[-1]
+        return bool(_said_words(k) & have or _said_words(last) & have
+                    or (k == "garland" and re.search(HUNG_GREEN_RX, said, re.I)))
+    keep = [p for p in plan.get("parts") or [] if shown(p)]
+    gone = len(plan.get("parts") or []) - len(keep)
+    if gone:
+        print(f"  hung dressing: {gone} of the plan's left out (its drawing shows none)", flush=True)
+    return dict(plan, parts=keep)
+
+
 SAID_VOICES = 3            # the drawing's own words for its things' sizes set its scale when this many speak ...
 SAID_SCALE = (0.35, 2.5)   # ... by a factor kept within this ...
 SAID_OFF = 0.1             # ... and only when it is off by more than this
@@ -4713,8 +4744,7 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
             fit = fit_scaled(fit, float(depth["room_m"][0]) / d0)
     # (measured first, the curtains then beside the windows where the drawing has them)
     plan = curtains_aside(measured_room(same_things(sp, own_parts(sp, plan)), depth, least=least))
-    if depth:
-        plan = drawn_dressing(plan, sp)
+    plan = drawn_dressing(plan, sp) if depth else drawn_hangings(plan, sp)
     if not plan.get("_measured"):
         plan = front_clear(plan)        # (a measured room stands as its drawing has it: its eye is the camera's)
     plan = bare_walls(plan, sp, depth)

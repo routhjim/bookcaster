@@ -425,6 +425,9 @@ def line(station: str, kind: str, jid: str, logf: Path, cmd: list, env=None) -> 
 
 SURFACE_REV = 2                  # raised when a room's surfaces are drawn another way (each sheet's are drawn again)
 SURFACE_NAMES = {"wall": "walls", "floor": "floor"}
+ROOM_SURFACE_REV = {"wall": 2, "floor": 3}   # a room's wall and floor each drawn again when its own words change
+#   (floor 3, 12-26: a floor's covering is the floor. Told "no straw", a stable whose drawing strews its earth floor
+#   with straw stood on bare sand: the drawing's floor was the one thing of the room its set did not have)
 
 
 def surface_prompt(part: str, said: str) -> str:
@@ -434,9 +437,11 @@ def surface_prompt(part: str, said: str) -> str:
     return (f"The surface of the {what} of the room in the reference picture, alone: a flat view of about two metres "
             f"of that same surface{' (' + said + ')' if said else ''}, seen straight on, filling the whole frame "
             f"edge to edge. The same material, the same colours and as dark as the {what} are in the reference "
-            f"picture, evenly lit, as light at its edges as in its middle. Only that bare surface, with nothing on "
-            f"it or before it: no rug, no carpet, no mat, no straw, no furniture, no objects, no window, no door, "
-            f"no corner, no skirting, no shadows, no perspective, no text.")
+            f"picture, evenly lit, as light at its edges as in its middle. Only that surface. What lies strewn or "
+            f"spread all over it as part of it in the reference picture belongs to it, and is drawn spread as "
+            f"evenly over the whole frame; nothing stands or lies on it or before it as a thing of its own: no rug, "
+            f"no carpet, no mat, no furniture, no objects, no window, no door, no corner, no skirting, no shadows, "
+            f"no perspective, no text.")
 
 
 def lay_tile(place, k, f, tile) -> bool:
@@ -1261,7 +1266,7 @@ def keep_looks(before: dict, spec: dict) -> int:
     return n
 
 
-def keep_pieces(before: dict, spec: dict) -> list:
+def keep_pieces(before: dict, spec: dict, shown: list | None = None) -> list:
     """A place keeps the things it was built with when its spec is asked again for new shots (after keep_looks):
     each piece of the spec before that the new one has nothing of the same sort for (place_layout.same_sort) is
     carried into it, named by no phrase, unless it is far land (WP.far_off). Asked again when the song's shots were
@@ -1275,7 +1280,14 @@ def keep_pieces(before: dict, spec: dict) -> list:
     after five plans with 28 pieces, 18 of them carried - three masts, three tables, eight benches - and its layout
     was searched for 97 minutes before a bench was dropped to make it fit. So: by the sort of thing. And of the
     carried pieces of one sort, only those of one asking (``_kept_of``; before 12-20, those of one look): two
-    benches of the first plan stay two, the same bench of three plans is one."""
+    benches of the first plan stay two, the same bench of three plans is one.
+
+    12-26: `shown`, the names of the things the place's drawing shows (its reader's list), when it has a drawing:
+    only a piece the drawing shows is carried (place_layout.shown_as). The drawing is the place as it was built, and
+    its own things are made from it whatever the spec says; what it does not show was a thing some earlier plan
+    named and no plan names now. Carried all the same, the fields kept a "straw-strewn ground patch" (a part of the
+    ground no rule would let a spec make today) that was shaped as a tower 4 m high at the front of the stage, in
+    every wide key; the stable a skin bag, a bucket, a barrel, brooms and two cups; a deck its capstan bar."""
     if before.get("sheet", before).get("period_words") != spec.get("sheet", spec).get("period_words"):
         return []
     s = spec.get("sheet", spec)
@@ -1291,6 +1303,8 @@ def keep_pieces(before: dict, spec: dict) -> list:
     of = lambda o: str(o.get("_kept_of") or o["look"]) if o.get("_kept") else ""     # ("": the last asking's own)
     for o in sorted(old, key=lambda o: bool(o.get("_kept"))):                         # (the last asking's own first)
         if _WP_.far_off(o) or any(_PL_.same_sort(o, p) for p in own):
+            continue
+        if shown and not _PL_.shown_as(o, shown):
             continue
         if any(_PL_.same_sort(o, t) and of(o) != of(t) for t in took):
             continue
@@ -1525,6 +1539,15 @@ class Story:
         (d / "place.txt").write_text(place)
         return True
 
+    def sheet_shown(self, place) -> list:
+        """The names of the things the place's drawing shows, as its reader listed them ("Wooden stool; 1; near,
+        left; ..." -> "Wooden stool"); [] for a place not drawn yet."""
+        try:
+            shows = json.loads((self.d(place) / "world_sheet.json").read_text()).get("shows") or []
+        except (OSError, ValueError, AttributeError):
+            return []
+        return [n for n in (str(x).split(";")[0].strip() for x in shows) if n]
+
     def step_spec(self, place):
         d = self.d(place)
         try:                                 # (the spec of the plan before this one, for the looks it gave)
@@ -1544,7 +1567,7 @@ class Story:
         kept = keep_looks(before, sp)
         if kept:
             log(f"{place}: {kept} piece(s) keep the look they were first given")
-        carried = keep_pieces(before, sp)
+        carried = keep_pieces(before, sp, self.sheet_shown(place))
         if carried:
             log(f"{place}: kept {len(carried)} piece(s) it was built with: {carried}")
         (d / "place_spec.json").write_text(json.dumps(sp, indent=1))
@@ -1821,8 +1844,9 @@ class Story:
         said = said_f.read_text() if said_f.exists() else ""
         sys.path.insert(0, str(HERE / "scenes"))
         import world_land as WLD
-        mark = hashlib.sha1(sheet.read_bytes()[:65536] + f"surfaces {SURFACE_REV}".encode()).hexdigest()[:10]
-        want = {k: sw / f"{k}_drawn_{mark}.png" for k in ("wall", "floor")}
+        mark = {k: hashlib.sha1(sheet.read_bytes()[:65536] + f"surfaces {r}".encode()).hexdigest()[:10]
+                for k, r in ROOM_SURFACE_REV.items()}
+        want = {k: sw / f"{k}_drawn_{mark[k]}.png" for k in ("wall", "floor")}
         todo = {k: f for k, f in want.items() if not f.exists()}
         if todo:
             sw.mkdir(parents=True, exist_ok=True)

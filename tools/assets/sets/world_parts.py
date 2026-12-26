@@ -1175,13 +1175,23 @@ def _beast(o, name, x, y, z, a, h, m, low=False, lying=False):
 
 
 BEAST_NECK_M = 1.0
+FLOCK_NEAR_M = 20.0        # a flock's animals, each a few balls on four pegs, stand at least this far from the stage's
+#                            middle: they are the distance's scenery. Nearer, an animal is one of the plan's own
+#                            "beast"s, made as a model (place_build.world_props). (12-26: a plan's flock of twelve
+#                            laid over the front of the fields' stage stood as white balls at the camera's feet,
+#                            among the seven sheep made as models, in every wide key of the shepherds.)
 
 
 def flock(o, p):
     """Grazing animals scattered over an area, each a body, a head and four legs at its real height."""
     h = float(p.get("height_m", 0.7))
     m = p.get("material", "wool")
-    for x, y, z, r in _scatter(o, p, int(p.get("count", 8))):
+    o.keep.append([0.0, 0.0, FLOCK_NEAR_M])      # (scenery for the distance: none of them near the stage)
+    try:
+        pts = _scatter(o, p, int(p.get("count", 8)))
+    finally:
+        o.keep.pop()
+    for x, y, z, r in pts:
         a = math.radians(360 * r())
         _beast(o, p["name"], x, y, z, a, h, m, low=r() < 0.5)       # (half of them with the head down, grazing)
 

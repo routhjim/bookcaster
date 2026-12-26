@@ -62,3 +62,10 @@ def test_a_key_opens_with_the_books_style():
     assert R.frame_open("") == "A photographed frame from a period film."
     o = R.frame_open("Warm watercolor and ink illustration.")
     assert o.startswith("A frame from a period story, painted as warm watercolor") and "photographed" not in o
+
+
+def test_a_painted_key_fills_its_frame():
+    # (12-26: some keys of a watercolour film were a sheet of paper, the painting ragged at white edges)
+    o = R.frame_open("Warm watercolor and ink illustration.")
+    assert R.FILLS in o and "no bare paper" in o
+    assert R.FILLS not in R.frame_open("")       # (a photographed frame has no paper to show)
