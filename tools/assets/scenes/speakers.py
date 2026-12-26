@@ -1034,6 +1034,46 @@ def aim_bodies(spec):
     return out
 
 
+OPEN_TALK_DEG = 45.0         # in a place built from one picture a standing speaker faces its viewer within this,
+OPEN_DEG = 90.0              # and whoever else a shot is about stands at most in profile to the viewer
+
+
+def open_bodies(spec) -> list:
+    """In a place built from one picture (PICTURE_SIDE) the cameras stand on the picture's side, so the standing
+    people its shots are about are turned open to that side: a speaker to within OPEN_TALK_DEG of the picture's
+    viewer, the one a speakerless shot is about (where their face is to be shown, face_rule_applies) to within
+    OPEN_DEG. Turned the short way and no further than that. (12-25: on a deck built from one picture the singer
+    faced the sea, into the picture; no camera on its side could come round to his face, and 29 of the place's 35
+    shots were staged, known to be so, on the side or the back of his head: every talk shot 90 to 105 degrees off.)
+    Not someone seated or lying (their seat sets how they face), a creature, a walker, nor someone at work on a
+    thing of the set. Returns the keys turned."""
+    if not PICTURE_SIDE:
+        return []
+    ch, lim = spec["characters"], {}
+    for c in spec.get("cameras") or []:
+        if c.get("ots"):
+            continue
+        k = c.get("speaker") or (c.get("line_subject") if face_rule_applies(c, spec) else None)
+        if not k or k not in ch or c.get("mover") == k or (not c.get("speaker") and (c.get("face_thing") or c.get("at_thing"))):
+            continue
+        lim[k] = min(lim.get(k, 180.0), OPEN_TALK_DEG if c.get("speaker") else OPEN_DEG)
+    out = []
+    to = [-PICTURE_SIDE["dir"][0], -PICTURE_SIDE["dir"][1]]
+    for k, deg in lim.items():
+        c = ch[k]
+        pose = ((c.get("body_pose") or {}).get("pose") or "")
+        f = c.get("facing")
+        if c.get("creature") or any(w in pose for w in SEATED + ("lie", "lying")) or not f or math.hypot(f[0], f[1]) < 1e-6:
+            continue
+        off = plan_angle(f, [0.0, 0.0], to)
+        if off <= deg + 1e-6:
+            continue
+        c["facing"] = framing.turned_toward(f, to, off - deg)
+        c.pop("facing_to", None)             # (aim_bodies, called again after a mark moves, would turn them back)
+        out.append(k)
+    return out
+
+
 def unlook(c):
     """A character without the head turns look_at added (they are the last pose steps)."""
     lk = c.get("_look")
@@ -2479,6 +2519,10 @@ def main():
     assets_action_steps(spec)
     walks = clear_walks(spec, set(seat_plan.get("seats") or {}))   # before any render: clear floor paths for walks
     aimed = aim_bodies(spec)                 # bodies turned to whom they face, from where everyone now stands
+    opened = open_bodies(spec)               # and, in a place built from one picture, open to its viewer's side
+    if opened:
+        log(f"picture side: turned open to the viewer: {opened}")
+        aimed = sorted(set(aimed) | set(opened))
     add_creatures(spec, Path(C.LIBRARY))     # (as they now face)
     if aimed:
         log(f"bodies re-aimed: {aimed}")
