@@ -42,6 +42,12 @@ def test_rule_and_wiring():
     SF.HELD_ASK.format(room="r", shots="s", before="b")             # (its braces are sound)
     # (the first plan read with it lost "lifts the fiddle under his chin": the check wanted a bow in "holds" too)
     assert "comes whole, with what belongs to it" in SF.HELD_ASK
+    # 12-25: "as the tide rolls in below" drew the sea surging over the deck, and "tinsel-wrapped dock posts passing
+    # on either side" drew tinsel: what an action sets moving that is no listed person and in no listed hand is
+    # listed too, and the sea and the weather pass only where they are said to be there and do nothing
+    assert "the action has moving, passing, rising" in SF.HELD_ASK and "the tide rolling in" in SF.HELD_ASK
+    assert "has them do nothing" in SF.HELD_ASK and "the light, the weather, the sea." not in SF.HELD_ASK
+    assert "Nor does an action set the place itself moving" in SF.SONG_RULES
     # 12-24: the director decides where each held thing is; a thing put down earlier may be taken up again
     assert "WHERE EACH THING IS, YOUR DECISION" in SF.SHOT_RULES and "WHERE EACH THING IS (above)" in SF.SONG_RULES
     assert "{before}" in SF.HELD_ASK and "before=state or hs.get(\"now\")" in src
