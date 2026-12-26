@@ -236,11 +236,15 @@ class Book:
         s = str(name or "").strip()
         if not s:
             return default
-        if narrator and s.lower() in ("narrator", "the narrator", "i", "me"):
-            return self._narrator or default
         k = person_key(s)
         if k in self._looks:
+            # (one of the book's own people first, whatever they are called: a poem told by "The Narrator", a
+            # person of its look list with no voice-cast entry, was nobody: never the same person as himself, so
+            # he got no LoRA and no figure, and every shot of the lead was an empty room, 12-26)
             return self._looks[k][0]
+        if narrator and s.lower() in ("narrator", "the narrator", "i", "me") and \
+                (self._narrator or s.lower() in ("i", "me")):
+            return self._narrator or default
         if s in self._voices:              # a voice label ("Stoner" in the timeline: Helen Stoner)
             return self._voices[s]
         words = [w.lower() for w in _words(s)]

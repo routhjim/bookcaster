@@ -102,6 +102,15 @@ def q_place(qid: str, person_words: str, set_things: list, people: list) -> dict
         '{"thing": name, "sitting": true or false, "side": word}.'), "answer": "json"}
 
 
+def on_top_of(thing: dict | None) -> dict | None:
+    """Where a figure stood on top of a thing of the set stands: over its middle, its feet at its top.
+    -> {"position": [x, y], "z_m"}; None for no thing, the floor or a mark on the ground."""
+    if not thing or thing.get("kind") not in ("fixture", "prop") or len(thing.get("center") or []) < 3:
+        return None
+    return {"position": [round(float(thing["center"][0]), 3), round(float(thing["center"][1]), 3)],
+            "z_m": round(float(thing["center"][2]) + float(thing["half"][2]), 3)}
+
+
 def q_present(qid: str, shot_words: str, people: list) -> dict:
     return {"id": qid, "ask": (
         "In this shot of a scene: " + shot_words + " These people have appeared in the scene so far: "
@@ -1355,6 +1364,7 @@ def main():
     # the cast's creatures (a library creature with its rig, creature.py): staged standing on the ground in a pose
     # of their own clip, never seated or bedded; everyone keeps their reach clear of them
     crt = {v["key"]: r_ for v in cast.values() if v.get("creature") and (r_ := creature.rig(library, v["id"]))}
+    mesh_beasts = {v["key"] for v in cast.values() if v.get("statue") == "standing"}   # (animals made as plain meshes)
     cpose = {}                  # creature key -> the pose the pass chose last (carried while no shot says another)
     run_ = [None, 0]            # the people of the last action shot, and how many action shots in a row had them
 
@@ -1645,6 +1655,14 @@ def main():
                                                                               front=fro, front_off=fro_off,
                                                                               faces=faces_)
                                                         if math.dist(m, entry["position"]) > 0.2]
+            if k in mesh_beasts and on_top_of(thing) and entry.get("position"):
+                # a plain-mesh animal sent to a thing of the set: on top of it when the staging pass ("on_top") says its words
+                # put it there (a bird "on the bust above the door" stood on the floor boards through a whole poem,
+                # 12-26); beside it otherwise, as anybody is
+                if ((sp or {}).get("on_top") or {}).get(sid, {}).get(p["name"]) is True:
+                    entry.update(on_thing=thing["name"], position=on_top_of(thing)["position"], named_at=True)
+                    entry.pop("marks", None)
+                    used.append(f"{k} stands on top of {thing['name']} (the pass)")
             old_ = state.get(k) or {}
             if old_.get("foe") in state and old_.get("position") and entry.get("pose") == old_.get("pose") == "standing":
                 # squared up to a creature (or, the creature, to whoever fights it): they hold that ground, shot
@@ -2054,6 +2072,10 @@ def main():
                 # [x, y]; a third number failed the staging's distance checks, 12-01)
                 c = {"asset": aid_, "statue": cv["statue"], "facing": v["facing"], "facing_to": v.get("facing_to"),
                      "position": list(v["position"][:2]), **({"z_m": float(cv["aloft_m"])} if cv.get("aloft_m") else {})}
+                up_ = on_top_of(next((t_ for t_ in things if t_["name"] == v.get("on_thing")), None)) \
+                    if v.get("on_thing") else None
+                if up_:                       # (stood on a thing of the set: over its middle, at its top)
+                    c.update(position=up_["position"], z_m=up_["z_m"], on_thing=v["on_thing"])
                 if cv["statue"] == "lying":   # (a newborn; a statue animal "lying" stays on the ground)
                     c["lie_on"] = v.get("bed") or True
                 chars[k] = c

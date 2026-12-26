@@ -17,6 +17,8 @@ answer set built from data, "not stated" always among the options (code then kee
               never to a creature), or nobody in particular; from the shot's own words and the people's look phrases
   creature_pose  every shot, each listed person who is a library creature (cast "creature": true): one of the poses
               its own rig's clip holds (creature.py), from the shot's own words
+  on_top      every shot, each listed animal staged as a plain mesh (cast "statue": "standing") that the plan sends
+              to a named thing of the set: up on that thing, or on the ground beside it (from_plan stands it there)
 Each question carries the smallest passage span that covers the shot (the chapter's timeline from the shot before
 to the end of this one) and the carried state before it; a change of worn state is asked from the shot's OWN span
 only (its start to the next shot's start), and of the shots that claim the same change the first action shot wins. Temperature 0 and a fixed seed; each question is asked
@@ -247,6 +249,7 @@ def q_subset(psg: str, state: str, what: str, options: list) -> str:
             + "): " + "; ".join(options))
 
 
+ON_OPTS = ["up on it", "on the ground beside it"]
 NOBODY = "nobody in particular"
 AT_THING = "the thing they are at"
 
@@ -425,6 +428,22 @@ def main():
                             "nothing else: " + "; ".join(opts), opts)
             if cp in opts:
                 res["creature_pose"].setdefault(sid, {})[p["name"]] = crt[p["name"]]["poses"][opts.index(cp)]
+        # an animal staged as a plain mesh, sent by the plan to a named thing of the set: up on that thing, or on the
+        # ground by it? (stood by it as a person is, a bird "on the bust above the door" was on the floor boards
+        # through a whole poem, 12-26)
+        for p in sh.get("people") or []:
+            th_ = set_named.get(str(p.get("at") or ""))
+            if (cast.get(p.get("name")) or {}).get("statue") != "standing" or th_ in (None, "floor"):
+                continue
+            up = ask.choose("You help stage a shot of a film. The shot's own words: "
+                            + str(sh.get("keyshot") or sh.get("picture") or "") + " " + str(sh.get("action") or "")
+                            + f"\n{p['name']} is {p.get('pose') or 'in the shot'}, {p.get('at') or ''}. The place has "
+                            f"a thing there: {next((o for o in place_opts if o.startswith(th_ + ' (')), th_)}. "
+                            f"Question: as this shot starts, is {p['name']} up on that thing, held up by it, or down "
+                            "on the ground beside it?\nAnswer with exactly one of these, nothing else: "
+                            + "; ".join(ON_OPTS), ON_OPTS)
+            if up == ON_OPTS[0]:
+                res.setdefault("on_top", {}).setdefault(sid, {})[p["name"]] = True
         if n == 0:
             for nm in names:
                 if nm in crt:                     # (a creature wears nothing of a figure's wardrobe)
