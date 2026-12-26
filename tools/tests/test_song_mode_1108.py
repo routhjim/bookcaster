@@ -226,12 +226,12 @@ check("a song's action moves only what its opening picture holds",
 check("... its crowd stays where it stands", "stay where they stand and are never what the action is about" in SF.SONG_RULES)
 check("a song has few things in hands, chosen with judgement, and a carried one is kept through its stretch",
       "FEW THINGS, WITH JUDGEMENT" in SF.SONG_RULES and "never a new thing for a new shot" in SF.SONG_RULES
-      and "gone in the next and back in the third" in SF.SONG_RULES)
+      and "gone in the next and back in\n  the third" in SF.SHOT_RULES)
 # 12-24, the user: "the director needs to be told to look for when the props should be put away or down ... make a
 # decision from shot to shot based on overall context and directing" (a song has no narration that says so)
 check("the director decides shot to shot where each held thing is: in the hand, put down, or put away",
-      "WHERE EACH THING IS, YOUR DECISION" in SF.SONG_RULES and "Put AWAY" in SF.SONG_RULES
-      and "Put DOWN" in SF.SONG_RULES and "never in two places" in SF.SONG_RULES)
+      "WHERE EACH THING IS, YOUR DECISION" in SF.SHOT_RULES and "Put AWAY" in SF.SHOT_RULES
+      and "Put DOWN" in SF.SHOT_RULES and "WHERE EACH THING IS (above) is wholly yours" in SF.SONG_RULES)
 check("the songs are asked again", SF.SONG_ASK_REV == "8")
 
 print(json.dumps({"fails": fails}))

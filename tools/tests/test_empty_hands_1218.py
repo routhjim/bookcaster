@@ -14,7 +14,11 @@ def check(name, ok, got=None):
     ok or fails.append(name)
 
 r = S.SHOT_RULES
-check("the director is told when a thing is in a hand", "EMPTY HANDS" in r and "only in a shot whose action uses it" in r)
+check("the director is told when a thing is in a hand", "EMPTY HANDS" in r and "only while its holder is using it" in r)
+# 12-25, the user: "I don't think this is just for songs": every film's director decides where each held thing is
+check("... and decides shot to shot where each thing is, where the passage does not say",
+      "WHERE EACH THING IS, YOUR DECISION" in r and "Put AWAY" in r and "Put DOWN" in r and "never in\n  two places" in r
+      and "where the passage says" in r)
 check("... and no longer to say what every hand holds", "Say what the hands hold" not in r and "say what each holds" not in r)
 # four people scattered over a deck (foreground table, back wall, far side): 8 of 11 wide shots lost someone
 check("a shot's people stand together", "ONE GROUP" in r and "one view holds them all" in r)
