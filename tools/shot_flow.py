@@ -1602,12 +1602,26 @@ def load_timeline(book: Path, stem: str, chars: list | None = None) -> list:
     return tl
 
 
+def look_noun(look: str) -> str:
+    """What a look's own words call the one it describes: a person's "man", "woman", "boy" or "girl", else the last
+    word of the look's head phrase (the words before "with", "of", "that", "who" or the first comma: "a large black
+    raven with ..." is a raven), as the keys name a creature (shot_people.creature_phrase). "figure" only for no look.
+    (12-26: a list of six animals stood here, anything else was "the figure", and a clip told "the figure on the
+    right" beside a bird drew a second person: 37 first takes of one poem faulted "2 people, not 1".)"""
+    head = (look or "").split(" wearing ")[0]
+    m = re.search(r"\b(man|woman|boy|girl)\b", head, re.I)
+    if m:
+        return m.group(1).lower()
+    ws = re.split(r"\s+(?:with|of|that|who)\s+|,", re.sub(r"^\s*(?:an?|the)\s+", "", head.strip(), flags=re.I))[0].split()
+    return re.sub(r"\W", "", ws[-1]).lower() or "figure" if ws else "figure"
+
+
 def describe(R_, w: str, dress: dict | None = None) -> str:
     """THE description of a person for the video model's words: "the man in the tweed shooting jacket" - one
     builder for actions, pose holds, talk and checks (10-27 audit: four builders, from different times and two
     sources). Their clothes now (the wardrobe), else their look's; carried things left out."""
     lk = MF._appearance(R_.look(w) or "")
-    noun = (re.search(r"\b(man|woman|boy|girl|creature|dragon|horse|dog|wolf|beast)\b", lk, re.I) or [None, "figure"])[1]
+    noun = look_noun(lk)
     parts = [x.strip() for x in garments(uncarried((dress or {}).get(w) or clothes_of(lk))).split(",")]
     cl = parts[0]
     for x in parts[1:]:                 # a lone adjective is not the garment (11-01: "Dull, unpolished star-iron armour"
