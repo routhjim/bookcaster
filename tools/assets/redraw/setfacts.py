@@ -190,3 +190,43 @@ def daylight(set_dir) -> str | None:
             el = math.degrees(math.asin(v[2] / max(1e-6, math.sqrt(sum(x * x for x in v)))))
             return "daylight" if el > 15 else "low sun" if el > 0 else None
     return None
+
+
+CROWD_FAR_M = 60.0      # a figure of the place farther from the lens than this is a speck: nobody
+
+
+def bystanders(set_dir) -> list:
+    """Where the place's own people stand, [[x, y], ...]: the set's bystander figures, as its builder stood them."""
+    try:
+        spec = json.loads((Path(set_dir) / "spec.json").read_text())
+    except (OSError, ValueError):
+        return []
+    return [[float(f["position"][0]), float(f["position"][1])] for k in ("fixtures", "props") for f in spec.get(k) or []
+            if str(f.get("name") or "").startswith("bystander") and isinstance(f.get("position"), (list, tuple))
+            and len(f["position"]) >= 2]
+
+
+def crowd_stood(set_dir, camera, res=(1152, 640)) -> dict:
+    """How many of the place's own people stand in a camera's frame where the set has them: {"heads": those whose
+    head is in the frame, "any": those with head, waist or feet in it}. For a shot the staging stood no crowd for
+    (its plan gave it none: scenes/crowd_marks.py moves them only for one that has), whose figures are in the frame
+    or out of it as the camera falls. (12-25: the redraw's words for them and the clips' "the people in the
+    background stay still" both went by the plan's crowd; a song planned with none had thirteen crew standing in a
+    key that was told "one man is in the picture", and every clip of the place told of people in the background,
+    with or without any: where there were none the video model drew some.) {} when it cannot be told."""
+    if not set_dir or not isinstance(camera, dict) or not camera.get("position") or not camera.get("target") \
+            or not camera.get("focal_mm"):
+        return {}
+    import sys
+    sd = str(Path(__file__).resolve().parents[1] / "scenes")
+    if sd not in sys.path:
+        sys.path.insert(0, sd)
+    import framing
+    heads = some = 0
+    for x, y in bystanders(set_dir):
+        pts = [framing.project(camera, [x, y, z], res) for z in (1.6, 0.9, 0.05)]
+        inn = [q is not None and q[2] <= CROWD_FAR_M and 0.0 <= q[0] <= 1.0 and 0.0 <= q[1] <= 1.0 for q in pts]
+        heads += bool(inn[0])
+        some += any(inn)
+    return {"heads": heads, "any": some}
+
