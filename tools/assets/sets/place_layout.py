@@ -432,9 +432,44 @@ def thing_names(p: dict) -> set:
     return names
 
 
+def _head_clause(p: dict) -> tuple:
+    """A piece's look up to its first comma, as noun stems, and where its name ends in them (the first word that
+    leads on to something else, _NAME_END; their count when none does)."""
+    ws = [noun_stem(w) for w in _words(re.split(r"[;,:.\u2014]", str(p.get("called") or p.get("look") or ""), maxsplit=1)[0])]
+    return ws, next((i for i, w in enumerate(ws) if w in _NAME_END and i > 0), len(ws))
+
+
+def named_plainly(p: dict) -> bool:
+    """Whether a piece's look begins with its bare name ("tall mast, a wooden spar ...", or what it is "called"),
+    so that thing_names reads the thing itself; a look that is a sentence about it ("A tall wooden mast rising
+    vertically through the deck, with ...") gives the word before its first preposition, here "vertically"."""
+    kind = p.get("kind")
+    if kind in PK and PK[kind].get("sized_by") != "longest":
+        return True
+    ws, cut = _head_clause(p)
+    return bool(p.get("called")) or cut == len(ws)
+
+
+def said_of(p: dict) -> set:
+    """The words a piece's look says of it before it leads on to anything else ("A small wooden cabin structure
+    built on deck": a, small, wooden, cabin, structure, built), as noun stems; none for a piece of a kind of its
+    own, which is that kind."""
+    kind = p.get("kind")
+    if kind in PK and PK[kind].get("sized_by") != "longest":
+        return set()
+    ws, cut = _head_clause(p)
+    return set(ws[:cut])
+
+
 def same_sort(a: dict, b: dict) -> bool:
-    """Whether two pieces are the same sort of thing: a name they share (thing_names)."""
-    return bool(thing_names(a) & thing_names(b))
+    """Whether two pieces are the same sort of thing: a name they share (thing_names), or the plain name of one
+    among what the other's look says of it. (12-25: the pieces a place carries from plan to plan had looks written
+    as sentences, and their names read "vertically", "built", "forward"; none matched the new plan's "tall mast" or
+    "small wooden cabin", so each plan's were carried beside the next one's. A deck stood with four masts, three
+    cabins, two capstans and two hatches, one of the masts drawn and shaped as a whole ship 20 m long.)"""
+    if thing_names(a) & thing_names(b):
+        return True
+    return bool((named_plainly(a) and thing_names(a) & said_of(b)) or (named_plainly(b) and thing_names(b) & said_of(a)))
 
 
 def row_spots(c: dict, n: int, sz, W: float, D: float, pr: dict, aisle: float = 0.0) -> list:
