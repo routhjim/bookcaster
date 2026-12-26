@@ -43,7 +43,7 @@ def test_rule_and_wiring():
     # (the first plan read with it lost "lifts the fiddle under his chin": the check wanted a bow in "holds" too)
     assert "comes whole, with what belongs to it" in SF.HELD_ASK
     # 12-24: the director decides where each held thing is; a thing put down earlier may be taken up again
-    assert "WHERE EACH THING IS, YOUR DECISION" in SF.SONG_RULES and "put away" in SF.SONG_RULES
+    assert "WHERE EACH THING IS, YOUR DECISION" in SF.SHOT_RULES and "WHERE EACH THING IS (above)" in SF.SONG_RULES
     assert "{before}" in SF.HELD_ASK and "before=state or hs.get(\"now\")" in src
     seen2 = []
     SF._song_held([{"action": "x", "setting": "The lantern stands on the bench.", "people": []}], ["takes it up"], "",

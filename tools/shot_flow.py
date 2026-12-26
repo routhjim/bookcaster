@@ -192,9 +192,24 @@ Rules:
   "in bed"; where the passage itself says where someone is, "at" is that place in the passage's own words, and two
   people the passage puts in different parts of the place are never given the same one), "facing" (toward whom or
   what) and "holds" (what is in their hands in THIS shot, or ""). [] for a thing alone.
-- EMPTY HANDS: a thing is in someone's hands only in a shot whose action uses it, or where the passage itself says
-  they hold it. In every other shot their "holds" is "": what they used before stands or lies where they put it down,
-  named in "setting" when it is in the picture. Most people in most shots hold nothing.
+- EMPTY HANDS: most people in most shots hold nothing. A thing is in a hand only while its holder is using it or
+  would naturally keep hold of it, or where the passage itself says they hold it.
+- WHERE EACH THING IS, YOUR DECISION: where the passage says a thing is taken up, put down, put away or handed
+  over, that stands. Mostly it does not say, and then you direct every thing that is ever in a hand, from the shot
+  it first shows in to the last. Before each shot ask of each such thing, from what its holder does now and where
+  the story has come to: is it still in that hand, has it been put down, or has it been put away? Decide as a
+  director watching the whole film would. It stays in the hand while the person is still using it or would
+  naturally keep hold of it (what they play while they play, what lights their way while they walk), in every shot
+  they are in through that stretch, the talk shots too: never in a hand in one shot, gone in the next and back in
+  the third. It has left the hand before that hand does something else (claps, hauls, embraces, takes another
+  thing, reaches out to someone), and once it has done what it was for: nobody stands through a whole scene with
+  the same cup raised. Put AWAY (into a pocket, under a coat, off to where the picture does not reach) it is gone,
+  from "holds" and from every "setting", until a shot opens with it in a hand again. Put DOWN it stands at one
+  named fixed thing of the place and stays exactly there: every later shot whose picture takes in that spot names
+  it there in "setting", and no shot shows it anywhere else. It is never in a hand and put down at once, never in
+  two places, and changes hands only in a shot whose action hands it over, both people in the picture. Where the
+  putting down or taking up is worth seeing, make it the shot's action, the thing in "holds" as the shot opens
+  (or, to take it up, named in "setting" where it was put down); otherwise it happens between shots, unseen.
 - "setting": one sentence for the rest of the OPENING picture: the things and light the shot needs, every object the
   action will use, set up for the action's first moment (his hand already at the drawer; a thing the action takes out
   is in sight or in an open drawer). Never a person's position or posture here (they are in "people"), nothing in mid-action, never
@@ -219,7 +234,7 @@ Rules:
 - HANDS ON A THING: when hands change a thing (bend, break, open, pour, write, strike metal, take a pulse), its
   shot is "close" on the hands and the thing as the change starts; the next shot, wider, shows what it did (the bent
   poker in his hand, the open box).
-- "state_end": how things stand at the END of the passage: what anyone is still using in their hands (else where it was put down), each one's posture and where they
+- "state_end": how things stand at the END of the passage: where every thing that was ever in a hand now is (in whose hand, put down where, or put away), each one's posture and where they
   are, and any visible change to the place (a lamp lit, a door open, a letter on the table). Not their clothes: the
   wardrobe keeps those. Plain words, at most 80.
 Reply to each passage with JSON only: {{"state_end": "...", "shots": [{{"start": 0.0, "kind": "quiet", "place": "...", "framing": "...", "people": [{{"name": "...", "side": "left", "pose": "sitting", "at": "...", "facing": "...", "holds": ""}}], "setting": "...", "action": "...", "pose_end": {{"<name>": "sitting"}}}}, {{"start": 2.9, "kind": "action", "place": "...", "framing": "close", "people": [...], "setting": "...", "moment": "...", "action": "...", "pose_end": {{...}}}}, {{"start": 4.2, "kind": "talk", "speaker": "...", "listener": "...", "framing": "two"}}]}}"""
@@ -284,23 +299,9 @@ them. The song's own recording is the whole sound of the film; nobody speaks.
   on are ever in a hand, each of them one person's own; never a new thing for a new shot, and never a thing only
   because a hand is free. Most of what people do in a song they do with empty hands: a look, a turn of the head, a
   step toward someone in the picture, a hand on a shoulder, an embrace, a nod, clapping, swaying, singing.
-- WHERE EACH THING IS, YOUR DECISION: a song has no narrator to say that something was put down, so you direct every
-  thing that is ever in a hand, from the shot it first shows in to the song's last. Before each shot ask of each
-  such thing, from what its holder does now and where the song has come to: is it still in that hand, has it been
-  put down, or has it been put away? Decide as a director watching the whole film would. It stays in the hand
-  while the person is still using it or would naturally keep hold of it (what they play while they play, what
-  lights their way while they walk), in every shot they are in through that stretch, the talk shots too: never in
-  a hand in one shot, gone in the next and back in the third. It has left the hand before that hand claps, hauls,
-  embraces, takes something else or reaches out to someone, and once it has done what it was for: nobody stands
-  through three verses with the same cup raised. Put AWAY (into a pocket, under a coat, off to where the picture
-  does not reach) it is gone, from "holds" and from every "setting", until a shot opens with it in a hand again.
-  Put DOWN it stands at one named fixed thing of the place and stays exactly there:
-  every later shot whose picture takes in that spot names it there in "setting", and no shot shows it anywhere
-  else. It is never in a hand and put down at once, never in two places, and changes hands only in a shot whose
-  action hands it over, both people in the picture. Where the putting down or taking up is worth seeing, make it
-  the shot's action, the thing in "holds" as the shot opens (or, to take it up, named in "setting" where it was
-  put down); otherwise it happens between shots, unseen. "state_end" says where every such thing is as the passage
-  ends: in whose hand, put down where, or put away.
+- WHERE EACH THING IS (above) is wholly yours in a song: there is no narrator to say that something was put down,
+  so every thing that is ever in a hand is directed by you from its first shot to the song's last, and nobody
+  stands through three verses with the same thing raised.
 """
 # (a song's breakdown only, so no book's cached breakdown is asked again: 11-08, the cabin was "Ship Deck (inside)")
 SIDES_RULE = (" A new place's \"(inside)\" or \"(outside)\" only ever means the inside or the outside of the SAME "
