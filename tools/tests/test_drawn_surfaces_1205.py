@@ -31,7 +31,7 @@ assert "wall_free" in cutm["room_wall"]["texture"] and cutm["room_wall"]["tile_m
 sw = d / "world_sheet_swatches"
 Image.new("RGB", (64, 64), (40, 30, 20)).save(sw / "wall_tile.png")
 m = PB.bare_walls(plan, sp, depth)["materials"]
-assert m["room_wall"] == {"preset": "picture", "texture": str(sw / "wall_tile.png"), "tile_m": PB.SURFACE_TILE_M}, m["room_wall"]
+assert m["room_wall"] == {"preset": "picture", "texture": str(sw / "wall_tile.png"), "tile_m": PB.SURFACE_TILE_M, "mix": PB.TILE_MIX}, m["room_wall"]
 assert "floor_free" in m["room_floor"]["texture"]                     # (its floor not drawn: the cut patch)
 Image.new("RGB", (64, 64), (40, 30, 20)).save(sw / "floor_tile.png")
 m = PB.bare_walls(plan, sp, depth)["materials"]

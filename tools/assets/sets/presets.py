@@ -130,7 +130,10 @@ def _resolve(m):
     if p["master"] == "picture":
         if not p.get("texture"):
             raise ValueError("a picture material needs its \"texture\" file")
-        return {"master": "picture", "texture": str(p["texture"]), "tile_m": float(p.get("tile_m") or 2.0)}
+        r = {"master": "picture", "texture": str(p["texture"]), "tile_m": float(p.get("tile_m") or 2.0)}
+        if p.get("mix") is not None:     # (a seamless tile is worn as it is drawn: ue/set_materials.py PICTURE_MIX)
+            r["mix"] = float(p["mix"])
+        return r
     if p["master"] == "pane":
         if not p.get("texture"):
             raise ValueError("a pane material needs its \"texture\" file")
