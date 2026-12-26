@@ -1867,6 +1867,17 @@ def for_place(world: dict, place: str) -> dict | None:
 import re as _re_  # noqa: E402
 import sys as _sys_  # noqa: E402
 FAR_LANDMARK_M = 25.0        # a landmark longer than this is land, not a thing to stand by
+# A trial (12-26), off unless STORY_KEYS_BIG_M is set to a length in metres: a landmark longer than THAT is left to
+# the place's plan to build from its parts (a mast, a hull, a building, a wall) and is not drawn and shaped as one
+# object. Asked for as single objects, a deck's 20 m "tall wooden mast rising through the deck" was made a whole
+# sailing ship and stood on the deck, and a quay's 12 m "low stone warehouse with a wreath on its door" a wreath
+# 12 m high. BIG_TRIAL tells scenes/world_plan.py to say so to the plan's writer.
+import os as _os_  # noqa: E402
+try:
+    BIG_TRIAL = float(_os_.environ.get("STORY_KEYS_BIG_M") or 0) > 0
+    FAR_LANDMARK_M = float(_os_.environ.get("STORY_KEYS_BIG_M") or 0) or FAR_LANDMARK_M
+except ValueError:
+    BIG_TRIAL = False
 FAR_WORDS = _re_.compile(r"\b(distant|distance|horizon|far[- ]off|far away|afar|faraway)\b", _re_.I)
 
 
