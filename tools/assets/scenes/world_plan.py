@@ -809,6 +809,31 @@ def mend(plan):
             else:
                 continue
             did.append(f'{p.get("name")}: "{m}" -> {to or "its own"}')
+    did += near_sizes(plan)
+    return did
+
+
+SIZE_NEAR = 2.0            # a size no further than this many times outside its kind's range is taken as its nearest end
+
+
+def near_sizes(plan) -> list:
+    """A size a little outside what is real for its kind (RANGES) is that range's nearest end, and nothing is asked:
+    two coils of rope written 0.35 m high (a stack is 0.4 m and up) were asked about, the two answers that followed
+    were each worse, and a ship's deck lost its whole world to them and was built from its picture, a ship's model
+    standing on a slab (12-26). A size further out (SIZE_NEAR) is still a fault: the writer mistook the thing."""
+    did = []
+    for p in plan.get("parts") or []:
+        if not isinstance(p, dict) or p.get("kind") in ("building", "room"):
+            continue
+        for key, (lo, hi) in (RANGES.get(p.get("kind")) or {}).items():
+            v = p.get(key)
+            vs = v if isinstance(v, list) else [v]
+            if not vs or not all(_num(x) for x in vs):
+                continue
+            new = [lo if lo / SIZE_NEAR <= x < lo else hi if hi < x <= hi * SIZE_NEAR else x for x in vs]
+            if new != vs:
+                p[key] = new if isinstance(v, list) else new[0]
+                did.append(f'{p.get("name")}: {key} {v} a little outside a {p.get("kind")}\'s, taken as {p[key]}')
     return did
 
 
@@ -824,11 +849,16 @@ def without_faulty(plan, fl, spec):
         if i not in where:
             p = parts[i]
             try:
-                where[i] = [q[:2] for q in WP.build({"schema": WP.SCHEMA, "parts": [p], "spots": plan.get("spots")})["solids"]]
+                # (with the posts its hung things are stood on: a lantern's post in the people's middle is the
+                # lantern's, and without it no part was found to blame and the whole plan was lost, 12-26)
+                where[i] = [list(q) for q in WP.build({"schema": WP.SCHEMA, "parts": [p], "spots": plan.get("spots"),
+                                                       "posts": plan.get("posts")})["solids"]]
             except Exception:                    # noqa: BLE001  (a part that cannot be built alone: by its "at")
+                # (only then: a hull builds no solid a person walks into; known by its "at", at the origin under
+                # the deck, it was blamed for a garland's post there and the ship went, 12-26)
                 where[i] = []
-            if isinstance(p.get("at"), list) and len(p["at"]) >= 2 and _num(p["at"][0]) and _num(p["at"][1]):
-                where[i].append(p["at"][:2])
+                if isinstance(p.get("at"), list) and len(p["at"]) >= 2 and _num(p["at"][0]) and _num(p["at"][1]):
+                    where[i].append(p["at"][:2])
             for k in ("from", "to"):         # (the post a hung thing is stood on is that thing's: its ends)
                 if p.get("kind") in ("garland", "lights") and isinstance(p.get(k), list) and len(p[k]) >= 2 \
                         and _num(p[k][0]) and _num(p[k][1]):
@@ -838,10 +868,15 @@ def without_faulty(plan, fl, spec):
     def of(x):
         m = re.search(r"(?:^a solid at|the solid whose middle is at) \[(-?[\d.]+), (-?[\d.]+)\]", x)
         if m:                               # (never the room itself: a spot by its wall is moved, the room stays)
-            return [i for i in range(len(parts)) if parts[i].get("kind") != "room"
-                    and any(abs(q[0] - float(m.group(1))) < 0.01
-                                                        and abs(q[1] - float(m.group(2))) < 0.01 for q in solids_of(i))]
+            # (... nor the deck that is its floor: without it there is "no floor under the whole stage")
+            return [i for i in range(len(parts)) if parts[i].get("kind") not in ("room", "deck")
+                    and any(abs(q[0] - float(m.group(1))) < 0.01 and abs(q[1] - float(m.group(2))) < 0.01
+                            # (in the people's middle: the solid that stands there, not one under the floor with
+                            # the same middle; a hull was blamed for a garland's post and the ship went, 12-26)
+                            and (len(q) < 6 or not x.startswith("a solid at") or _in_solid([0.0, 0.0], q, cr_))
+                            for q in solids_of(i))]
         return [i for i, p in enumerate(parts) if x.startswith(str(p.get("name")) + ": ")]
+    cr_ = clear_r(plan)
     bad, less = set(), plan
     for _ in range(6):                          # (a fault of the solids shows only once the parts' own are gone)
         if not fl:
@@ -934,6 +969,10 @@ def settle(plan, spec: dict | None = None) -> list:
     st = plan.get("stage_m") if isinstance(plan, dict) else None
     if not (isinstance(st, list) and len(st) >= 2 and all(_num(v) for v in st[:2])):
         return did
+    fl_ = floor_stage(plan)
+    if fl_:
+        st = plan["stage_m"]
+        did.append(fl_)
     hw, hd, cr = st[0] / 2, st[1] / 2, clear_r(plan)
     if spec is not None and isinstance(plan.get("spots", {}), dict):
         # a named thing the plan gave no spot stands where code puts it: along the back of the stage, clear of
@@ -988,9 +1027,61 @@ def settle(plan, spec: dict | None = None) -> list:
             if not in_middle(q):
                 break
         if not in_middle(q) and abs(q["at"][0]) <= hw + 0.01 and abs(q["at"][1]) <= hd + 0.01:
+            rode = ride_with(plan, p, [x, y], q["at"][:2])
             p["at"] = q["at"]
-            did.append(f'{p.get("name")}: moved out of the people\'s middle')
+            did.append(f'{p.get("name")}: moved out of the people\'s middle'
+                       + (f" (with what is on it: {', '.join(rode)})" if rode else ""))
     return did
+
+
+RIDE_M = 0.05              # a thing written this near a part's own point, in plan, is on that part
+FLOOR_LEAST_M = 4.0        # a deck narrower than this is no stage's whole floor
+
+
+def ride_with(plan, part, was, now) -> list:
+    """What is written at a part's own point goes with it when the part is moved (settle): the garland wound up a
+    mast, the wreath and the lantern hung on it. A deck's mast was moved out of the people's middle and its garland
+    stayed, hung on a post of its own where the people stand; asked about, the plan came back worse (12-26).
+    Things that stand alone are moved in their own turn. -> the names moved."""
+    dx, dy = now[0] - was[0], now[1] - was[1]
+    rode = []
+
+    def on(v):
+        return (isinstance(v, list) and len(v) >= 2 and all(_num(c) for c in v[:2])
+                and math.hypot(v[0] - was[0], v[1] - was[1]) <= RIDE_M)
+    for o in plan.get("parts") or []:
+        if not isinstance(o, dict) or o is part or o.get("kind") in STANDS_ALONE:
+            continue
+        hit = False
+        for k in ("at", "from", "to"):
+            if on(o.get(k)):
+                o[k] = [round(o[k][0] + dx, 2), round(o[k][1] + dy, 2)] + list(o[k][2:])
+                hit = True
+        if hit:
+            rode.append(str(o.get("name")))
+    return rode
+
+
+def floor_stage(plan) -> str | None:
+    """A place whose only floor is one deck round the origin, smaller than its stage (the open deck of a ship, with
+    the sea round it): the stage is that deck, as far as it reaches. Written 13 by 11 m on a 14 m stage, the deck was
+    "no floor under the whole stage", and its world was lost (12-26). -> what was done, or None."""
+    st = plan.get("stage_m")
+    if any(abs(g.get("z_m") or 0) < 0.06 for g in plan.get("ground") or [] if isinstance(g, dict)):
+        return None
+    decks = [p for p in plan.get("parts") or [] if isinstance(p, dict) and p.get("kind") == "deck"
+             and isinstance(p.get("at"), list) and len(p["at"]) >= 2 and all(_num(v) for v in p["at"])
+             and isinstance(p.get("size_m"), list) and len(p["size_m"]) >= 2 and all(_num(v) for v in p["size_m"][:2])
+             and abs((list(p["at"]) + [0])[2]) < 0.06 and not (p.get("yaw_deg") or 0) % 180
+             and abs(p["at"][0]) < 0.01 and abs(p["at"][1]) < 0.01]
+    if len(decks) != 1:
+        return None
+    w, d = [float(v) for v in decks[0]["size_m"][:2]]
+    if min(w, d) < FLOOR_LEAST_M or (w >= st[0] - 0.1 and d >= st[1] - 0.1):
+        return None
+    new = [round(min(float(st[0]), w), 2), round(min(float(st[1]), d), 2)] + list(st[2:])
+    plan["stage_m"] = new
+    return f'the stage is its one floor, the deck "{decks[0].get("name")}": {new[0]:g} by {new[1]:g} m'
 
 
 def parse(txt: str):
