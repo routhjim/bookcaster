@@ -229,6 +229,41 @@ def sheet_kept(png: Path, js: Path, redraw: bool) -> bool:
     """Whether a place's drawn sheet stands as it is: drawn and read before, and not asked to be drawn again."""
     return not redraw and Path(png).exists() and Path(js).exists()
 
+
+_THINGS_LOCK = __import__("threading").Lock()
+
+
+def thing_key(what: str) -> str:
+    """A carried thing's name as the book knows it: "his mug", "a mug" and "Mug" are the mug."""
+    return re.sub(r"^(?:a|an|the|his|her|their|its|my|your|our)\s+", "", re.sub(r"\s+", " ", str(what).strip().lower()))
+
+
+def book_things(file: Path, whats: list, pcs: list) -> list:
+    """The pieces to make for a place's carried things, each with the look and size the book's first place gave
+    that thing. (12-25: every place wrote its own words for a thing in a hand and each had its own object made:
+    one song's lantern was a red barrel lantern on the harbour, a white tin drum on the deck and a brass one in
+    the last shots, and the mug changed between the deck and the cabin. A thing someone carries from place to place
+    is one thing.) `file`: the book's {name: {"look", "longest_m"}}, added to here; places worked side by side
+    take turns at it."""
+    with _THINGS_LOCK:
+        try:
+            have = json.loads(file.read_text())
+        except (OSError, ValueError):
+            have = {}
+        out, new = [], False
+        for what, p in zip(whats, pcs):
+            k = thing_key(what)
+            if isinstance(have.get(k), dict) and have[k].get("look"):
+                p = dict(p, look=have[k]["look"], longest_m=have[k].get("longest_m") or p["longest_m"])
+            else:
+                have[k], new = {"look": p["look"], "longest_m": p["longest_m"]}, True
+            out.append(p)
+        if new:
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(json.dumps(have, indent=1))
+        return out
+
+
 def log(m):
     print(f"[story {time.strftime('%H:%M:%S')}] {m}", flush=True)
 
@@ -3447,6 +3482,7 @@ class Story:
         out.write_text("{}")
         if not pcs:
             return out
+        pcs = book_things(self.work / "carried_things.json", list(things), pcs)
         (d / "carried_spec.json").write_text(json.dumps({"pieces": pcs}, indent=1))
         sh([PY, HERE / "places" / "generate.py", d / "carried_spec.json"], d / "carried.log")
         sys.path.insert(0, str(HERE / "places"))

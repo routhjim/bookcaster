@@ -2411,7 +2411,42 @@ def _song_faults(shots: list, sec: float) -> list:
         out.append(f"the talk shots take {sung:.1f} of the passage's {sec:.1f} s: at most half of it. Keep the talk "
                    f"shots where seeing the singer matters most and show the others, the place and what the lines "
                    f"sing of in the rest")
+    return out + _hands_faults(shots)
+
+
+def _people_rows(s: dict) -> list:
+    return [p_ for p_ in s.get("people") or [] if isinstance(p_, dict) and p_.get("name")]
+
+
+def _twice_faults(shots: list) -> list:
+    """A person is in a picture once. (12-25: with a crew to show and only the singer among the place's names, the
+    director listed "Old Finn" twice in a shot, the second one "facing toward Old Finn"; the stage stood two of him
+    there and the key drew him twice.)"""
+    out = []
+    for i, s in enumerate(shots, 1):
+        names = [str(p_["name"]) for p_ in _people_rows(s)]
+        for n_ in dict.fromkeys(n for n in names if names.count(n) > 1):
+            out.append(f"shot {i} lists {n_} {names.count(n_)} times in its \"people\": one person is in a picture "
+                       f"once. Whoever else is there is another of the scene's named people, under their own name, "
+                       f"or one of the place's unnamed people, who are not listed")
     return out
+
+
+def _hands_faults(shots: list) -> list:
+    """EMPTY HANDS, counted over a song's passage: of its shots that show people, at most half have a thing in
+    anyone's hand. (12-25: under the rule alone a song's plan had a lantern or a mug in a hand in 40 of its 62 shots,
+    every shot that was not the singer's own; 12-18, the user: "there doesn't need to be something in everyone's
+    hands every shot".)"""
+    rows = (lambda s: [p_ for p_ in s.get("placed") or [] if isinstance(p_, dict)] or _people_rows(s))   # (compose's)
+    seen = [(i, s) for i, s in enumerate(shots, 1) if s.get("kind") != "talk" and rows(s)]
+    held = [i for i, s in seen if any(str(p_.get("holds") or "").strip().lower() not in ("", "nothing", "none")
+                                      for p_ in rows(s))]
+    if len(held) <= max(1, len(seen) // 2):
+        return []
+    return [f"{len(held)} of this passage's {len(seen)} shots of people have a thing in someone's hand (shots "
+            f"{', '.join(map(str, held))}): at most {max(1, len(seen) // 2)}. EMPTY HANDS: keep a thing in a hand only "
+            f"in the shots where it is being used; in the others its holder has put it away, or put it down at one "
+            f"named fixed thing, which that shot's \"setting\" says, and their \"holds\" is empty"]
 
 
 HELD_ASK = """A film is made of each shot below by playing it forward from its opening picture. That picture shows only
@@ -3207,7 +3242,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             a["shots"] = [x for x in a["shots"] if isinstance(x, dict)]
             _talk_voices(a["shots"], sec, quotes, cast)
             ends_ = boundary_runs(a["shots"], *edge)
-            faults = _shot_faults(a, cast, sec, quotes, RGB.places() + [home] + others) + _repeats(a, pics_before, pics_scene) + (
+            faults = _shot_faults(a, cast, sec, quotes, RGB.places() + [home] + others) + _twice_faults(a["shots"]) + _repeats(a, pics_before, pics_scene) + (
                 _song_faults(a["shots"], sec) + _song_repeats(a["shots"], song_shown, a["_said"]) if song else []) + [
                 f"shot {i} is at {x.get('place')}: this scene is at {home}" + (f" and may cut to {', '.join(others)}"
                                                                                if others else "")
