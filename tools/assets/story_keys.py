@@ -3599,6 +3599,18 @@ class Story:
                 # the set's plain dark walls came through; drawn wholly anew (1.0) the close shots lost their framing
                 # to the room's drawing and the sitting people stood (12-10, the sitting room's 30 keys at each)
                 run.update(strengths=[FACES_ST], strength_bg=FACES_BG, mask_people="faces")
+                # (a trial, STORY_KEYS_INSIDE: at the room's 0.85 a stable's keys left their set: its grate and door
+                # drawn as others, a trough of stone, a boy drawn twice, whole shots a new illustration; the set's
+                # own still painted at 0.6 kept every piece and took the drawing's stone and straw, 12-25.
+                # "open": the room at the open's share; "lines": at 0.8 with the frame's outlines held, as the open
+                # has it; "open_lines": the open's share and the outlines)
+                way = os.environ.get("STORY_KEYS_INSIDE", "")
+                if way in ("open", "open_lines"):
+                    run.update(strength_bg=SHEET_BG, mask_people="faces_open")
+                elif way == "lines":
+                    run.update(strength_bg=LINES_BG, mask_people="faces_lines")
+                if way in ("lines", "open_lines"):
+                    run["controls"] = [REDRAW["control"], {"type": "canny", "scale": LINES_SCALE, "end": 1.0}]
             elif drawn and os.environ.get("STORY_KEYS_FACES") != "0":
                 # ... and in the open, the land held at the open's share (guides.py FACES_OPEN): the same rough
                 # Trellis faces came through in a field's close shots (12-11)
