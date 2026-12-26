@@ -425,6 +425,9 @@ def line(station: str, kind: str, jid: str, logf: Path, cmd: list, env=None) -> 
 
 SURFACE_REV = 2                  # raised when a room's surfaces are drawn another way (each sheet's are drawn again)
 SURFACE_NAMES = {"wall": "walls", "floor": "floor"}
+ROOM_SURFACE_REV = {"wall": 2, "floor": 3}   # a room's wall and floor each drawn again when its own words change
+#   (floor 3, 12-26: a floor's covering is the floor. Told "no straw", a stable whose drawing strews its earth floor
+#   with straw stood on bare sand: the drawing's floor was the one thing of the room its set did not have)
 
 
 def surface_prompt(part: str, said: str) -> str:
@@ -434,9 +437,11 @@ def surface_prompt(part: str, said: str) -> str:
     return (f"The surface of the {what} of the room in the reference picture, alone: a flat view of about two metres "
             f"of that same surface{' (' + said + ')' if said else ''}, seen straight on, filling the whole frame "
             f"edge to edge. The same material, the same colours and as dark as the {what} are in the reference "
-            f"picture, evenly lit, as light at its edges as in its middle. Only that bare surface, with nothing on "
-            f"it or before it: no rug, no carpet, no mat, no straw, no furniture, no objects, no window, no door, "
-            f"no corner, no skirting, no shadows, no perspective, no text.")
+            f"picture, evenly lit, as light at its edges as in its middle. Only that surface. What lies strewn or "
+            f"spread all over it as part of it in the reference picture belongs to it, and is drawn spread as "
+            f"evenly over the whole frame; nothing stands or lies on it or before it as a thing of its own: no rug, "
+            f"no carpet, no mat, no furniture, no objects, no window, no door, no corner, no skirting, no shadows, "
+            f"no perspective, no text.")
 
 
 def lay_tile(place, k, f, tile) -> bool:
@@ -1821,8 +1826,9 @@ class Story:
         said = said_f.read_text() if said_f.exists() else ""
         sys.path.insert(0, str(HERE / "scenes"))
         import world_land as WLD
-        mark = hashlib.sha1(sheet.read_bytes()[:65536] + f"surfaces {SURFACE_REV}".encode()).hexdigest()[:10]
-        want = {k: sw / f"{k}_drawn_{mark}.png" for k in ("wall", "floor")}
+        mark = {k: hashlib.sha1(sheet.read_bytes()[:65536] + f"surfaces {r}".encode()).hexdigest()[:10]
+                for k, r in ROOM_SURFACE_REV.items()}
+        want = {k: sw / f"{k}_drawn_{mark[k]}.png" for k in ("wall", "floor")}
         todo = {k: f for k, f in want.items() if not f.exists()}
         if todo:
             sw.mkdir(parents=True, exist_ok=True)
