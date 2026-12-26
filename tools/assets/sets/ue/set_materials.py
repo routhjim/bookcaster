@@ -16,7 +16,10 @@ EAL = unreal.EditorAssetLibrary
 MEL = unreal.MaterialEditingLibrary
 AT = unreal.AssetToolsHelpers.get_asset_tools()
 SHARED = "/Game/Sets/_Shared"
-MASTER_VERSION = 9
+MASTER_VERSION = 10
+PICTURE_MIX = 0.5               # a picture's own second reading, larger and aslant, mixed in this much: a cut patch's
+#                                 repeat no longer shows as a grid of itself. (12-26: mixed into a wall drawn as a
+#                                 seamless tile of rubble stone it left no stone: the stable stood in brown blotches)
 
 # Every parameter reads Custom Primitive Data (per mesh component, saved in the level), so one master serves all
 # sets and a new look never compiles a shader. Indices (floats): vectors take 4 slots (RGBA).
@@ -238,8 +241,10 @@ def _link_any(a, b, names, out=""):
 
 def master_picture():
     """A surface that wears a picture, laid over it by its place in the world (three flat projections, each on the
-    faces that look its way): a scaled cube and a long wall wear it at the same size, nothing stretches. "Tex" and
-    "TileM" (metres to one repeat) are set on an instance per picture."""
+    faces that look its way): a scaled cube and a long wall wear it at the same size, nothing stretches. "Tex",
+    "TileM" (metres to one repeat) and "Mix" (how much of the picture read again larger is mixed in, to break a cut
+    patch's repeat; 0 for a surface drawn as a seamless tile, whose stones, boards and joints are its look) are set
+    on an instance per picture."""
     _CUR["master"] = "picture"
     m, fresh = _new_material("M_SetPicture")
     if not fresh:
@@ -253,7 +258,7 @@ def master_picture():
     nab = _expr(m, unreal.MaterialExpressionAbs, -1450, 500)
     _link(nrm, nab, "")
     big = _expr(m, unreal.MaterialExpressionConstant2Vector, -1600, 300, r=0.31, g=0.37)
-    half = _expr(m, unreal.MaterialExpressionConstant, -1300, 700, r=0.5)
+    half = _expr(m, unreal.MaterialExpressionScalarParameter, -1300, 700, parameter_name="Mix", default_value=PICTURE_MIX)
     total = None
     for i, (chans, facing) in enumerate(((("r", "g"), "b"), (("r", "b"), "g"), (("g", "b"), "r"))):
         uv = _expr(m, unreal.MaterialExpressionComponentMask, -1400, i * 220, r="r" in chans, g="g" in chans,
@@ -337,7 +342,7 @@ def pane_instance(set_id, name, master, mat):
     return mi
 
 
-def picture_instance(set_id, name, master, texture_file, tile_m, tile=True):
+def picture_instance(set_id, name, master, texture_file, tile_m, tile=True, mix=PICTURE_MIX):
     """The instance of the picture master that wears one picture: the file brought in as the set's own texture."""
     base = f"/Game/Sets/{set_id}"
     safe = "".join(c if c.isalnum() else "_" for c in name)
@@ -359,6 +364,7 @@ def picture_instance(set_id, name, master, texture_file, tile_m, tile=True):
     MEL.set_material_instance_texture_parameter_value(mi, "Tex", tex)
     if tile:
         MEL.set_material_instance_scalar_parameter_value(mi, "TileM", float(tile_m))
+        MEL.set_material_instance_scalar_parameter_value(mi, "Mix", float(mix))
     MEL.update_material_instance(mi)
     EAL.save_loaded_asset(mi)
     return mi

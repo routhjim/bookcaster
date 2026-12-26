@@ -2898,6 +2898,8 @@ def bare_walls(plan: dict, sp: dict, depth: dict | None) -> dict:
     if got:
         m = SURFACE_TILE_M if got[1] is None else max(0.6, got[1] / WLD.ROOM_WALL_SHARE * H)
         wall = dict(mats["room_wall"], preset="picture", texture=str(got[0]), tile_m=round(m, 2))
+        if got[1] is None:               # (a surface drawn as a seamless tile is worn as drawn: TILE_MIX)
+            wall["mix"] = TILE_MIX
         wall.pop("color", None)
         mats["room_wall"] = wall
     # ... and its floor the drawing's own bare floor, where nothing stands (the quarters' grey waxed boards were laid
@@ -2913,12 +2915,17 @@ def bare_walls(plan: dict, sp: dict, depth: dict | None) -> dict:
     if fl and "room_floor" in mats and (fl[1] is None or not mats["room_floor"].get("texture")):
         floor = dict(mats["room_floor"], preset="picture", texture=str(fl[0]),
                      tile_m=SURFACE_TILE_M if fl[1] is None else FLOOR_TILE_M)
+        if fl[1] is None:
+            floor["mix"] = TILE_MIX
         floor.pop("color", None)
         mats["room_floor"] = floor
     return dict(plan, materials=mats)
 
 
 SURFACE_TILE_M = 4.0                 # a drawn surface's tile (two metres drawn, mirrored two by two) to a repeat
+TILE_MIX = 0.0                       # ... worn as it is drawn: none of itself read again larger mixed in (the engine's
+#                                      break of a cut patch's repeat, ue/set_materials.py PICTURE_MIX, which left a
+#                                      rubble wall's tile no stone and a plank floor's no board, 12-26)
 FLOOR_BAND = (0.1, 0.9, 0.72, 1.0)   # where a room's sheet shows its floor (x from, x to, y from, y to)
 FLOOR_TILE_M = 1.2                   # its patch laid this many metres to a repeat
 
@@ -5148,7 +5155,7 @@ def drawn_materials(mats: dict, png, plan: dict) -> dict:
     for k, m in mats.items():
         t = sw / f"mat_{k}_tile.png"
         if t.exists():
-            out[k] = dict(m, preset="picture", texture=str(t), tile_m=SURFACE_TILE_M)
+            out[k] = dict(m, preset="picture", texture=str(t), tile_m=SURFACE_TILE_M, mix=TILE_MIX)
             out[k].pop("color", None)
             out[k].pop("color2", None)
     return out
