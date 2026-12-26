@@ -92,7 +92,9 @@ JOB_ENV = ("BOOKCASTER_LLM_URL", "BOOKCASTER_LLM_MODEL", "BOOKCASTER_DIRECTOR_UR
            "BOOKCASTER_DIRECT_EFFORT", "BOOKCASTER_DIRECTOR_CONTEXT", "BOOKCASTER_DIRECT_TEMP",
            "BOOKCASTER_DIRECT_THINK_TOKENS",
            # (a trial of the keys drawn wholly anew over the engine's depth: tools/assets/story_keys.py)
-           "STORY_KEYS_FACES")
+           "STORY_KEYS_FACES",
+           # (a trial of a room's keys held nearer their set: tools/assets/story_keys.py, 12-25)
+           "STORY_KEYS_INSIDE")
 # tokens the director's server holds, the answer's included (BOOKCASTER_DIRECTOR_CONTEXT: a server that holds more)
 DIRECTOR_CONTEXT = int(os.environ.get("BOOKCASTER_DIRECTOR_CONTEXT", "") or 64000)
 DIRECTOR_CHARS_PER_TOKEN = 3.0   # a prompt's size in tokens, taken on the safe side

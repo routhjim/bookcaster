@@ -56,3 +56,14 @@ def test_the_open_holds_its_land_at_the_opens_share():
     assert o["st"] == G.FACES["st"] and o["head"] == G.FACES["head"] and o["body"] == G.FACES["body"]
     for k in ("room", "body", "away", "away_head", "head", "side", "side_head"):
         assert o["bg"] <= o[k] <= o["st"], k
+
+
+def test_a_rooms_keys_can_be_tried_nearer_their_set():
+    # 12-25: at the room's 0.85 a stable's keys left their set; the trial runs them under the open's masks, whose
+    # two ends are the strengths the run is given
+    src = (Path(__file__).parents[1] / "assets/story_keys.py").read_text()
+    assert 'os.environ.get("STORY_KEYS_INSIDE", "")' in src
+    assert 'run.update(strength_bg=SHEET_BG, mask_people="faces_open")' in src
+    assert 'run.update(strength_bg=LINES_BG, mask_people="faces_lines")' in src
+    job = (Path(__file__).parents[2] / "tts_reader/bookcaster.py").read_text()
+    assert '"STORY_KEYS_INSIDE"' in job          # (it reaches the job)
