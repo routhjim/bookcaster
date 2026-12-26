@@ -197,6 +197,18 @@ def daylight(set_dir) -> str | None:
     return None
 
 
+def night_in_the_open(set_dir) -> bool:
+    """Whether the set is a place in the open at night, by its builder's own record: open to the sky ("open_top")
+    and its sun written with a moon in its place."""
+    try:
+        spec = json.loads((Path(set_dir) / "spec.json").read_text())
+    except (OSError, ValueError):
+        return False
+    if (spec.get("world") or {}).get("inside"):
+        return False
+    return bool(spec.get("open_top")) and any(L.get("type") == "sun" and L.get("moon") for L in spec.get("lights") or [])
+
+
 CROWD_FAR_M = 60.0      # a figure of the place farther from the lens than this is a speck: nobody
 
 
