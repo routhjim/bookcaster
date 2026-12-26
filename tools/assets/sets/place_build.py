@@ -4068,6 +4068,47 @@ def fit_dais(fit: dict | None, plan: dict) -> tuple:
             plan, sorted(steps))
 
 
+STAND_OVER_K = 1.0         # set on the floor from more than this many times its own height: it stood on a stand
+STAND_WIDE_K = 0.7         # the stand is this much of the thing's footprint, each way
+STAND_LEAST_M = 0.2        # ... and no thinner than this
+
+
+def fit_stand(fit: dict | None, plan: dict) -> tuple:
+    """(fit, plan, the ids stood on a stand): a thing its drawing has standing on the floor (fit_held), fitted
+    higher off it than it is itself tall, was not floating and is not a thing of the floor: something of its own
+    carried it down to the floor (a bust on its tall pedestal, a basin on its column). When that carrier is not
+    among the fitted things, the thing keeps the height its drawing gave it and a plain block is built under it,
+    from the floor to its foot. (Set on the floor, a chamber's bust lay by the skirting board as a severed head and
+    nothing could be perched on it, 12-26.) A thing a dais was built under (fit_dais) has its own."""
+    th = (fit or {}).get("things") or {}
+    down = (fit or {}).get("set_down") or {}
+    dais = ((fit or {}).get("dais") or {}).get("under")
+    out, blocks, ids = {a: dict(t) for a, t in th.items()}, [], []
+    mats = plan.get("materials") or {}
+    mat = next((m for m in ("stone", "timber") if m in mats), None) or \
+        next((b.get("material") for b in plan.get("parts") or [] if b.get("kind") == "block" and b.get("material")), None)
+    for k, m in down.items():
+        t = out.get(k)
+        if not t or k == dais or m.get("on") != "floor" or m.get("into") or float(t.get("z") or 0.0) > 0.0:
+            continue
+        was, sz = float(m.get("from_z") or 0.0), [float(v) for v in t["size_m"][:3]]
+        if was <= STAND_OVER_K * sz[2] or min(sz[:2]) < APART_THIN_M:
+            continue
+        _, ax, h = _fit_rect(t)
+        ex = [sum(abs(ax[i][j]) * h[i] for i in (0, 1)) for j in (0, 1)]          # (its footprint's half sizes, turned)
+        t["z"] = round(was, 3)
+        blocks.append({"kind": "block", "name": f"stand under {k}",
+                       "at": [round(float(t["xy"][0]), 3), round(float(t["xy"][1]), 3), 0.0],
+                       "size_m": [round(max(STAND_LEAST_M, 2 * ex[0] * STAND_WIDE_K), 3),
+                                  round(max(STAND_LEAST_M, 2 * ex[1] * STAND_WIDE_K), 3), round(was, 3)],
+                       **({"material": mat} if mat else {}), "_drawn_dais": True})
+        ids.append(k)
+    if not ids:
+        return fit, plan, []
+    return (dict(fit, things=out, stands={k: down[k]["from_z"] for k in ids}),
+            dict(plan, parts=list(plan.get("parts") or []) + blocks), ids)
+
+
 APART_TOL_M = 0.10         # fitted things may stand this far into each other's boxes (a chair's seat under a table's edge)
 APART_THIN_M = 0.20        # a thing thinner than this lies on a wall (a curtain, a window): it is in nothing's way
 APART_LOW_M = 0.25         # ... and one lower than this lies on the floor (a rug, a fender, a hearth stone)
@@ -4805,6 +4846,9 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
         print(f"fit: {fit['dais']['under']} stands on a dais of {fit['dais']['steps']} step(s), "
               f"{fit['dais']['high_m']} m high, built of blocks (for {', '.join(dais_)})", file=sys.stderr)
         sp["pieces"] = [p for p in sp["pieces"] if p.get("id") not in dais_]
+    fit, plan, stood_ = fit_stand(fit, plan)  # (what stood on a stand of its own that was not fitted keeps one)
+    for k_ in stood_:
+        print(f"fit: {k_} stays {fit['stands'][k_]} m up, on a stand built under it", file=sys.stderr)
     fit = fit_apart(fit, (depth or {}).get("room_m"))      # (no two standing things in the same space)
     for k_, m_ in ((fit or {}).get("moved") or {}).items():
         print(f"fit: {k_} moved from {m_['from']} to {m_['to']}: it stood in {', '.join(m_['out_of'])}", file=sys.stderr)
