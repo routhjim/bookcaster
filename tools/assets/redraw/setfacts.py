@@ -16,6 +16,7 @@ cover or a picture's subject differently from one shot to the next.
 from __future__ import annotations
 
 import json
+import re
 import math
 from pathlib import Path
 
@@ -169,8 +170,12 @@ def things(set_dir) -> list:
             t["words"] = "the door"
         else:
             own = "; ".join(x for x in (t.get("short"), t.get("look")) if x) if t["kind"] in ("fixture", "prop") else ""
-            if t.get("called"):           # what the story calls it, not its kind's name ("the landmark (landmark; ...)")
-                n = t["called"]
+            lead = re.split(r"[;,]", str(t.get("look") or ""), maxsplit=1)[0].strip()
+            # (a made piece nobody named goes by its look's own first words, place_layout's rule: "the work piece
+            # (work piece; bust of ...)" told the drawing of no bust, 12-26)
+            called = t.get("called") or (lead if n in ("landmark", "work piece") else None)
+            if called:                    # what the story calls it, not its kind's name ("the landmark (landmark; ...)")
+                n = called
                 own = "; ".join(x for x in (t.get("short"), t.get("look"))
                                 if x and x.lower().replace("_", " ") not in ("landmark", "work piece", n))
             what = f"the {n}" + (f" ({own})" if own else "")

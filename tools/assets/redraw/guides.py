@@ -431,6 +431,29 @@ def things_mask(things: list, cam: dict, depth_cm: np.ndarray, w: int, h: int) -
     return out
 
 
+def stood_rects(sd: Path, things, cam: dict, people: dict) -> dict:
+    """{figure key: [x0, y0, x1, y1]} (frame shares) for each figure in the still that the scene's job stood up on a
+    set thing ("on": scene.py from the plan's "on_thing"): the thing's own box in the frame, taken down to the floor
+    under it (a stand, a shelf, whatever carries it)."""
+    jp = sd / "job.json"
+    if not things or not jp.exists():
+        return {}
+    j = json.loads(jp.read_text())
+    out = {}
+    for key, f in (j.get("job", j).get("figures") or {}).items():
+        t = next((t for t in things if t["name"] == f.get("on")), None)
+        if not t or not (people.get(key) or {}).get("box"):
+            continue
+        c, hf = t["center"], t["half"]
+        pts = [framing.project(cam, [c[0] + sx * hf[0], c[1] + sy * hf[1], z])
+               for sx in (-1, 1) for sy in (-1, 1) for z in (0.0, c[2] + hf[2])]
+        pts = [q for q in pts if q]
+        if len(pts) < 2:
+            continue
+        out[key] = [min(q[0] for q in pts), min(q[1] for q in pts), max(q[0] for q in pts), max(q[1] for q in pts)]
+    return out
+
+
 def one_scene(sd: Path, dev, things=None, day=None):
     res = json.loads((sd / "result.json").read_text())
     g = sd / "guides"
@@ -522,6 +545,15 @@ def one_scene(sd: Path, dev, things=None, day=None):
                     bx = v["box"]
                     k_ = int(LYING_MARGIN * max((bx[2] - bx[0]) * w, (bx[3] - bx[1]) * h)) // 2 * 2 + 1
                     lying[key] = F.max_pool2d(m.float()[None, None], max(k_, 9), 1, max(k_, 9) // 2)[0, 0] > 0.5
+            for key, rect in stood_rects(sd, things, sh["camera"], people).items():
+                # a figure the staging stood up on a set thing, and that thing down to the floor under it, held
+                # as a lying body and its bed are: redrawn at the room's share the thing was left out and the
+                # figure hung in the air where it had stood (12-26)
+                m = torch.from_numpy(cv2.imread(str(g / f"{cam}_mask_{key}.png"), 0) > 127).to(dev)
+                m = F.max_pool2d(m.float()[None, None], 9, 1, 4)[0, 0] > 0.5
+                x0, y0, x1, y1 = (int(rect[0] * w), int(rect[1] * h), int(rect[2] * w) + 1, int(rect[3] * h) + 1)
+                m[max(0, y0):min(h, y1), max(0, x0):min(w, x1)] = True
+                lying[key] = m
             for mname, lv in (("heads", HEADS), ("faces", FACES), ("faces_open", FACES_OPEN), ("faces_lines", FACES_LINES)):
                 gv = lambda t, lv=lv: 255.0 * (t - lv["bg"]) / (lv["st"] - lv["bg"])     # noqa: E731
                 hd = torch.full_like(d, gv(lv["room"]))
