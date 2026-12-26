@@ -92,6 +92,9 @@ def place_words(box) -> str:
     return side + (", " + near if near else "")
 
 
+ON_TOP = "up on top of "
+
+
 def people(shot: dict, poses: dict | None = None) -> list:
     """[(key, box, angle, posture)] of the people visible in the still, left to right; posture "sitting" when the
     scene posed them seated (pose name), the lying words for a lying stance, else "standing"."""
@@ -103,6 +106,12 @@ def people(shot: dict, poses: dict | None = None) -> list:
            for k, v in shot["people"].items() if v.get("box") and v.get("area", 0) > 0.002
            and k not in poses.get("_laid", ())]
     out += laid_in_view(shot, poses)
+    # a figure the staging stood up on a set thing is said on it, in the thing's own words. Said only by its side of
+    # the frame, the drawing kept the figure at its height and left out what it stood on: it hung in the air (12-26)
+    words = {t.get("name"): t.get("words") for t in shot.get("things") or [] if t.get("words")}
+    out = [(k, box, ang, f"{post} {ON_TOP}{words[poses['_on'][k]]}", bd, near)
+           if words.get((poses.get("_on") or {}).get(k)) else (k, box, ang, post, bd, near)
+           for k, box, ang, post, bd, near in out]
     return sorted(out, key=lambda x: (x[1][0] + x[1][2]) / 2)
 
 
@@ -246,6 +255,8 @@ def scene_poses(sd: Path) -> dict:
             out[k] = "lying"
             out.setdefault("_laid", []).append(k)
             out.setdefault("_bed", {})[k] = f.get("bed")
+        if f.get("on"):                   # (a figure staged up on a set thing: said on it, people())
+            out.setdefault("_on", {})[k] = f["on"]
     return out
 
 
@@ -884,6 +895,7 @@ def people_words(ppl: list, with_body: bool = False, cast: dict | None = None, s
         placed = nm[k] != f"the {w['noun']}"           # the name already says where they are
         if w.get("statue") == "aloft":   # (a winged being staged high over the ground)
             post = "high in the air above the ground, hovering, great wings spread wide"
+        post, _, on = post.partition(" " + ON_TOP)
         bed = post.partition("lying in ")[2]
         if w.get("statue") == "lying" and not bed:
             post = "lying"
@@ -898,6 +910,9 @@ def people_words(ppl: list, with_body: bool = False, cast: dict | None = None, s
             parts.append(beast_words(w["noun"], ((shot or {}).get("people") or {}).get(k) or {"box": box},
                                      (shot or {}).get("camera")))
             parts.append(f"It is {place_words(box).split(',')[0]} and {facing_words(ang, w['pos'])}.")
+            if on:
+                parts.append(f"It is {ON_TOP}{on}: its feet rest on the top of it, and {on.split(' (')[0]} is drawn "
+                             f"under it, where the engine frame shows it.")
             continue
         fw_ = facing_words(ang, w['pos'])
         if w.get("face_covered"):           # (a veil down: the face is behind it, never said as seen)
@@ -907,6 +922,8 @@ def people_words(ppl: list, with_body: bool = False, cast: dict | None = None, s
                      f"{who} is {post} {place_words(box)} and {fw_}.")
         if with_body:
             parts.append(body_words(bdeg, near, w["pos"].capitalize(), w["pos"], w.get("back_detail", "")))
+        if on:
+            parts.append(f"{who} is {ON_TOP}{on}.")
         if post == "sitting" and w.get("seat"):         # what they sit in, in the same words as the set's own chair
             parts.append(f"{w['subj'].capitalize() if n == 1 else who} sits in {w['seat']}.")
     out = " ".join(parts)
