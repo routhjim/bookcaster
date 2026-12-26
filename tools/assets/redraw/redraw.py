@@ -415,6 +415,30 @@ def lora_by_head(lw: float, run: dict, hh: float | None, n: int) -> float:
     return round(lw + (one - lw) * t, 3)
 
 
+def crowd_in_view(res: dict, cam: str) -> int:
+    """How many of the place's own people (its set's bystander figures) stand where this shot's camera looks: those
+    the staging moved into its view and those it left standing (scenes/crowd_marks.py; the shot's "crowd")."""
+    for s in res.get("shots") or []:
+        if isinstance(s, dict) and s.get("name") == cam:
+            c = s.get("crowd") or {}
+            return len(c.get("moved") or []) + len(c.get("stay") or []) if isinstance(c, dict) else 0
+    return 0
+
+
+def beside_words(n: int, crowd: str | None, named: int) -> str:
+    """The place's own people who stand in the frame beside the shot's people, said as other people. Unsaid, with
+    "One man, <his name>, is in the picture" and his LoRA over the whole frame, a deck's crew were each drawn as the
+    singer: his white hair, his face and his coat on two and three men of one key (12-24, the user: "too many
+    duplicates of the singer, like almost every shot")."""
+    if n <= 0 or named <= 0:
+        return ""
+    who = f": {crowd.strip().rstrip('.')}" if crowd else ""
+    return (f" {'That one is' if named == 1 else 'They are'} not alone in the picture: the other figures the frame "
+            f"shows are the place's own people{who}. Each of them is a different person, with a face, hair, age and "
+            "build of their own; none of them is anyone named above, and none has the face, the hair or the clothes "
+            "of anyone named above.")
+
+
 def crowd_words(crowd: str | None, kind: str, size: str = "") -> str:
     """The place's crowd, as the director's set sheet names it: nobody builds or stages them, the picture fills
     them in behind the people of the shot (never in a close shot, where there is no background to hold them). A
@@ -1354,6 +1378,7 @@ def main():
                                           f"the chin, {pos_} features only dimly seen through the dark cloth")
                         cast[k] = c2
                 worn_now = cam_wears(sd, cam)
+                beside = crowd_in_view(res, cam) if ppl and kind != "close" else 0
                 if cast:          # each person's own LoRA on their own region; their sheets as references
                     loras, sheets = [], []
                     for k, b, *rest_ in ppl:
@@ -1365,7 +1390,10 @@ def main():
                         if w.get("lora"):
                             pad = run.get("lora_pad", 0.06)
                             reg = (sh["people"].get(k) or {}).get("region")
-                            if len(ppl) <= 1:
+                            if beside:      # (the place's own people stand in the frame: the look stays on its owner)
+                                area = [max(0.0, b[0] - pad), max(0.0, b[1] - pad), min(1.0, b[2] + pad),
+                                        min(1.0, b[3] + pad)]
+                            elif len(ppl) <= 1:
                                 area = [0.0, 0.0, 1.0, 1.0]
                             elif run.get("regions") and reg and Path(reg).exists():
                                 area = reg      # the person's own region: nearer them than anyone else (guides.py)
@@ -1387,6 +1415,7 @@ def main():
                     j = {"id": f"{sd.name}__{cam}{tag}",
                          "prompt": plain_prompt(kind, ppl, cast or None, sh.get("speaker"), sh,
                                                 run.get("outdoors", False), run.get("style", ""))
+                         + beside_words(beside, run.get("crowd"), len(ppl))
                          + (" " + held_line(sd, cam, ppl, cast)).rstrip() if PLAIN else
                          image_prompt(kind, ppl, run.get("wear", ""), room, run.get("trigger", ""),
                                                 set_words(sh, run.get("outdoors", False)) if run.get("set_facts")
@@ -1398,7 +1427,8 @@ def main():
                          # (a close shot of a person has their face and nothing of the place: told of the thing
                          # they look at, the drawing put it on their head, a shimmering stone as a glow in the hair)
                          + setting_words(sd, cam, face_only=kind == "close" and bool(ppl))
-                         + crowd_words(run.get("crowd"), kind, run.get("crowd_size") or "")
+                         + (beside_words(beside, run.get("crowd"), len(ppl)) or
+                            crowd_words(run.get("crowd"), kind, run.get("crowd_size") or ""))
                          + facing_to_words(sd, ppl, cast) + wears_words(sd, cam, ppl, cast) + laid_words(sd, cam, ppl)
                          + holds_words(sd, cam, ppl, cast, kind),
                          "seed": seed, "path": str(out / f"{sd.name}__{cam}{tag}.png"),
