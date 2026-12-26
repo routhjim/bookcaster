@@ -312,12 +312,23 @@ def _prompt(spec: dict, concept: dict | None, time: str, mood: str = "", period:
                 f"things seen there: {', '.join(dict.fromkeys(things))}" if things else ""]
         seen = "A picture of the place shows, " + "; ".join(b for b in bits if b) + ".\n" if any(bits) else ""
     pieces = {p["id"]: p for p in s.get("pieces") or [] if p.get("id")}
+    yours = ""
+    if WP.BIG_TRIAL:
+        # (the trial of world_parts.BIG_TRIAL: what is left to the land gets no spot, and the writer is told to
+        # build it. Offered a spot, such a thing fell under "never build it as a part too" and was left out)
+        left = [p for p in pieces.values() if WP.far_off(p)]
+        pieces = {i: p for i, p in pieces.items() if not WP.far_off(p)}
+        yours = ("These things of the place are not made on their own: build each of them from parts, where the "
+                 "drawing has it and at its own size: " + "; ".join(
+                     str(p.get("look") or "").split(",")[0].strip()[:80]
+                     + (f" (about {p['longest_m']:g} m)" if isinstance(p.get("longest_m"), (int, float)) else "")
+                     for p in left) + ".\n") if left else ""
     spots = ", ".join(f'"{i}" ({(p.get("look") or p.get("kind") or "")[:80]})' for i, p in pieces.items())
     return ASK.format(place=s.get("place") or "", words=words_of(spec), seen=seen,
                       time=(f"The story's time and country: {period.strip()}. Where its words name a thing that time "
                             f"and country did not have, build what it had in its place for the same use (a kind "
                             f"that fits that, or a \"block\"), named for what it is.\n" if period.strip() else "")
-                      + (f"The hour: {time}.\n" if time else ""), spots=spots or "(none)",
+                      + (f"The hour: {time}.\n" if time else "") + yours, spots=spots or "(none)",
                       materials=", ".join(m for m in WP.MATERIALS if not m.startswith(("glow_", "window_"))),
                       clear=CLEAR_R_M, dress=MAX_DRESSING, lights=NIGHT_LIGHTS, lightm=NIGHT_LIGHT_M,
                       inside="\n" + INSIDE.format(size=room_size(spec)[0], w=room_size(spec)[1][0],

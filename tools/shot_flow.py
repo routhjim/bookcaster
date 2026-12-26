@@ -289,6 +289,9 @@ them. The song's own recording is the whole sound of the film; nobody speaks.
   and nothing is brought out, unwrapped, uncovered or picked up that the opening picture does not already show in
   a hand. A thing a hand will use is in that hand, in "holds", when the shot opens. The unnamed people around them
   stay where they stand and are never what the action is about: at most they sway, clap or sing where they are.
+  Nor does an action set the place itself moving: no tide rolling in, no wave over the rail, no snow beginning to
+  fall, no sail filling, nothing passing by on either side as someone walks; the film draws each such thing into
+  the picture where it was not. The sea, the weather and the light are as the opening picture has them.
   The place holds its fixed things and nothing more: its tables, benches and shelves are bare, nothing lies or
   stands on them waiting to be used, and "setting" names no thing for an action to take up (the rule above that
   sets every object the action will use into "setting" does not hold in a song: here such a thing is in "holds"
@@ -2465,11 +2468,16 @@ For each shot, list what its action needs that its opening picture does not show
   same person's hands when the shot opens (a thing lying on a table or bench is not in the picture, unless the shot
   lists it as put down in the picture AND it was in a hand in an earlier shot or in how things stood before);
 - a person who is not listed and does something, or anyone arriving or coming into view;
-- the unnamed people around them moving from where they stand, or doing more than swaying, clapping or singing.
+- the unnamed people around them moving from where they stand, or doing more than swaying, clapping or singing;
+- anything that is neither a listed person nor in a listed hand and that the action has moving, passing, rising,
+  falling, opening or coming in (the tide rolling in, a wave breaking over the rail, snow beginning to fall, a sail
+  filling, a door swinging, posts or houses passing by on either side as someone walks): the film draws it into
+  the picture as it goes, wherever it fits.
 These need nothing and are never listed: a look, a gesture, a step, a turn, an embrace or a touch among the listed
 people; anything done with what is in one's own hands, which comes whole, with what belongs to it (a fiddle with its
 bow, a lantern with its flame, a cup with its drink); sitting on, leaning on, standing at or touching a fixed thing;
-pointing or looking at anything at all; the light, the weather, the sea.
+pointing or looking at anything at all; the light, the weather and the sea where the action only says they are
+there and has them do nothing.
 Answer with JSON only, every shot's number with its list, [] when the action needs nothing more:
 {{"1": [], "2": ["the candle picked up from the table"]}}"""
 
