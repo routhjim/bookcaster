@@ -36,6 +36,12 @@ words = RD.people_words(ppl, False, cast, None, shot)
 check("the creature's words say it on the thing", "It is up on top of the tall shelf" in words and "feet rest" in words)
 check("and only the creature's", words.count("up on top of") == 1)
 
+check("a creature is not counted as a person", words.startswith("One person and one creature are in the picture, "
+                                                             "and nobody else: "))
+two = RD.people_words(RD.people(shot, {}), False, {"a": {"noun": "woman", "trigger": "x"},
+                                                  "b": {"noun": "man", "trigger": "y"}}, None, shot)
+check("two people are still two different people", two.startswith("Two different people are in the picture: "))
+
 with tempfile.TemporaryDirectory() as td:
     sd = Path(td)
     (sd / "job.json").write_text(json.dumps({"characters": {}, "figures": {"b": {"id": "none", "on": "shelf_2"}}}))

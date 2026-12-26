@@ -886,8 +886,15 @@ def people_words(ppl: list, with_body: bool = False, cast: dict | None = None, s
         head = f"{NUM.get(n, n)} {ws[0]['noun']}{'e' if ws[0]['noun'].endswith('s') else ''}s, each {{T0}}, are in the picture, dressed alike."
         head = head.replace("mans", "men").replace("womans", "women")
     else:
-        head = (f"{NUM.get(n, n)} different people are in the picture: "
-                + " and ".join(f"{nm[p[0]]} ({{T{i}}})" for i, p in enumerate(ppl)) + ".")
+        # (a creature is counted as one, never as a person: told "Two different people are in the picture: the
+        # bird and the man", the drawing made the bird a second man, 12-26)
+        nc = sum(1 for w in ws if w.get("creature"))
+        cnt = lambda k, one, many: f"{str(NUM.get(k, k)).lower() if k > 1 else 'one'} {one if k == 1 else many}"  # noqa: E731
+        both = f"{cnt(n - nc, 'person', 'people')} and {cnt(nc, 'creature', 'creatures')}"
+        head = (f"{both[0].upper() + both[1:]} are in the picture, and nobody else: " if 0 < nc < n else
+                f"{NUM.get(n, n)} different creatures are in the picture: " if nc == n else
+                f"{NUM.get(n, n)} different people are in the picture: "
+                ) + " and ".join(f"{nm[p[0]]} ({{T{i}}})" for i, p in enumerate(ppl)) + "."
     parts = [head]
     for i, (k, box, ang, post, bdeg, near) in enumerate(ppl):
         w = ws[i]
