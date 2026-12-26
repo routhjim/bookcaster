@@ -34,7 +34,10 @@ def test_no_answer_is_no_fault():
 def test_rule_and_wiring():
     src = Path(SF.__file__).read_text()
     assert "bare" in SF.SONG_RULES and "comes back to be written again" in SF.SONG_RULES
-    assert SF.SONG_ASK_REV == "8"
+    assert SF.SONG_ASK_REV == "9"
+    # 12-26: "stands slowly holding <the baby> upright against her chest", the baby not listed: the clip's words
+    # became "holding someone out of the picture" and the film drew a second woman into her arms
+    assert "has something done to them" in SF.HELD_ASK and "must be listed" in SF.HELD_ASK
     assert "if song and a.get(\"shots\"):\n                    held_ = _song_held(" in src      # fresh answers only
     assert "if HELD_FAULT in f and song" in src         # a kept answer keeps what the check found, unasked
     assert 'x.update(action="", kind="quiet")' in src   # still faulted: the shot holds as its picture

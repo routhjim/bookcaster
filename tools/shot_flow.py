@@ -2467,7 +2467,9 @@ For each shot, list what its action needs that its opening picture does not show
 - a thing someone takes, lifts, opens, passes, eats, drinks, lights, plays or handles in any way that is not in that
   same person's hands when the shot opens (a thing lying on a table or bench is not in the picture, unless the shot
   lists it as put down in the picture AND it was in a hand in an earlier shot or in how things stood before);
-- a person who is not listed and does something, or anyone arriving or coming into view;
+- a person who is not listed and does something or has something done to them (is held, carried, lifted, embraced,
+  led, handed a thing or spoken to: a baby in a listed woman's arms is a person who must be listed), or anyone
+  arriving or coming into view;
 - the unnamed people around them moving from where they stand, or doing more than swaying, clapping or singing;
 - anything that is neither a listed person nor in a listed hand and that the action has moving, passing, rising,
   falling, opening or coming in (the tide rolling in, a wave breaking over the rail, snow beginning to fall, a sail
@@ -2523,8 +2525,10 @@ def _song_held(shots: list, said: list, room: str, ask, before: str = "") -> lis
 
 
 HELD_FAULT = "needs what its opening picture does not show"    # (_song_held's fault, as the passage's file keeps it)
-SONG_ASK_REV = "8"           # 8 (12-24): the director decides shot to shot where each held thing is (in the
-#                              hand, put down, put away); 7 (12-23): the director's server routes the requests itself (director.named);
+SONG_ASK_REV = "9"           # 9 (12-26): every action is read again for anyone not listed whom it has held, carried
+#                              or handed a thing (HELD_ASK: a woman "holding" a baby the shot did not list drew a
+#                              second woman into her arms); 8 (12-24): the director decides shot to shot where each
+#                              held thing is (in the hand, put down, put away); 7 (12-23): the director's server routes the requests itself (director.named);
 #                              6 (12-23): rev 5's first passage was answered by the box's own model (the desktop
 #                              did not answer for 5 s as the job started); 5 (12-23): the director's server was updated, the user: "a fresh run
 #                              (director) for the three songs"; 4 (12-22): the place's furniture is bare, and every action is read against its opening
