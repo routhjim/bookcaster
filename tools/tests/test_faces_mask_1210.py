@@ -62,7 +62,7 @@ def test_a_rooms_keys_can_be_tried_nearer_their_set():
     # 12-25: at the room's 0.85 a stable's keys left their set; the trial runs them under the open's masks, whose
     # two ends are the strengths the run is given
     src = (Path(__file__).parents[1] / "assets/story_keys.py").read_text()
-    assert 'os.environ.get("STORY_KEYS_INSIDE", "")' in src
+    assert 'os.environ.get("STORY_KEYS_INSIDE", "open")' in src
     assert 'run.update(strength_bg=SHEET_BG, mask_people="faces_open")' in src
     assert 'run.update(strength_bg=LINES_BG, mask_people="faces_lines")' in src
     job = (Path(__file__).parents[2] / "tts_reader/bookcaster.py").read_text()

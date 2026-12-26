@@ -3686,7 +3686,11 @@ class Story:
                 # own still painted at 0.6 kept every piece and took the drawing's stone and straw, 12-25.
                 # "open": the room at the open's share; "lines": at 0.8 with the frame's outlines held, as the open
                 # has it; "open_lines": the open's share and the outlines)
-                way = os.environ.get("STORY_KEYS_INSIDE", "")
+                # 12-26: "open" is the way. A stable never drawn before kept its set at it (12-26), and a chamber
+                # never drawn before, at the room's 0.85, was five different rooms in one video: its windows, cupboards
+                # and wallpaper changed from group to group, and a piece a creature stood on was left out
+                # (STORY_KEYS_INSIDE=room for the way before)
+                way = os.environ.get("STORY_KEYS_INSIDE", "open")
                 if way in ("open", "open_lines"):
                     run.update(strength_bg=SHEET_BG, mask_people="faces_open")
                 elif way == "lines":

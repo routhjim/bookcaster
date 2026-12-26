@@ -886,8 +886,15 @@ def people_words(ppl: list, with_body: bool = False, cast: dict | None = None, s
         head = f"{NUM.get(n, n)} {ws[0]['noun']}{'e' if ws[0]['noun'].endswith('s') else ''}s, each {{T0}}, are in the picture, dressed alike."
         head = head.replace("mans", "men").replace("womans", "women")
     else:
-        head = (f"{NUM.get(n, n)} different people are in the picture: "
-                + " and ".join(f"{nm[p[0]]} ({{T{i}}})" for i, p in enumerate(ppl)) + ".")
+        # (a creature is counted as one, never as a person: told "Two different people are in the picture: the
+        # bird and the man", the drawing made the bird a second man, 12-26)
+        nc = sum(1 for w in ws if w.get("creature"))
+        cnt = lambda k, one, many: f"{str(NUM.get(k, k)).lower() if k > 1 else 'one'} {one if k == 1 else many}"  # noqa: E731
+        both = f"{cnt(n - nc, 'person', 'people')} and {cnt(nc, 'creature', 'creatures')}"
+        head = (f"{both[0].upper() + both[1:]} are in the picture, and nobody else: " if 0 < nc < n else
+                f"{NUM.get(n, n)} different creatures are in the picture: " if nc == n else
+                f"{NUM.get(n, n)} different people are in the picture: "
+                ) + " and ".join(f"{nm[p[0]]} ({{T{i}}})" for i, p in enumerate(ppl)) + "."
     parts = [head]
     for i, (k, box, ang, post, bdeg, near) in enumerate(ppl):
         w = ws[i]
@@ -1283,9 +1290,14 @@ def light_words(set_dir: str | None) -> str:
     day = setfacts.daylight(set_dir)
     if day and any(t["kind"] == "window" for t in th):
         src.append(f"the {day} from the window")
+    lst = ", ".join(src[:-1]) + (" and " if len(src) > 1 else "") + (src[-1] if src else "")
+    if setfacts.night_in_the_open(set_dir):
+        # (a place in the open at night, by the set's own light: nothing of the hour was in a key's words, and a
+        # close shot looking down at the engine's pale ground was drawn as a figure on blank paper, 12-26)
+        return ("It is night, out of doors, under a dark sky: the ground and the things on it are dark, "
+                + (f"lit by {lst} and faint moonlight." if src else "in faint moonlight."))
     if not src:
         return ""
-    lst = ", ".join(src[:-1]) + (" and " if len(src) > 1 else "") + src[-1]
     return (f"The room is lit only by {lst}: pools of light near them, deep shadows in the corners and under the "
             f"furniture, the walls away from the light falling into darkness.")
 

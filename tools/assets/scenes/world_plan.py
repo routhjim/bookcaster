@@ -368,6 +368,9 @@ def clear_of(xy, sol, pad=0.6) -> list:
     return [round(cx + lx * c + ly * s, 1), round(cy - lx * s + ly * c, 1)]
 
 
+STAGE_LEAST_M = 3.0      # the least a stage is each way, but for a room the place's own size makes narrower
+
+
 def faults(plan, spec: dict) -> list:
     """What is wrong with a plan, in words the model can act on; [] when it can be built."""
     if not isinstance(plan, dict) or plan.get("schema") != WP.SCHEMA:
@@ -376,8 +379,11 @@ def faults(plan, spec: dict) -> list:
     st = plan.get("stage_m")
     if not (isinstance(st, list) and len(st) == 3 and all(_num(v) and v > 0 for v in st)):
         return ['"stage_m" must be three positive numbers [W, D, H]']
-    if not (3 <= st[0] <= 80 and 3 <= st[1] <= 80):
-        f.append(f"the stage is {st[0]:g} by {st[1]:g} m: between 3 and 80 m each way")
+    # (the least a stage may be is never more than the room this same check asks for: a small hall's 6 by 2.8 m was
+    # faulted "between 3 and 80 m each way" in every answer, and the place fell back to a build with no drawing, 12-26)
+    lo = [min(STAGE_LEAST_M, v) for v in room_size(spec)[1][:2]] if is_inside(spec) else [STAGE_LEAST_M] * 2
+    if not (lo[0] <= st[0] <= 80 and lo[1] <= st[1] <= 80):
+        f.append(f"the stage is {st[0]:g} by {st[1]:g} m: at least {lo[0]:g} by {lo[1]:g} m, at most 80 m each way")
     parts = plan.get("parts")
     if not isinstance(parts, list) or not parts:
         return ['"parts" must list the solid things of the place']
