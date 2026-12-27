@@ -274,12 +274,15 @@ def run_checks(ob):
         boxes.append((p.min(0), p.max(0), len(c)))
     eps = 0.002
     floating = []
+    # (each part's box against all the others' at once: one against one, a tree shaped leaf by leaf, 25,000 parts,
+    # took seven and a half minutes here and nine in its model's script, a card held all the while, 12-27)
+    los, his = np.array([b_[0] for b_ in boxes]), np.array([b_[1] for b_ in boxes])
     for i, (lo, hi, n) in enumerate(boxes):
         if lo[2] <= eps:
             continue
-        touch = any(j != i and np.all(lo <= boxes[j][1] + eps) and np.all(boxes[j][0] <= hi + eps)
-                    for j in range(len(boxes)))
-        if not touch:
+        touch = np.all(lo <= his + eps, axis=1) & np.all(los <= hi + eps, axis=1)
+        touch[i] = False
+        if not touch.any():
             floating.append({"verts": n, "min": lo.round(3).tolist(), "max": hi.round(3).tolist()})
     REPORT["parts"] = len(comps)
     check("floating_parts", not floating, floating, [],

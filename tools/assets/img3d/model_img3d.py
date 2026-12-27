@@ -252,9 +252,15 @@ if len(isl_) > 1:
     import numpy as _np
     bx_ = [(_np.min([v_.co[:] for v_ in g_], 0), _np.max([v_.co[:] for v_ in g_], 0)) for g_ in isl_]
     eps_ = 0.002                                        # (2 mm: the mesh is at its finished size here)
-    gone_ = [v_ for i_, g_ in enumerate(isl_) if len(g_) <= SPECK_POINTS and not any(
-        j_ != i_ and _np.all(bx_[i_][0] <= bx_[j_][1] + eps_) and _np.all(bx_[j_][0] <= bx_[i_][1] + eps_)
-        for j_ in range(len(isl_))) for v_ in g_]
+    # (each small piece's box against all the others' at once: one against one, a tree of 25,000 pieces, a leaf
+    # each, took nine minutes here, 12-27)
+    lo_, hi_ = _np.array([b_[0] for b_ in bx_]), _np.array([b_[1] for b_ in bx_])
+
+    def _alone(i_):
+        t_ = _np.all(lo_[i_] <= hi_ + eps_, axis=1) & _np.all(lo_ <= hi_[i_] + eps_, axis=1)
+        t_[i_] = False
+        return not t_.any()
+    gone_ = [v_ for i_, g_ in enumerate(isl_) if len(g_) <= SPECK_POINTS and _alone(i_) for v_ in g_]
     if gone_:
         bmesh.ops.delete(bm, geom=gone_, context="VERTS")
         print(f"[img3d model] {len(gone_)} points of specks removed ({len(isl_)} pieces in all)")
