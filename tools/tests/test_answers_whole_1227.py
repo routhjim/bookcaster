@@ -65,4 +65,32 @@ with tempfile.TemporaryDirectory() as td:
     P.urlopen = lambda req, timeout=0: (said.append(1), R("yes", "stop"))[1]
     check("a one-word answer is kept as before", P.ask("http://x/", "is it", c) == "yes" and P._kept("is it", c).exists())
 
+# a place whose plan did not come back stops at its plan
+sys.path.insert(0, str(HERE.parent / "assets"))
+import story_keys as K          # noqa: E402
+
+with tempfile.TemporaryDirectory() as td:
+    d = Path(td)
+    said = []
+    K.log = said.append
+    run = K.Story.__new__(K.Story) if hasattr(K, "Story") else None
+    cls = type(run) if run is not None else next(v for v in vars(K).values() if isinstance(v, type) and hasattr(v, "step_spec"))
+    run = cls.__new__(cls)
+    run.d = lambda place: d
+    run.places = {"The Room": {"slug": "the_room"}}
+    run.plan_p, run.timeline, run.plan = d / "plan.json", d / "tl.json", {}
+    run.period_args = lambda: []
+    run.shots_of = lambda place: []
+    run.sheet_shown = lambda place: []
+    for spec, rc, want in (({"_faults": ["the answer is not a JSON object"], "pieces": []}, 1, False),
+                           ({"kind": "bedroom", "pieces": [], "_faults": ["a phrase has no piece"]}, 1, True),
+                           ({"kind": "outdoors", "pieces": []}, 0, True)):
+        (d / "place_spec.json").write_text(json.dumps(spec))
+        K.llm = lambda name, logf, cmds, rc=rc: rc
+        said.clear()
+        got = run.step_spec("The Room")
+        check(f"a plan {'with' if spec.get('kind') else 'without'} a kind of place (exit {rc}): "
+              f"{'goes on' if want else 'the place stops'}",
+              bool(got) is want and (want or any("no plan of the place came back" in m for m in said)), (got, said))
+
 sys.exit(print("all passed") if not fails else f"{len(fails)} failed")
