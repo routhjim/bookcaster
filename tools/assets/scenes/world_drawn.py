@@ -19,10 +19,10 @@ OPEN_EYE_BACK_M, which stands the place's measured things by the same rule).
 from __future__ import annotations
 
 import math
+import re
 
-# raised when a place in the open's plan must be written anew (it is part of what the plan is written from, so only
-# the places written by a measure are asked again, never a room). 2: steps and an arcade are kinds of their own; 3: the far land's lines are named as such; 4: a footprint clear of the open view, steps climbing as drawn; 5: what is built in full is the director's choice
-DRAWN_REV = 5
+# how the measure is used, for the record (a plan made before is not asked for anew by it: world_plan.inputs_key). 2: steps and an arcade are kinds of their own; 3: the far land's lines are named as such; 4: a footprint clear of the open view, steps climbing as drawn; 5: what is built in full is the director's choice; 6: a measure is believed by its line's own size
+DRAWN_REV = 6
 EYE_BACK_M = 3.0             # the drawing's eye stands this far south of the stage's middle
 TALL_M = 1.6                 # a part at least this high closes a view
 SIGHT_KEEP = 0.75            # ... when it stands nearer the eye than this share of how far the view is open there
@@ -34,13 +34,53 @@ MIDDLE_M = 2.0               # nothing is set down this near the stage's middle:
 #                              rule, world_plan.faults: a part moved into it was a fault no answer could mend)
 
 
-def in_plan(measured: dict | None) -> dict:
-    """The measure in the plan's frame (y from the stage's middle, not from the eye)."""
+SAID_OFF = 3.0               # a thing measured this many times bigger or smaller than its own line says it is was
+#                              not measured: its box held something else, or its drawing's ground is no plane
+
+
+def said_size(line) -> float | None:
+    """The largest size in metres a drawing's line gives its thing ("about 12 m wide x 8 m high" -> 12; "0.5-0.8 m
+    high" -> 0.8), None when it gives none."""
+    part = [x for x in str(line).split(";")][2:]
+    got = []
+    for x in part:
+        if re.search(r"\d\s*m\b", x):
+            got += [float(v) for v in re.findall(r"\d+(?:\.\d+)?", x)]
+    return max(got) if got else None
+
+
+def trusted(t: dict, said) -> bool:
+    """Is a thing's measure to be believed: within SAID_OFF of the size its own line says. One whose line says no
+    size cannot be checked and is not believed: a night field's posts measured 31 m wide and its hut 17 by 36 m,
+    on a drawing whose rough ground fitted no plane (12-27)."""
+    if not said or said <= 0:
+        return False
+    big = max(float(t["x"][1]) - float(t["x"][0]), float(t["top_m"]))
+    return said / SAID_OFF <= big <= said * SAID_OFF
+
+
+def in_plan(measured: dict | None, shows: list | None = None) -> dict:
+    """The measure in the plan's frame (y from the stage's middle, not from the eye), of the things whose measure is
+    to be believed (trusted; every thing when no lines are given). A thing reaches no farther back than it is wide
+    or its line says it is big: its box's far points are what stands behind it (a campfire measured 12 m deep, a
+    crate 7), and how deep a thing seen from the front is cannot be seen."""
     if not isinstance(measured, dict):
         return {}
     out = dict(measured, drawn_rev=DRAWN_REV)
-    out["things"] = [dict(t, y=[round(float(t["y"][0]) - EYE_BACK_M, 2), round(float(t["y"][1]) - EYE_BACK_M, 2)])
-                     for t in measured.get("things") or [] if len(t.get("x") or []) == 2 and len(t.get("y") or []) == 2]
+    things, left = [], []
+    for t in measured.get("things") or []:
+        if len(t.get("x") or []) != 2 or len(t.get("y") or []) != 2:
+            continue
+        said = said_size(shows[t["line"]]) if shows is not None and 0 <= int(t["line"]) < len(shows) else None
+        if shows is not None and not trusted(t, said):
+            left.append(int(t["line"]))
+            continue
+        y0, y1 = float(t["y"][0]) - EYE_BACK_M, float(t["y"][1]) - EYE_BACK_M
+        deep = max(float(t["x"][1]) - float(t["x"][0]), said or 0.0, LEAST_M)
+        things.append(dict(t, y=[round(y0, 2), round(min(y1, y0 + deep), 2)]))
+    out["things"] = things
+    if left:
+        out["unsure"] = sorted(set(left) - {int(t["line"]) for t in things})
     return out
 
 
@@ -371,7 +411,7 @@ def _span(p: dict):
     return None
 
 
-def faults(plan: dict, measured: dict, n_lines: int) -> list:
+def view_faults(plan: dict, measured: dict, n_lines: int) -> list:
     """A part the drawing does not show (none of its measured lines') that stands at least TALL_M high in the
     drawing's own view, nearer the eye than the view is open there (SIGHT_KEEP of it): the drawing shows nothing
     there. Also an "of" that names no line. Each fault begins with its part's name (world_plan.without_faulty
@@ -380,18 +420,18 @@ def faults(plan: dict, measured: dict, n_lines: int) -> list:
     sg = [s for s in measured.get("sight") or [] if len(s.get("deg") or []) == 2]
     m = by_line(measured)
     far_lines = {int(v) for v in measured.get("far") or []}
-    for p in plan.get("parts") or []:
+    for i_, p in enumerate(plan.get("parts") or []):
         if not isinstance(p, dict) or p.get("_land"):
             continue
         name = p.get("name") or p.get("kind")
         if p.get("of") is not None and _of(p, n_lines) is None:
-            f.append(f'{name}: "of" is {p.get("of")!r}, no line of the drawing (1 to {n_lines})')
+            f.append((i_, f'{name}: "of" is {p.get("of")!r}, no line of the drawing (1 to {n_lines})'))
             continue
         if _of(p, n_lines) in far_lines and p.get("kind") in SIZED:
             # (a block 80 m wide and 30 m high named for the drawing's far hills stood behind a street, a tan wall
             # across its sky, where the land's own rises already were)
-            f.append(f"{name}: is written for line {p['of']}, which is far off: the far land is laid from the "
-                     f'drawing already, leave this part out (a far village or town is a "town")')
+            f.append((i_, f"{name}: is written for line {p['of']}, which is far off: the far land is laid from the "
+                          f'drawing already, leave this part out (a far village or town is a "town")'))
             continue
         if p.get("_measured") or (_of(p, n_lines) in m and p.get("kind") not in SIZED + PLACED):
             continue
@@ -410,12 +450,61 @@ def faults(plan: dict, measured: dict, n_lines: int) -> list:
                     if r < SIGHT_KEEP * far and (hit is None or far - r > hit[1] - hit[0]):
                         hit = (r, far)
         if hit and _of(p, n_lines) is not None:
-            # (a thing of the drawing the measure found no box for: where the drawing's view first meets something)
-            f.append(f"{name}: stands {hit[0]:.0f} m before the drawing's eye, where the drawing's view is open for "
-                     f"{hit[1]:.0f} m: the drawing has it no nearer than that, set it that far off or farther")
+            # (a thing of the drawing the measure found no place for: left where it was written. Faulted, every part
+            # of its name went with it when no answer mended it, the measured ones too)
+            continue
         elif hit:
-            f.append(f"{name}: stands {hit[0]:.0f} m before the drawing's eye, where the drawing's view is open for "
-                     f'{hit[1]:.0f} m and shows no such thing: if it is a thing of the drawing give it "of" (its '
-                     f"line's number); if not, move it out of the view (west or east of all of it, or south of "
-                     f"y {-EYE_BACK_M:g}) or leave it out")
+            f.append((i_, f"{name}: stands {hit[0]:.0f} m before the drawing's eye, where the drawing's view is open for "
+                          f'{hit[1]:.0f} m and shows no such thing: if it is a thing of the drawing give it "of" (its '
+                          f"line's number); if not, move it out of the view (west or east of all of it, or south of "
+                          f"y {-EYE_BACK_M:g}) or leave it out"))
     return f
+
+
+def faults(plan: dict, measured: dict, n_lines: int) -> list:
+    """view_faults, in words alone."""
+    return [t for _, t in view_faults(plan, measured, n_lines)]
+
+
+def clear_view(plan: dict, measured: dict, n_lines: int) -> list:
+    """The plan set right by the drawing without being asked for again: a part the drawing does not show standing in
+    its open view, or written for its far land, is left out; an "of" that names no line is dropped. -> what was done.
+    (Asked to mend one such part, the writer wrote the whole place anew: a harbour liked as it stood, its dock post
+    3 m into the view, came back with other ships, 12-27.)"""
+    got = view_faults(plan, measured, n_lines)
+    if not got:
+        return []
+    parts = plan.get("parts") or []
+    out, drop = [], set()
+    for i_, text in got:
+        if '"of" is' in text:
+            parts[i_].pop("of", None)
+        else:
+            drop.add(i_)
+            out.append(text.split(": if it is a thing")[0].split(": the far land")[0] + ": left out")
+    plan["parts"] = [p for k, p in enumerate(parts) if k not in drop]
+    return out
+
+
+def fit_kept(before: dict, plan: dict, faults_of) -> list:
+    """`plan` is `before` with its parts set where the drawing has them (fit). Where that made a fault the plan did not
+    have (faults_of(plan) -> its faults: a part moved into the people's middle, a spot now inside a part), the moves
+    are undone one at a time, the nearest the stage's middle first, the spots first of all, until it has none.
+    -> the names put back. The parts are the same ones in the same order."""
+    if faults_of(before) or not faults_of(plan):
+        return []
+    back = []
+    if plan.get("spots") != before.get("spots"):
+        plan["spots"] = before.get("spots")
+        if not faults_of(plan):
+            return ["the spots"]
+        back.append("the spots")
+    a, b = plan.get("parts") or [], before.get("parts") or []
+    moved = [k for k in range(min(len(a), len(b))) if a[k] != b[k]]
+    near = lambda k: math.hypot(*(a[k].get("at") or [9e9, 9e9])[:2]) if isinstance(a[k].get("at"), list) else 9e9  # noqa: E731
+    for k in sorted(moved, key=near):
+        a[k] = b[k]
+        back.append(str(b[k].get("name") or b[k].get("kind")))
+        if not faults_of(plan):
+            break
+    return back

@@ -1180,7 +1180,10 @@ def inputs_key(spec: dict, concept: dict | None, time: str, mood: str = "", peri
     s = spec.get("sheet", spec)
     mine = {k: v for k, v in s.items() if not str(k).startswith("_")}
     # (where the sheet shows its surfaces bare is for the finish, cut after the plan: no new plan for it)
-    concept = {k: v for k, v in concept.items() if k != "bare"} if isinstance(concept, dict) else concept
+    # (nor is its drawing's measure, world_drawn.py: a plan made before is kept and set right by the measure, its
+    # parts moved to where the drawing has them and held to its open view; asked for anew, a harbour liked as it
+    # stood came back with two small boats for its three ships, whatever the measure said, 12-27)
+    concept = {k: v for k, v in concept.items() if k not in ("bare", "measured")} if isinstance(concept, dict) else concept
     return hashlib.sha256(json.dumps([WORLD_ASK_REV, mine, concept, time, mood, period], sort_keys=True,
                                      default=str).encode()).hexdigest()[:24]
 
@@ -1259,13 +1262,24 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
                     log(f"world plan: the room's own shell written again, left out: {gone}")
             if drawn and isinstance(plan.get("parts"), list):      # (the land's rises stand for every hill)
                 plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
-            if meas and isinstance(plan.get("parts"), list):       # (each measured thing where the drawing has it)
+            # each measured thing where the drawing has it: of an answer that can be built as it stands. One with
+            # faults is sent back as it was written, word for word, so that the answers a place was given before are
+            # the answers it is given again (asked with its parts moved, a harbour's second answer was a new one and
+            # its plan another plan, 12-27)
+            if meas and isinstance(plan.get("parts"), list) and not faults(plan, spec):
+                was = json.loads(json.dumps(plan))
                 WD.name_lines(plan, concept.get("shows"))
                 for d in WD.fit(plan, meas, n_lines, RANGES):
                     log(f"world plan: {d}")
+                back = WD.fit_kept(was, plan, lambda q: faults(q, spec))
+                if back:
+                    log(f"world plan: left where the writer had them (set by the drawing they were a fault): {back}")
         fl = faults(plan, spec)
         if meas and isinstance(plan, dict) and isinstance(plan.get("parts"), list) and not fl:
-            fl = WD.faults(plan, meas, n_lines)
+            # (set right by the drawing without being asked for again: world_drawn.clear_view)
+            for d in WD.clear_view(plan, meas, n_lines):
+                log(f"world plan: {d}")
+            fl = faults(plan, spec)
         if isinstance(plan, dict) and (best is None or len(fl) < best[0]):
             best = (len(fl), json.loads(json.dumps(plan)), list(fl))
         if plan is None and len(txt) > 2000:
@@ -1293,10 +1307,14 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
         not_twice(plan, spec)
         if drawn and isinstance(plan.get("parts"), list):
             plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
-        if meas and isinstance(plan.get("parts"), list):
+        if meas and isinstance(plan.get("parts"), list) and not faults(plan, spec):
+            was = json.loads(json.dumps(plan))
             WD.name_lines(plan, concept.get("shows"))
             WD.fit(plan, meas, n_lines, RANGES)
-        fl = faults(plan, spec) or (WD.faults(plan, meas, n_lines) if meas else [])
+            WD.fit_kept(was, plan, lambda q: faults(q, spec))
+            if not faults(plan, spec):
+                WD.clear_view(plan, meas, n_lines)
+        fl = faults(plan, spec)
         log(f"world plan: built from the answer that was cut off ({len(plan['parts'])} parts)")
         if not fl:
             return plan, [], MAX_ASKS
@@ -1322,7 +1340,8 @@ def main():
     if "--shown" in a and isinstance(concept, dict):
         # (the drawing of a place in the open, measured: its world is set down by that, world_drawn.py)
         try:
-            concept["measured"] = WD.in_plan(json.loads(Path(a[a.index("--shown") + 1]).read_text()))
+            concept["measured"] = WD.in_plan(json.loads(Path(a[a.index("--shown") + 1]).read_text()),
+                                             concept.get("shows") or [])
         except (OSError, ValueError):
             pass
         if measured_of(concept):

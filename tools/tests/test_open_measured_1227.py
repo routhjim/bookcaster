@@ -120,8 +120,8 @@ check("a tall part the drawing does not show, across its open view, is a fault t
 plan["parts"].append({"kind": "block", "name": "x", "of": 40, "at": [0, -9, 0], "size_m": [1, 1, 1]})
 check("an \"of\" that names no line is a fault", any(x.startswith('x: "of" is 40') for x in WD.faults(plan, m, len(shows))))
 late = {"parts": [{"kind": "tree", "name": "olive", "of": 5, "at": [0.5, 6, 0], "height_m": 6}]}      # of an unmeasured line
-check("a part of an unmeasured line set nearer than the drawing's view is open is told how far off it stands",
-      [x[:7] for x in WD.faults(late, m, len(shows))] == ["olive: "] and "no nearer than that" in WD.faults(late, m, len(shows))[0], WD.faults(late, m, len(shows)))
+check("a part written for a line of the drawing is no fault where the measure found it no place",
+      WD.faults(late, m, len(shows)) == [], WD.faults(late, m, len(shows)))
 mid = {"parts": [{"kind": "tree", "name": "well tree", "of": 4, "at": [5, 5, 0], "height_m": 3}]}
 m2 = dict(m, things=[dict(t, y=[-0.5, 0.5], x=[-0.5, 0.5]) if t["line"] == 3 else t for t in m["things"]])
 check("a thing measured in the people's own middle is left where it was written", WD.fit(mid, m2, len(shows)) == [] and mid["parts"][0]["at"][:2] == [5, 5], mid)
@@ -164,9 +164,8 @@ check("the plan's checker knows both", W.faults(pl, {"place": "x", "kind": "outd
 check("... and a flight of steps too low to be one is a fault",
       any("stair: h" in x for x in W.faults(dict(pl, parts=pl["parts"][:1] + [dict(pl["parts"][1], size_m=[5, 4, 0.1])] + pl["parts"][2:]),
                                              {"place": "x", "kind": "outdoors", "pieces": []})))
-check("the measure's revision is part of what a place in the open's plan is written from",
-      WD.in_plan(got).get("drawn_rev") == WD.DRAWN_REV and W.inputs_key({}, {"shows": shows, "measured": m}, "day")
-      != W.inputs_key({}, {"shows": shows, "measured": dict(m, drawn_rev=0)}, "day"))
+check("a plan made before is kept: the measure is no part of what it is asked for by",
+      W.inputs_key({}, {"shows": shows, "measured": m}, "day") == W.inputs_key({}, {"shows": shows}, "day"))
 # ---- what the drawing was measured to show is made to order from its own cut, whatever its kind
 import place_build as PB        # noqa: E402
 check("a measured part carries its own cut of the drawing", plan["parts"][0].get("_box") == by["house"]["box"], plan["parts"][0])
@@ -247,6 +246,37 @@ mo = PB2.measured_in_the_open({"eye": [0, -5], "eye_yaw_deg": 0, "things": {
     "spec:pot": {"xy": [2, 2], "size_m": [0.4, 0.4, 0.5], "raised_m": 0.45}}}, {"stage_m": [14, 14, 6]})
 check("a thing raised a little for its height has its foot hidden and stands on the ground; one raised its own height is up on something",
       mo["far_donkey"].get("at_z") is None and mo["pot"].get("at_z") == 0.45, mo)
+# ---- a measure is believed by the size its own line says
+check("the size a line says: its largest, of a pair or a span; none where it says none",
+      WD.said_size("Hall; 1; near left; about 12 m wide x 8 m high; stone") == 12 and WD.said_size("Jars; 3; near; 0.5-0.8 m high; clay") == 0.8
+      and WD.said_size("Post; 1; near; wood") is None)
+raw = {"things": [{"line": 0, "name": "hall", "box": [0, 0, .3, .7], "x": [-6.0, -2.0], "y": [8.0, 17.0], "top_m": 6.0, "cut": ""},
+                  {"line": 1, "name": "jars", "box": [.5, .5, .6, .7], "x": [3.0, 9.0], "y": [9.0, 16.0], "top_m": 4.0, "cut": ""},
+                  {"line": 2, "name": "post", "box": [.7, .2, .72, .7], "x": [4.0, 35.0], "y": [9.0, 40.0], "top_m": 3.0, "cut": ""},
+                  {"line": 3, "name": "fire", "box": [.4, .6, .5, .7], "x": [0.0, 1.6], "y": [14.0, 26.0], "top_m": 1.2, "cut": ""}]}
+lines4 = ["Hall; 1; near left; about 12 m wide x 8 m high; stone", "Jars; 3; near; 0.5-0.8 m high; clay", "Post; 1; near; wood",
+          "Campfire; 1; middle; about 1 m; flames"]
+mp = WD.in_plan(raw, lines4)
+kept = {t["name"]: t for t in mp["things"]}
+check("a thing measured as its line says is believed; one many times off, or with no size said, is not, and is named unsure",
+      sorted(kept) == ["fire", "hall"] and mp.get("unsure") == [1, 2], (sorted(kept), mp.get("unsure")))
+check("a thing reaches no farther back than it is wide or said to be big",
+      kept["fire"]["y"] == [11.0, 12.6] and kept["hall"]["y"] == [5.0, 14.0], (kept["fire"]["y"], kept["hall"]["y"]))
+check("with no lines given every measure is taken as it is", len(WD.in_plan(raw)["things"]) == 4)
+# ---- the plan is set right by the drawing without being asked for again
+cv = {"parts": [dict(q) for q in plan["parts"] if q.get("name") != "x"]}
+n0 = len(cv["parts"])
+done = WD.clear_view(cv, m, len(shows))
+check("a part the drawing does not show in its open view is left out, and said; nothing else goes",
+      len(done) == 1 and done[0].startswith("great gate: ") and done[0].endswith("left out")
+      and len(cv["parts"]) == n0 - 1 and not any(q.get("name") == "great gate" for q in cv["parts"]) and WD.faults(cv, m, len(shows)) == [], done)
+b4 = {"spots": {"s": {"at": [1, 1]}}, "parts": [{"name": "a", "at": [5, 5, 0]}, {"name": "b", "at": [4, 9, 0]}]}
+af = {"spots": {"s": {"at": [2, 2]}}, "parts": [{"name": "a", "at": [0.5, 0.5, 0]}, {"name": "b", "at": [4, 12, 0]}]}
+bad = lambda q: ["in the middle"] if any(abs(x["at"][0]) < 1.5 and abs(x["at"][1]) < 1.5 for x in q["parts"]) else []   # noqa: E731
+put = WD.fit_kept(b4, af, bad)
+check("a move that made a fault the plan did not have is undone, that one alone; the other stays where the drawing has it",
+      put == ["the spots", "a"] and af["parts"][0]["at"] == [5, 5, 0] and af["parts"][1]["at"] == [4, 12, 0], (put, af))
+check("no new fault: nothing is undone", WD.fit_kept(b4, {"spots": {"s": {"at": [2, 2]}}, "parts": [{"name": "a", "at": [5, 6, 0]}, {"name": "b", "at": [4, 12, 0]}]}, bad) == [])
 # ---- a made thing is looked at from behind too
 import tempfile                 # noqa: E402
 from PIL import Image           # noqa: E402
