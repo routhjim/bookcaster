@@ -356,7 +356,12 @@ def _fight_prompt(book: Path, stem: str, mid: str, lay: dict) -> str:
 def fight_clip_ok(mp4: Path, people: int | None = None) -> list:
     """The clip's faults from frames across it (the vision judge): a melted/swollen/merged body, and with `people`
     more people than the shot has (10-27: a second Watson grew in the bed; the "fire from hands" question was the
-    forge's alone and is gone, user: "these checks seem to be too context specific")."""
+    forge's alone and is gone, user: "these checks seem to be too context specific").
+    The head count is held against the clip's own first frame, its opening picture, as well: nobody is in a clip who
+    is not in its opening picture. So a place with a crowd, or a shot of no one, is counted too (12-27: in a room
+    whose shots have a crowd behind them no count was made, and men walked into three of them from the side), and a
+    lone man whose shadow on the wall is counted a second person from the first frame on is not taken again four
+    times for it."""
     import characters as CH
     items = []
     try:                                    # a short clip (a ~2.5 s quiet shot) is sampled at 30% and 75% of it, not
@@ -365,28 +370,47 @@ def fight_clip_ok(mp4: Path, people: int | None = None) -> list:
     except ValueError:
         dur = 5.0
     # 10-30: with a head count, 4 points to the clip's end (a second Helen walked through between 2.3 s and the end)
-    pts = (tuple(round(dur * f, 1) for f in (0.2, 0.45, 0.7, 0.95)) if people else
-           (1.5, 3.0, 4.5) if dur >= 3.2 else (round(dur * 0.3, 1), round(dur * 0.75, 1)))
-    for t in pts:
+    pts = tuple(round(dur * f, 1) for f in (0.2, 0.45, 0.7, 0.95))
+    for t in (0.0,) + pts:
         png = mp4.with_name(f"{mp4.stem}_chk{int(t * 10)}.png")
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", str(t), "-i", str(mp4), "-frames:v", "1", str(png)])
         if png.exists():
             ask = {"whole": "Answer yes or no: is every person and creature in this picture whole and natural, with a "
                             "normal head and body, each person with two arms and two hands (no extra limbs or hands; "
                             "nothing melted, swollen, merged or deformed)?"}
-            if people:
-                ask["count"] = "How many people are in this picture? Answer with a number."
+            ask["count"] = "How many people are in this picture? Answer with a number."
+            if t == 0.0:
+                ask = {"count": ask["count"]}       # (the opening picture is the key: only who is in it is asked)
             items.append({"id": f"{t}", "image": str(png), "ask": ask})
     ans = CH.vl_ask(items) if items else {}
+    most = clip_people_most(people, (ans.get("0.0") or {}).get("count"))
     bad = []
     for it in items:
+        if it["id"] == "0.0":
+            continue
         a_ = ans.get(it["id"]) or {}
         if not CH._yes(a_.get("whole")):
             bad.append(f"deformed body at {it['id']} s")
         m_ = re.search(r"\d+", str(a_.get("count") or ""))
-        if people and m_ and int(m_.group()) > people:
-            bad.append(f"{m_.group()} people, not {people}, at {it['id']} s")
+        if most is not None and m_ and int(m_.group()) > most:
+            bad.append(f"{m_.group()} people, not {most}, at {it['id']} s")
     return bad
+
+
+MANY_FROM = 4            # an opening picture with this many people or more is counted to within one
+
+
+def clip_people_most(people: int | None, first) -> int | None:
+    """The most people a clip may show: those the shot lists or, where its opening picture is counted to hold more
+    (a crowd behind them, a shadow read as a person), those it holds; a picture of many is counted to within one.
+    None: neither is known, nothing is held."""
+    m_ = re.search(r"\d+", str(first or ""))
+    seen = int(m_.group()) if m_ else None
+    if seen is None:
+        return people or None
+    if seen >= MANY_FROM and seen > (people or 0):
+        seen += 1
+    return max(people or 0, seen)
 
 
 def new_thing_faults(mp4: Path) -> list:
