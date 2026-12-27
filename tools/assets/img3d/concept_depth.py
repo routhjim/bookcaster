@@ -1361,12 +1361,13 @@ def shown_places(gx, gy, gz, ok, shown: list) -> dict:
     those standing over the ground inside its box. -> {"things": [{"line", "name", "box", "x": [left, right],
     "y": [near, far], "top_m", "cut": which edges of the picture cut it ("T", "L", "R")}], "parts": [{"line",
     "name", "of": the line it is a part of}] (a window, a doorway: flat on a bigger thing), "flat": the lines whose
-    box shows no standing thing (ground, water, sky, what is too far to measure), "sight": [{"deg": [from, to]
+    box shows no standing thing (ground, water, sky), "far": the lines that stand only beyond SHOWN_FAR_M (the far
+    land's: hills, a far shore), "sight": [{"deg": [from, to]
     (left of the eye's way negative), "open_m": how far the view at a standing person's height is open there,
     None to the horizon}]}."""
     h, w = ok.shape
     q = lambda a, p: round(float(np.percentile(a, p)), 2)      # noqa: E731
-    things, flat = [], []
+    things, flat, far = [], [], []
     for t in shown:
         b = t["box"]
         x0, y0, x1, y1 = (int(round(b[0] * w)), int(round(b[1] * h)), int(round(b[2] * w)), int(round(b[3] * h)))
@@ -1391,7 +1392,10 @@ def shown_places(gx, gy, gz, ok, shown: list) -> dict:
                 X, Y, Z = X[own], Y[own], Z[own]
         # (too far to stand as a part: the land's own, laid from the drawing by rule; or a box that holds near
         # things and far ones at once, which measures no one thing)
-        if q(Y, 10) > SHOWN_FAR_M or q(Y, 90) - q(Y, 10) > SHOWN_DEEP_M:
+        if q(Y, 10) > SHOWN_FAR_M:
+            far.append(t["line"])
+            continue
+        if q(Y, 90) - q(Y, 10) > SHOWN_DEEP_M:
             flat.append(t["line"])
             continue
         things.append({"line": t["line"], "name": t["name"], "box": b, "x": [q(X, 5), q(X, 95)],
@@ -1438,7 +1442,8 @@ def shown_places(gx, gy, gz, ok, shown: list) -> dict:
                           "open_m": round(float(np.percentile(np.hypot(gx[s], gy[s]), 5)), 1)
                           if s.sum() >= SIGHT_LEAST else None})
             a += SIGHT_STEP_DEG
-    return {"things": things, "parts": parts, "flat": flat, "sight": sight}
+    return {"things": things, "parts": parts, "flat": flat, "sight": sight,
+            "far": sorted(set(far) - {t["line"] for t in things})}
 
 
 def shown_main(img_p: Path, shown_p: Path, out_p: Path) -> None:

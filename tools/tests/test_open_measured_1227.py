@@ -190,6 +190,16 @@ bare = {"parts": [{"kind": "building", "name": "house", "at": [9, 9, 0], "size_m
                   {"kind": "block", "name": "old house wall", "at": [0, -9, 0], "size_m": [4, 1, 3]}]}
 check("a part with no \"of\" named as a line of the drawing is that line's; one only named alike is not",
       WD.name_lines(bare, shows) == 2 and [p.get("of") for p in bare["parts"]] == [2, 4, None], bare)
+stand(300, 360, 150.0, 30.0)     # hills far off to the right
+gotf = CD.shown_places(gx, gy, gz, ok, shown + [{"line": 6, "name": "hills", "box": box(150, 180, 30, 50)}])
+check("what stands only beyond the far limit is the far land's", 6 in gotf["far"] and 6 not in gotf["flat"], (gotf["far"], gotf["flat"]))
+mf = WD.in_plan(gotf)
+lf = WD.lines(shows + ["Hills; 1; far; 30 m high; grey"], mf)
+check("the writer is told to build no part for it", "FAR OFF" in lf[6] and "FAR OFF" not in lf[0], lf[6])
+hills = {"parts": [{"kind": "block", "name": "hill backdrop", "of": 7, "at": [0, 90, 0], "size_m": [80, 10, 30]},
+                   {"kind": "town", "name": "far village", "of": 7, "at": [0, 90, 0], "size_m": [60, 20]}]}
+fh = WD.faults(hills, mf, 7)
+check("a block written for the far land is a fault that names it; a town there is not", len(fh) == 1 and fh[0].startswith("hill backdrop: "), fh)
 # ---- a made thing is looked at from behind too
 import tempfile                 # noqa: E402
 from PIL import Image           # noqa: E402

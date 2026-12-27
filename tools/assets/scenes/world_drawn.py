@@ -21,8 +21,8 @@ from __future__ import annotations
 import math
 
 # raised when a place in the open's plan must be written anew (it is part of what the plan is written from, so only
-# the places written by a measure are asked again, never a room). 2: steps and an arcade are kinds of their own
-DRAWN_REV = 2
+# the places written by a measure are asked again, never a room). 2: steps and an arcade are kinds of their own; 3: the far land's lines are named as such
+DRAWN_REV = 3
 EYE_BACK_M = 3.0             # the drawing's eye stands this far south of the stage's middle
 TALL_M = 1.6                 # a part at least this high closes a view
 SIGHT_KEEP = 0.75            # ... when it stands nearer the eye than this share of how far the view is open there
@@ -68,6 +68,7 @@ def lines(shows: list, measured: dict) -> list:
     that the drawing was not found to hold, stands as it was read."""
     m = by_line(measured)
     part = {int(p["line"]): int(p["of"]) for p in measured.get("parts") or []}
+    far = {int(v) for v in measured.get("far") or []}
     out = []
     for i, ln in enumerate(shows or []):
         s = f"{i + 1}. {ln}"
@@ -75,6 +76,9 @@ def lines(shows: list, measured: dict) -> list:
             s += f" | a part of line {part[i] + 1}'s thing: build no part of its own for it"
         elif i in m:
             s += " | MEASURED: " + " | and: ".join(_where(t) for t in m[i])
+        elif i in far:
+            s += (" | FAR OFF, part of the far land, which is laid for you from the drawing: build no part for it "
+                  "(only a far village or town is yours, as a \"town\")")
         out.append(s)
     return out
 
@@ -240,12 +244,19 @@ def faults(plan: dict, measured: dict, n_lines: int) -> list:
     f = []
     sg = [s for s in measured.get("sight") or [] if len(s.get("deg") or []) == 2]
     m = by_line(measured)
+    far_lines = {int(v) for v in measured.get("far") or []}
     for p in plan.get("parts") or []:
         if not isinstance(p, dict) or p.get("_land"):
             continue
         name = p.get("name") or p.get("kind")
         if p.get("of") is not None and _of(p, n_lines) is None:
             f.append(f'{name}: "of" is {p.get("of")!r}, no line of the drawing (1 to {n_lines})')
+            continue
+        if _of(p, n_lines) in far_lines and p.get("kind") in SIZED:
+            # (a block 80 m wide and 30 m high named for the drawing's far hills stood behind a street, a tan wall
+            # across its sky, where the land's own rises already were)
+            f.append(f"{name}: is written for line {p['of']}, which is far off: the far land is laid from the "
+                     f'drawing already, leave this part out (a far village or town is a "town")')
             continue
         if p.get("_measured") or (_of(p, n_lines) in m and p.get("kind") not in SIZED + PLACED):
             continue
