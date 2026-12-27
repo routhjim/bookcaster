@@ -1356,6 +1356,31 @@ def eye_ground(pts: np.ndarray, mask: np.ndarray) -> tuple:
     return gx, gy, P[..., 2], ok, fit
 
 
+RISE_SLOPE = (0.15, 1.5)     # a thing whose top climbs this much a metre across the ground rises that way (a stair, a
+#                              ramp, a bank): less is level, more is a wall's face
+RISE_FIT = 0.5               # ... its points lying along that slope at least this well (r squared)
+RISE_SPAN_M = 1.0            # ... over at least this much ground
+
+
+def rise_of(X, Y, Z) -> dict:
+    """{"rise": "north" | "south" | "east" | "west"} for a thing whose own points climb steadily one way across the
+    ground (north: away from the eye; east: to its right), {} for a level thing or an upright one. A flight of steps
+    was built rising north whichever way its drawing has it climb (12-27)."""
+    if len(Z) < 3 * SHOWN_POINTS_LEAST or (np.ptp(X) < RISE_SPAN_M and np.ptp(Y) < RISE_SPAN_M):
+        return {}
+    A = np.stack([X - X.mean(), Y - Y.mean(), np.ones_like(X)], 1)
+    co, *_ = np.linalg.lstsq(A, Z, rcond=None)
+    fit = A @ co
+    var = float(((Z - Z.mean()) ** 2).sum())
+    r2 = 1.0 - float(((Z - fit) ** 2).sum()) / var if var > 1e-9 else 0.0
+    g = float(np.hypot(co[0], co[1]))
+    if not (RISE_SLOPE[0] <= g <= RISE_SLOPE[1]) or r2 < RISE_FIT:
+        return {}
+    if abs(co[0]) >= abs(co[1]):
+        return {"rise": "east" if co[0] > 0 else "west"}
+    return {"rise": "north" if co[1] > 0 else "south"}
+
+
 def shown_places(gx, gy, gz, ok, shown: list) -> dict:
     """Where the drawing has each thing boxed in it (shown: [{"line", "name", "box"}]): by the thing's own points,
     those standing over the ground inside its box. -> {"things": [{"line", "name", "box", "x": [left, right],
@@ -1399,7 +1424,7 @@ def shown_places(gx, gy, gz, ok, shown: list) -> dict:
             flat.append(t["line"])
             continue
         things.append({"line": t["line"], "name": t["name"], "box": b, "x": [q(X, 5), q(X, 95)],
-                       "y": [q(Y, 10), q(Y, 90)], "top_m": q(Z, 95),
+                       "y": [q(Y, 10), q(Y, 90)], "top_m": q(Z, 95), **rise_of(X, Y, Z),
                        "cut": "".join(c for c, cutoff in (("T", b[1] < 0.02), ("L", b[0] < 0.02), ("R", b[2] > 0.98))
                                       if cutoff)})
     # the parts: flat on the bigger thing their box lies in (PART_FLUSH_M)

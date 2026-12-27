@@ -21,8 +21,8 @@ from __future__ import annotations
 import math
 
 # raised when a place in the open's plan must be written anew (it is part of what the plan is written from, so only
-# the places written by a measure are asked again, never a room). 2: steps and an arcade are kinds of their own; 3: the far land's lines are named as such
-DRAWN_REV = 3
+# the places written by a measure are asked again, never a room). 2: steps and an arcade are kinds of their own; 3: the far land's lines are named as such; 4: a footprint clear of the open view, steps climbing as drawn
+DRAWN_REV = 4
 EYE_BACK_M = 3.0             # the drawing's eye stands this far south of the stage's middle
 TALL_M = 1.6                 # a part at least this high closes a view
 SIGHT_KEEP = 0.75            # ... when it stands nearer the eye than this share of how far the view is open there
@@ -56,7 +56,8 @@ def _where(t: dict) -> str:
     cut = str(t.get("cut") or "")
     w = (f"from x {t['x'][0]:+.1f} to x {t['x'][1]:+.1f}, its near side at y {t['y'][0]:+.1f}, "
          f"reaching back to y {t['y'][1]:+.1f}, {max(LEAST_M, float(t['top_m'])):.1f} m high")
-    more = [x for x in ("taller than that: the drawing's top edge cuts it" if "T" in cut else "",
+    more = [x for x in (f"climbing toward the {t['rise']}" if t.get("rise") else "",
+                        "taller than that: the drawing's top edge cuts it" if "T" in cut else "",
                         "running on west past the drawing's edge" if "L" in cut else "",
                         "running on east past the drawing's edge" if "R" in cut else "") if x]
     return w + (" (" + "; ".join(more) + ")" if more else "")
@@ -106,6 +107,61 @@ def _num(v) -> bool:
 def _of(p: dict, n_lines: int):
     v = p.get("of")
     return int(v) - 1 if _num(v) and 1 <= int(v) <= n_lines else None
+
+
+def _open_far(sg: list, x: float, y: float):
+    """(how far off the point is from the eye, how far the drawing's view is open that way), or None for a point
+    behind the eye or outside the drawing's view."""
+    ye = y + EYE_BACK_M
+    if ye <= 0.2:
+        return None
+    b, r = math.degrees(math.atan2(x, ye)), math.hypot(x, ye)
+    for s_ in sg:
+        if s_["deg"][0] <= b < s_["deg"][1]:
+            return r, (float(s_["open_m"]) if s_.get("open_m") else SIGHT_FREE_M)
+    return None
+
+
+def _in_view(rect, sg: list) -> int:
+    """How many of a footprint's points stand in the drawing's open view (nearer than SIGHT_KEEP of how far it is
+    open there)."""
+    x0, x1, y0, y1 = rect
+    n = 0
+    for i in range(5):
+        for j in range(5):
+            got = _open_far(sg, x0 + (x1 - x0) * i / 4, y0 + (y1 - y0) * j / 4)
+            n += bool(got and got[0] < SIGHT_KEEP * got[1])
+    return n
+
+
+TRIM_STEP_M = 0.25
+TRIM_LEAST_M = 1.0           # a footprint is not cut narrower or shallower than this to clear a view
+
+
+def clear_of_view(rect, sg: list, again: int = 2, least: tuple = (TRIM_LEAST_M, TRIM_LEAST_M)):
+    """A measured footprint (x0, x1, y0, y1) drawn back out of the drawing's open view: one of its west side, its
+    east side or its near side moved in until none of it stands in the view, the one that leaves most of it; where
+    no one side clears it, the best of them and then another. Never narrower or shallower than `least` (its kind's
+    own least size, where it has one). The
+    view is read off the drawing way by way and is the surer measure of the two."""
+    sg = [s_ for s_ in sg if len(s_.get("deg") or []) == 2]
+    rect = tuple(float(v) for v in rect)
+    if not sg or not _in_view(rect, sg):
+        return rect
+    tried = []
+    for side in range(3):
+        cur = rect
+        while _in_view(cur, sg):
+            x0, x1, y0, y1 = cur
+            nxt = ((x0 + TRIM_STEP_M, x1, y0, y1), (x0, x1 - TRIM_STEP_M, y0, y1), (x0, x1, y0 + TRIM_STEP_M, y1))[side]
+            if nxt[1] - nxt[0] < least[0] or nxt[3] - nxt[2] < least[1]:
+                break
+            cur = nxt
+        tried.append((_in_view(cur, sg), -(cur[1] - cur[0]) * (cur[3] - cur[2]), cur))
+    left, _, best = min(tried)
+    if left and again and best != rect:
+        best = clear_of_view(best, sg, again - 1, least)
+    return tuple(round(v, 2) for v in best)
 
 
 def _near_middle(x0: float, x1: float, y0: float, y1: float) -> bool:
@@ -167,10 +223,20 @@ def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) ->
                 elif "R" in cut and "L" not in cut:
                     cx = x0 + w / 2
                 cy = y0 + dp / 2
+                if h >= TALL_M and not t.get("rise"):      # (what climbs is low at its near side: it closes no view)
+                    # (kept out of the drawing's own open view: its box held a bush before it or the road beside
+                    # it, and a building measured so stood across the street its drawing shows open)
+                    r0 = (cx - w / 2, cx + w / 2, cy - dp / 2, cy + dp / 2)
+                    r1 = clear_of_view(r0, measured.get("sight") or [], least=(
+                        max(TRIM_LEAST_M, rg["w"][0] if "w" in rg else 0.0), max(TRIM_LEAST_M, rg["d"][0] if "d" in rg else 0.0)))
+                    if r1 != r0:
+                        cx, w, cy, dp = (r1[0] + r1[1]) / 2, r1[1] - r1[0], (r1[2] + r1[3]) / 2, r1[3] - r1[2]
                 if _near_middle(cx - w / 2, cx + w / 2, cy - dp / 2, cy + dp / 2):
                     continue
                 p["size_m"] = [round(w, 2), round(dp, 2), round(h - z if h - z > LEAST_M else h, 2)]
                 p["at"] = [round(cx, 2), round(cy, 2), z]
+                if p.get("kind") == "steps" and t.get("rise"):
+                    p["up"] = t["rise"]                 # (climbing the way the drawing has it climb)
             elif p.get("kind") in PLACED:
                 # (its place alone: how high such a thing may be is its kind's own rule, kept as written)
                 cx, cy = (x0 + x1) / 2, (y0 + y1) / 2

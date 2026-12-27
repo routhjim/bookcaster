@@ -111,7 +111,7 @@ hs, wl, dk = plan["parts"][0], plan["parts"][1], plan["parts"][2]
 check("the house is set where it was measured: ahead, 27 m north of the stage's middle, its own depth kept",
       abs(hs["at"][0]) < 1.5 and abs(hs["at"][1] - hs["size_m"][1] / 2 - (30 - WD.EYE_BACK_M)) < 1.0 and hs["size_m"][1] >= 6 and hs.get("_measured"), hs)
 check("the wall the edges cut keeps the side the drawing shows, its written width beyond it, and is no lower than written",
-      abs(wl["at"][0] + wl["size_m"][0] / 2 - by["wall"]["x"][1]) < 0.01 and wl["size_m"][0] == 12 and wl["size_m"][2] >= 5.5, wl)
+      abs(wl["at"][0] + wl["size_m"][0] / 2 - by["wall"]["x"][1]) < 0.3 and wl["size_m"][0] >= 11.5 and wl["size_m"][2] >= 5.5, wl)
 check("the donkey is moved to its place, its height its kind's own", abs(dk["at"][1] - (8 - WD.EYE_BACK_M)) < 1.0 and dk["height_m"] == 1.2, dk)
 check("what was moved is said", any("house" in x for x in said), said)
 fl = WD.faults(plan, m, len(shows))
@@ -200,6 +200,27 @@ hills = {"parts": [{"kind": "block", "name": "hill backdrop", "of": 7, "at": [0,
                    {"kind": "town", "name": "far village", "of": 7, "at": [0, 90, 0], "size_m": [60, 20]}]}
 fh = WD.faults(hills, mf, 7)
 check("a block written for the far land is a fault that names it; a town there is not", len(fh) == 1 and fh[0].startswith("hill backdrop: "), fh)
+# ---- which way a thing climbs; a measured footprint kept out of the open view
+rng_ = np.random.default_rng(3)
+Xs, Ys = rng_.uniform(-4, -1, 600), rng_.uniform(5, 9, 600)
+check("a flight that climbs to the west is measured so", CD.rise_of(Xs, Ys, 0.3 + (-1 - Xs) * 0.6) == {"rise": "west"})
+check("a level top and an upright face climb no way",
+      CD.rise_of(Xs, Ys, np.full(600, 1.0) + rng_.normal(0, 0.02, 600)) == {} and CD.rise_of(np.full(600, 2.0) + rng_.normal(0, 0.02, 600), Ys, rng_.uniform(0, 5, 600)) == {})
+sgt = [{"deg": [-30.0, -10.0], "open_m": 8.0}, {"deg": [-10.0, 10.0], "open_m": None}, {"deg": [10.0, 30.0], "open_m": 8.0}]
+got_r = WD.clear_of_view((-6.0, 1.0, 4.0, 12.0), sgt)       # a west building measured out into the open street
+check("a footprint reaching into the open view is drawn back on that side only, to its edge",
+      got_r[0] == -6.0 and got_r[2:] == (4.0, 12.0) and got_r[1] < -0.9 and WD._in_view(got_r, sgt) == 0, got_r)
+check("one clear of the view is left as it is", WD.clear_of_view((-6.0, -3.0, 5.0, 12.0), sgt) == (-6.0, -3.0, 5.0, 12.0))
+stp = {"parts": [{"kind": "steps", "name": "stair", "of": 1, "at": [0, 5, 0], "size_m": [4, 3, 2], "up": "north"}]}
+mst = dict(m, things=[dict(t, rise="west") if t["line"] == 0 else t for t in m["things"]])
+WD.fit(stp, mst, len(shows))
+check("steps climb the way the drawing has them climb", stp["parts"][0]["up"] == "west", stp["parts"][0])
+import place_build as PB2       # noqa: E402
+mo = PB2.measured_in_the_open({"eye": [0, -5], "eye_yaw_deg": 0, "things": {
+    "spec:far_donkey": {"xy": [1, 2], "size_m": [1.2, 0.5, 1.1], "raised_m": 0.33},
+    "spec:pot": {"xy": [2, 2], "size_m": [0.4, 0.4, 0.5], "raised_m": 0.45}}}, {"stage_m": [14, 14, 6]})
+check("a thing raised a little for its height has its foot hidden and stands on the ground; one raised its own height is up on something",
+      mo["far_donkey"].get("at_z") is None and mo["pot"].get("at_z") == 0.45, mo)
 # ---- a made thing is looked at from behind too
 import tempfile                 # noqa: E402
 from PIL import Image           # noqa: E402

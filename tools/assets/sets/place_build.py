@@ -4317,6 +4317,7 @@ def as_fitted(lay: dict, spec: dict, rec: dict, fit: dict | None) -> list:
 
 OPEN_EDGE_IN_M = 0.3        # a thing measured off the stage stands this far inside its edge
 OPEN_RAISED_M = 0.3        # a thing measured this far off the ground or more stands raised (a hung lantern)
+OPEN_RAISED_SHARE = 0.5    # a measured thing in the open is up on something when raised this share of its own height
 OPEN_EYE_BACK_M = 3.0      # the drawing's eye stands this far behind the people's middle
 
 
@@ -4351,7 +4352,11 @@ def measured_in_the_open(depth: dict, plan: dict) -> dict:
             rec.update(_seen_size_m=[round(float(v), 3) for v in t["size_m"]], _measured=True, _fitted=True)
         if isinstance(t.get("facing"), list) and len(t["facing"]) == 2:
             rec["facing_xy"] = [float(v) for v in t["facing"]]
-        if float(t.get("raised_m") or 0.0) >= OPEN_RAISED_M:
+        # (raised by a good part of its own height: it stands on something. By less, its foot is hidden behind
+        # what stands before it and it stands on the ground: of two donkeys side by side the far one, its legs behind
+        # the near one, measured 0.3 m "up" and was stood on the near one's back, 12-27)
+        own_h = float(t["size_m"][2]) if len(t.get("size_m") or []) == 3 else 0.0
+        if float(t.get("raised_m") or 0.0) >= max(OPEN_RAISED_M, OPEN_RAISED_SHARE * own_h):
             rec["at_z"] = round(float(t["raised_m"]), 3)
         out[k[5:]] = rec
     return out
