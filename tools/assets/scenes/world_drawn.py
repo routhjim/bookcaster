@@ -30,6 +30,7 @@ SIGHT_FREE_M = 60.0          # a view open to the horizon is kept open this far
 SIZED = ("building", "block", "tent", "steps", "arcade")     # the kinds a measure gives a footprint and a height
 PLACED = ("tree", "pole", "bench", "table", "barrel", "jars", "beast", "stack", "sheaf", "cart", "rocks")
 LEAST_M = 0.4
+TWICE_SHARE = 0.3            # a part this much of whose footprint lies on a measured thing's is that thing again
 MIDDLE_M = 2.0               # nothing is set down this near the stage's middle: the people's own room (the plan's
 #                              rule, world_plan.faults: a part moved into it was a fault no answer could mend)
 
@@ -477,18 +478,70 @@ def clear_view(plan: dict, measured: dict, n_lines: int) -> list:
     (Asked to mend one such part, the writer wrote the whole place anew: a harbour liked as it stood, its dock post
     3 m into the view, came back with other ships, 12-27.)"""
     got = view_faults(plan, measured, n_lines)
+    parts = plan.get("parts") or []
+    # a part the drawing does not show standing where a measured thing of the drawing stands is that thing written a
+    # second time, from the story's words for it: left out (a roofed walkway was a line of the drawing, measured and
+    # made from its cut; the writer built "roofed walkway east" too, a tiled block 12 m long through the same place)
+    there = [_span(p) for p in parts if isinstance(p, dict) and p.get("_measured") and p.get("kind") in SIZED]
+    there = [r for r in there if r]
+    twice = []
+    for i_, p in enumerate(parts):
+        if not isinstance(p, dict) or p.get("_land") or p.get("_measured") or p.get("kind") not in SIZED \
+                or _of(p, n_lines) is not None or any(i_ == k for k, _ in got):
+            continue
+        r = _span(p)
+        if not r or r[4] < TALL_M:
+            continue
+        mine = max(1e-9, (r[1] - r[0]) * (r[3] - r[2]))
+        over = max((max(0.0, min(r[1], q[1]) - max(r[0], q[0])) * max(0.0, min(r[3], q[3]) - max(r[2], q[2])) for q in there),
+                   default=0.0)
+        if over >= TWICE_SHARE * mine:
+            twice.append((i_, f"{p.get('name') or p.get('kind')}: stands where a thing the drawing shows was measured to stand: "
+                              f"that thing written a second time"))
+    got = got + twice
     if not got:
         return []
-    parts = plan.get("parts") or []
     out, drop = [], set()
     for i_, text in got:
         if '"of" is' in text:
             parts[i_].pop("of", None)
         else:
             drop.add(i_)
-            out.append(text.split(": if it is a thing")[0].split(": the far land")[0] + ": left out")
+            out.append(text.split(": if it is a thing")[0].split(": the far land")[0].split(": that thing")[0] + ": left out")
     plan["parts"] = [p for k, p in enumerate(parts) if k not in drop]
     return out
+
+
+BIG_PIECE_M = 3.0            # a piece of the place this long or longer closes a view where it stands
+
+
+def spots_out_of_view(plan: dict, measured: dict, big: list) -> list:
+    """The spot of a big piece of the place (`big`: their ids) that stands in the drawing's open view is slid along
+    the stage, west or east, whichever is nearer, to the first place out of that view: beside what the drawing
+    shows closing it. A temple's doors, 6 m high, were given a spot by the writer in the middle of a street its
+    drawing shows open to the hills (12-27). Where the drawing shows the piece itself, the builder stands it there
+    after (sets/place_build.py measured_in_the_open). -> what was moved."""
+    sg = [s_ for s_ in measured.get("sight") or [] if len(s_.get("deg") or []) == 2]
+    st = plan.get("stage_m") or [14, 14]
+    hw = float(st[0]) / 2 - 0.3
+    said = []
+    for sid in big:
+        sp = (plan.get("spots") or {}).get(sid)
+        at = sp.get("at") if isinstance(sp, dict) else None
+        if not sg or not (isinstance(at, list) and len(at) >= 2 and all(_num(v) for v in at[:2])):
+            continue
+        seen = lambda x: (lambda g: bool(g and g[0] < SIGHT_KEEP * g[1]))(_open_far(sg, x, float(at[1])))   # noqa: E731
+        if not seen(float(at[0])):
+            continue
+        for k in range(1, int(2 * hw / TRIM_STEP_M) + 2):
+            to = next((x for x in (float(at[0]) - k * TRIM_STEP_M, float(at[0]) + k * TRIM_STEP_M)
+                       if abs(x) <= hw and not seen(x) and math.hypot(x, float(at[1])) >= MIDDLE_M), None)
+            if to is not None:
+                said.append(f'spot "{sid}" moved from {[round(float(v), 1) for v in at[:2]]} to {[round(to, 1), round(float(at[1]), 1)]}: '
+                            f"out of the drawing's open view")
+                sp["at"] = [round(to, 2), float(at[1])] + list(at[2:])
+                break
+    return said
 
 
 def fit_kept(before: dict, plan: dict, faults_of) -> list:

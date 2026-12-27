@@ -1279,6 +1279,15 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             # (set right by the drawing without being asked for again: world_drawn.clear_view)
             for d in WD.clear_view(plan, meas, n_lines):
                 log(f"world plan: {d}")
+            was = json.loads(json.dumps(plan.get("spots")))
+            moved = WD.spots_out_of_view(plan, meas, [q["id"] for q in spec.get("sheet", spec).get("pieces") or []
+                                                      if q.get("id") and _num(q.get("longest_m"))
+                                                      and q["longest_m"] >= WD.BIG_PIECE_M])
+            if moved and faults(plan, spec):
+                plan["spots"] = was                    # (moved, it was a fault: left where the writer had it)
+            else:
+                for d in moved:
+                    log(f"world plan: {d}")
             fl = faults(plan, spec)
         if isinstance(plan, dict) and (best is None or len(fl) < best[0]):
             best = (len(fl), json.loads(json.dumps(plan)), list(fl))

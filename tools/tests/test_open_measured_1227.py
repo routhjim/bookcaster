@@ -277,6 +277,18 @@ put = WD.fit_kept(b4, af, bad)
 check("a move that made a fault the plan did not have is undone, that one alone; the other stays where the drawing has it",
       put == ["the spots", "a"] and af["parts"][0]["at"] == [5, 5, 0] and af["parts"][1]["at"] == [4, 12, 0], (put, af))
 check("no new fault: nothing is undone", WD.fit_kept(b4, {"spots": {"s": {"at": [2, 2]}}, "parts": [{"name": "a", "at": [5, 6, 0]}, {"name": "b", "at": [4, 12, 0]}]}, bad) == [])
+tw = {"parts": [{"kind": "building", "name": "colonnade", "of": 2, "at": [8, 6, 0], "size_m": [6, 9, 3], "_measured": True},
+                {"kind": "block", "name": "roofed walkway east", "at": [9, 4, 0], "size_m": [2, 12, 5]},
+                {"kind": "block", "name": "well house", "at": [15, -9, 0], "size_m": [3, 3, 3]}]}
+dn = WD.clear_view(tw, {"things": [], "sight": []}, len(shows))
+check("a part standing where a measured thing of the drawing stands is that thing written twice: left out; one elsewhere stays",
+      [q["name"] for q in tw["parts"]] == ["colonnade", "well house"] and len(dn) == 1 and dn[0].startswith("roofed walkway east: "), (dn, tw))
+sgv = [{"deg": [-30.0, -15.0], "open_m": 9.0}, {"deg": [-15.0, 15.0], "open_m": None}, {"deg": [15.0, 30.0], "open_m": 9.0}]
+sv = {"stage_m": [14, 14, 6], "spots": {"p1": {"at": [1.0, 6.5]}, "p2": {"at": [-1.0, 6.5]}, "p3": {"at": [-5.5, 6.5]}}}
+mv = WD.spots_out_of_view(sv, {"sight": sgv}, ["p1", "p3"])
+check("a big piece's spot in the open view is slid to the nearer side out of it; a small piece's and one out of the view stay",
+      len(mv) == 1 and 'spot "p1"' in mv[0] and sv["spots"]["p1"]["at"][0] > 2.4 and sv["spots"]["p1"]["at"][1] == 6.5
+      and sv["spots"]["p2"]["at"] == [-1.0, 6.5] and sv["spots"]["p3"]["at"] == [-5.5, 6.5], (mv, sv["spots"]))
 # ---- a made thing is looked at from behind too
 import tempfile                 # noqa: E402
 from PIL import Image           # noqa: E402
