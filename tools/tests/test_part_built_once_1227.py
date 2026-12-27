@@ -31,4 +31,14 @@ ps3, _ = PB.parts_of_made([hall, dict(door)], {"p1": [0.0, 0.0, 0.38, 0.7]}, {})
 check("a piece as big as the structure's own cut is no part of it", len(ps3) == 2)
 ps4, nm4 = PB.parts_of_made([door, cart], boxes, {"x": "p1"})
 check("no made structure: nothing changes", len(ps4) == 2 and nm4 == {"x": "p1"})
+# ---- in the open a part bigger than half the stage is a structure: it stays the plan's solid
+plan = {"stage_m": [14, 14, 6], "parts": [
+    {"kind": "block", "name": "long shelter", "at": [-7.5, 5, 0], "size_m": [2, 16, 3.2]},
+    {"kind": "block", "name": "market crate", "at": [3, 3, 0], "size_m": [1.2, 1.0, 0.9]}]}
+got, left = PB.world_props({"pieces": []}, plan, records=[])
+check("a 16 m shelter beside a 14 m stage is not shaped from its words; a crate still is",
+      len(got) == 1 and "crate" in got[0]["look"] and len(left["parts"]) + len(got) >= 2, [q["look"] for q in got])
+room = dict(plan, inside=True, stage_m=[6, 5, 3], parts=[{"kind": "block", "name": "long table", "at": [0, 1.8, 0], "size_m": [4, 1, 0.8]}])
+got2, _ = PB.world_props({"pieces": []}, room, records=[])
+check("indoors nothing changes: a long table of a small room is still made", len(got2) == 1, got2)
 sys.exit(print("all passed") if not fails else f"{len(fails)} failed")

@@ -1802,6 +1802,7 @@ def made_to_order(p: dict) -> bool:
     b = p.get("_box")
     return p.get("kind") in MADE_KINDS and isinstance(b, list) and len(b) == 4
 PROP_NEAR_M = 6.0                # ... those within this of the stage's edge (what is far stays a solid)
+PROP_STAGE_SHARE = 0.5           # in the open, a part longer than this share of the stage's shorter side stays a solid
 PROP_LEAST_M = (0.4, 0.25)       # ... at least this long, and this high (a mat on the floor is no prop)
 PROPS_NEW = 6                    # how many props not yet in the library one build asks for, the nearest first
 PROP_WORDS = {"stack": "a heap of {name}", "beast": "{name}, a living animal{lying}", "jars": "{name}, standing together"}
@@ -2220,6 +2221,14 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
             continue
         off = max(abs(at[0]) - float(st[0]) / 2, abs(at[1]) - float(st[1]) / 2)
         if max(sz) < PROP_LEAST_M[0] or sz[2] < PROP_LEAST_M[1] or (off > PROP_NEAR_M and not drawn):
+            continue
+        # a part of a place in the open longer than PROP_STAGE_SHARE of its stage is a structure of the place, not
+        # a thing to shape from its words: it stays the plan's solid (what the drawing shows of such is made from its
+        # own cut, above). Two roofed walkways 16 m long, written beside a street, were shaped from the words "roofed
+        # walkway, of tile", came out two flat discs, found no room at their own places and lay in the people's
+        # middle (12-27)
+        if not drawn and not plan.get("inside") and float(min(st[0], st[1]) or 0) > 0 \
+                and max(sz[:2]) > PROP_STAGE_SHARE * float(min(st[0], st[1])):
             continue
         if (p["kind"] in DRAWN_ONLY_KINDS or drawn) and not (sp.get("_sheet_png") and (
                 sources is None or (sources or {}).get(f"w{i}") and Path(str(sources[f"w{i}"])).exists())):
