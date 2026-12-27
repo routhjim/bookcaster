@@ -185,6 +185,11 @@ check("a part the drawing was not measured to show stays the plan's solid; so do
       "w1" not in ids and "w2" not in ids and len(left["parts"]) == 3, list(ids))
 props0, _ = PB.world_props({"_sheet_png": __file__, "pieces": []}, wplan, records=[], sources={})
 check("no cut found for it: no piece is asked for", not props0, props0)
+bare = {"parts": [{"kind": "building", "name": "house", "at": [9, 9, 0], "size_m": [8, 6, 5]},
+                  {"kind": "beast", "name": "Donkeys", "at": [5, 5, 0], "height_m": 1.2},
+                  {"kind": "block", "name": "old house wall", "at": [0, -9, 0], "size_m": [4, 1, 3]}]}
+check("a part with no \"of\" named as a line of the drawing is that line's; one only named alike is not",
+      WD.name_lines(bare, shows) == 2 and [p.get("of") for p in bare["parts"]] == [2, 4, None], bare)
 # ---- a made thing is looked at from behind too
 import tempfile                 # noqa: E402
 from PIL import Image           # noqa: E402

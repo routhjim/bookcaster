@@ -109,6 +109,28 @@ def _near_middle(x0: float, x1: float, y0: float, y1: float) -> bool:
     return math.hypot(max(x0, min(0.0, x1)), max(y0, min(0.0, y1))) < MIDDLE_M
 
 
+def _plain(name) -> str:
+    w = [x[:-1] if x.endswith("s") and len(x) > 3 else x for x in "".join(
+        c if c.isalnum() else " " for c in str(name or "").lower()).split()]
+    return " ".join(w)
+
+
+def name_lines(plan: dict, shows: list) -> int:
+    """A part written with no "of" that is named as a line of the drawing is (its name the line's own, word for
+    word, but for a plural) is that line's: "of" is set. The writer left "of" off every part of one answer, and each
+    measured thing was then a thing "the drawing does not show" (12-27). -> how many were set."""
+    by = {}
+    for i, ln in enumerate(shows or []):
+        by.setdefault(_plain(str(ln).split(";")[0]), i)
+    by.pop("", None)
+    n = 0
+    for p in plan.get("parts") or []:
+        if isinstance(p, dict) and p.get("of") is None and not p.get("_land") and _plain(p.get("name")) in by:
+            p["of"] = by[_plain(p.get("name"))] + 1
+            n += 1
+    return n
+
+
 def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) -> list:
     """Each part written for a measured line ("of": the line's number) is set where the line was measured: the
     k-th such part from the west on the k-th measure from the west. A footprint and a height for the kinds that

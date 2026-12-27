@@ -1251,6 +1251,7 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             if drawn and isinstance(plan.get("parts"), list):      # (the land's rises stand for every hill)
                 plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
             if meas and isinstance(plan.get("parts"), list):       # (each measured thing where the drawing has it)
+                WD.name_lines(plan, concept.get("shows"))
                 for d in WD.fit(plan, meas, n_lines, RANGES):
                     log(f"world plan: {d}")
         fl = faults(plan, spec)
@@ -1284,6 +1285,7 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
         if drawn and isinstance(plan.get("parts"), list):
             plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
         if meas and isinstance(plan.get("parts"), list):
+            WD.name_lines(plan, concept.get("shows"))
             WD.fit(plan, meas, n_lines, RANGES)
         fl = faults(plan, spec) or (WD.faults(plan, meas, n_lines) if meas else [])
         log(f"world plan: built from the answer that was cut off ({len(plan['parts'])} parts)")
