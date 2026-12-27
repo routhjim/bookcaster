@@ -1740,7 +1740,8 @@ SHAPE_ASK = ("Describe the {n} in this drawing for a 3D modeller in one short ph
 WHOLE_ASK = ("These two pictures show one 3D model of a {n}, alone: the first from its front, the second from its back. "
              "Is it one whole {n} that makes sense from both sides? Answer no only if something is clearly wrong with "
              "it as an object: its back is missing, open or hollow, it is flat like a cut-out board, a large part of "
-             "it is absent, or loose pieces float beside it. Ignore colour, lighting, wear and small details. Answer "
+             "it is absent, loose pieces float beside it, or it does not stand on the ground the right way up as a {n} "
+             "would (it lies tipped over, on its side or upside down). Ignore colour, lighting, wear and small details. Answer "
              "yes or no, then a few words saying what is wrong.")
 LIKE_LEAST = 0.002       # a piece's box this small a share of the picture is too small to judge
 

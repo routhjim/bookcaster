@@ -1398,6 +1398,11 @@ def shown_places(gx, gy, gz, ok, shown: list) -> dict:
         x0, y0, x1, y1 = (int(round(b[0] * w)), int(round(b[1] * h)), int(round(b[2] * w)), int(round(b[3] * h)))
         st = ok[y0:y1, x0:x1] & (gz[y0:y1, x0:x1] > SHOWN_STAND_M)
         known = ok[y0:y1, x0:x1]
+        # (far land seen low over the horizon has few points standing: by how far off its known points lie. Taken
+        # for ground or sky, a drawing's far hills were built as a block 80 m wide behind its street)
+        if known.sum() >= SHOWN_POINTS_LEAST and float(np.median(gy[y0:y1, x0:x1][known])) > SHOWN_FAR_M:
+            far.append(t["line"])
+            continue
         # (ground, water, sky; or a box that is mostly ground with things standing here and there on it: a
         # courtyard, a path)
         if st.sum() < max(SHOWN_POINTS_LEAST, SHOWN_LEAST * max(1, (y1 - y0) * (x1 - x0))) or \

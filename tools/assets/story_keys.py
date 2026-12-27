@@ -1067,7 +1067,7 @@ FLAT_DRAWN_WORDS = ("The very {kind} that lies on the floor in the reference pic
 FLAT_FROM_CUT = False
 FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
-MEASURED_REV = 3           # raised when a place in the open's drawing is measured another way (sheet_measured)
+MEASURED_REV = 4           # raised when a place in the open's drawing is measured another way (sheet_measured)
 DEPTH_REV = 3              # 1: the back wall where the far points pile up, not past an open doorway; 3: the front wall before the nearest seen floor (12-13)
 
 

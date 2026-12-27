@@ -259,4 +259,14 @@ with tempfile.TemporaryDirectory() as td:
 check("it is cut from its own box, kept for the measure, and never asked for by name",
       cut_there and bj["spec"].get("w2", {}).get("box") == [0.5, 0.1, 0.9, 0.8]
       and "w2" not in bj.get("unseen", []) and "w2" not in seen_ids and "p1" in seen_ids, (cuts, bj.get("spec"), bj.get("unseen"), seen_ids[:6]))
+# ---- a thing set down by the drawing stands there, on the stage or beyond it
+import place_layout as PL       # noqa: E402
+lay = PL.solve({"kind": "outdoors", "_room_m": [14, 14, 6], "_open_top": True, "openings": [], "pieces": [
+    {"id": "w3", "kind": "work_piece", "look": "stone staircase", "against": "free", "at_xy": [-4.0, 12.0],
+     "facing_xy": [0.0, -1.0], "_seen_size_m": [3.0, 4.0, 2.0], "_measured": True, "_fitted": True, "_drawn_at": True},
+    {"id": "p9", "kind": "work_piece", "look": "bench", "against": "free", "at_xy": [-4.0, 12.0],
+     "facing_xy": [0.0, -1.0], "_seen_size_m": [1.5, 0.5, 0.5], "_measured": True, "_fitted": True}]}, {}, None, 0)
+pos = {q["id"]: q.get("position") or q.get("c") for q in lay.get("pieces") or []}
+check("a structure measured 5 m beyond the stage stands there; a room-style piece given the same spot is kept on the stage",
+      pos.get("w3") and abs(pos["w3"][1] - 12.0) < 0.01 and pos.get("p9") and pos["p9"][1] <= 7.0, pos)
 sys.exit(print("all passed") if not fails else f"{len(fails)} failed")

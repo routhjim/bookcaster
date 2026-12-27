@@ -1258,6 +1258,13 @@ def candidates(ctx: Ctx, pid: str, placed: dict, fixed_zones: list, hard: bool =
             return [on]
         if ctx.pieces[pid].get("at_z") is None:
             pin = None                              # (a small thing with nothing under its spot: on a surface, as usual)
+    if pin and ctx.pieces[pid].get("_drawn_at"):
+        # a thing of a place in the open set down by its drawing's own measure (sets/place_build.py world_props): it
+        # stands there, on the stage or beyond it. Kept inside the stage as a room's things are kept inside the room,
+        # a flight of steps measured 8 m off stood at the stage's edge, across the people's foreground (12-27)
+        cand = make(ctx, pid, (float(pin[0]), float(pin[1])), tuple(ctx.pieces[pid].get("facing_xy") or (0.0, -1.0)))
+        cand["pinned"] = True
+        return [cand]
     if pin:
         # where the place's concept picture has it (concept_depth.py): that spot and facing only, kept inside the
         # room; the picture is the place's look, so it stands there even where a rule would want it elsewhere
