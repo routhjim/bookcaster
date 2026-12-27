@@ -1748,7 +1748,10 @@ def world_stage(out: dict, spec: dict, library) -> dict:
 # the place's own pieces are (places/pieces.py), and stands where the plan has it. Until its model is in the
 # library its plain solid stands for it, and a build makes only a few new ones: a set gains detail build by build
 # and is usable at every one.
-PROP_KINDS = ("block", "barrel", "bench", "table", "jars", "cart", "stack", "sheaf", "beast", "building")
+PROP_KINDS = ("block", "barrel", "bench", "table", "jars", "cart", "stack", "sheaf", "beast", "building", "tree")
+# (a single tree by the stage is a thing like any other there: left the plan's stand-in, a few smooth green balls on
+# a trunk, it stood so among the things made from the drawing, and was painted so in the keys, 12-27. A wood, an
+# orchard, "trees", far off and many, stays the plan's)
 # ... a building only where the place's drawing shows it: made from its own picture cut from the drawing, or kept the
 # plan's plain walls and roof (12-13: two drawn stone huts stood pink boxes)
 DRAWN_ONLY_KINDS = ("building",)
@@ -3125,7 +3128,15 @@ def plan_less_drawn(plan: dict, depth: dict | None, sources: dict | None) -> dic
                         str(name or "").lower(), 1)[0]
         w = [x for x in re.findall(r"[a-z]+", said) if x not in WHERE_WORDS]
         return bool(w and ROOM_OWN_WORDS.fullmatch(w[-1]))
-    parts = [p for p in plan.get("parts") or [] if p.get("kind") not in DRAWN_STANDS_FOR or own(p.get("name"))]
+    st = plan.get("stage_m") or [0, 0, 0]
+
+    def far(p) -> bool:
+        # (a tree well off the stage is the land's, not one of the things the drawing lists: it stays)
+        at = p.get("at")
+        return p.get("kind") == "tree" and isinstance(at, list) and len(at) >= 2 and \
+            max(abs(at[0]) - float(st[0]) / 2, abs(at[1]) - float(st[1]) / 2) > PROP_NEAR_M
+    parts = [p for p in plan.get("parts") or []
+             if p.get("kind") not in DRAWN_STANDS_FOR or own(p.get("name")) or far(p)]
     return dict(plan, parts=parts)
 
 
