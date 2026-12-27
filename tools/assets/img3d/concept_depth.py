@@ -1456,7 +1456,7 @@ def shown_places(gx, gy, gz, ok, shown: list) -> dict:
         # (what is under it: something standing, not the ground. How far off that is says nothing: a shrub before
         # the wall under a window is nearer than the window)
         if stand[under].size and stand[under].mean() > 0.6 and any(flush(sl) for sl in sides):
-            parts.append({"line": t["line"], "name": t["name"], "of": src["in"]})
+            parts.append({"line": t["line"], "name": t["name"], "of": src["in"], "box": t["box"]})
             things.remove(t)
     band = ok & (gz > SIGHT_BAND_M[0]) & (gz < SIGHT_BAND_M[1])
     bear = np.degrees(np.arctan2(gx, gy))

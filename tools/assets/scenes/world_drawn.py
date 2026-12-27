@@ -357,6 +357,11 @@ def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) ->
                 # world_props; and how much the director made of it, for which is made first)
                 p["_box"] = [round(float(v), 4) for v in t["box"]]
                 p["_build"] = build.index(ln) + 1
+                # (and the cuts of what the measure found to be parts of it, flat on it: a doorway, a window. A piece
+                # of the story drawn there is in its model already: sets/place_build.py parts_of_made)
+                mine = [q["box"] for q in measured.get("parts") or [] if int(q.get("of", -1)) == ln and len(q.get("box") or []) == 4]
+                if mine:
+                    p["_parts"] = mine
             now = [round(float(v), 1) for v in p["at"][:2]]
             if math.hypot(now[0] - was[0], now[1] - was[1]) >= 1.0:
                 said.append(f'"{p.get("name") or p.get("kind")}" set where the drawing has it: {was} -> {now}')

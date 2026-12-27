@@ -1762,31 +1762,31 @@ DRAWN_ONLY_KINDS = ("building",)
 MADE_KINDS = ("building", "block", "steps", "arcade", "tent")
 
 
-PART_INSIDE = 0.7           # a piece's box this much inside a made structure's box ...
-PART_AREA = 0.25            # ... and no more than this share of it is a part of that structure
+PART_SAME = 0.5             # a piece's box and a part's box this alike (overlap over union) are one thing
 
 
 def parts_of_made(pieces: list, boxes: dict | None, named: dict | None = None) -> tuple:
     """(the pieces, the named places) without the pieces that are parts of a structure made to order from the
-    drawing: a piece whose own box in the drawing lies inside that structure's cut (PART_INSIDE of it, and no more
-    than PART_AREA of the cut) is in the structure's model already, and is not made a second time; a place named
-    for it is the structure's. A temple's doors, a piece of the story, were drawn in its front wall: the temple was
-    made whole from its cut, doors and all, and the doors were made again, 6 m high, and stood in the street
-    (12-27)."""
-    made = [(q["id"], q["_box"]) for q in pieces if q.get("_drawn_at") and isinstance(q.get("_box"), list)
-            and len(q["_box"]) == 4 and q.get("source")]
+    drawing: a piece whose own box in the drawing is the box of a part the drawing's measure found flat on that
+    structure ("_part_boxes": a doorway, a window; scenes/world_drawn.py fit) is in the structure's model already,
+    and is not made a second time; a place named for it is the structure's. A temple's doors, a piece of the story,
+    were drawn in its front wall: the temple was made whole from its cut, doors and all, and the doors were made
+    again, 6 m high, and stood in the street (12-27). What only stands before the structure in the picture is no
+    part of it: taken by its box lying inside the structure's, two donkeys before a building were left out."""
+    made = [(q["id"], q["_part_boxes"]) for q in pieces if q.get("_drawn_at") and q.get("_part_boxes") and q.get("source")]
     if not made or not boxes:
         return pieces, named
-    area = lambda b: max(1e-9, (b[2] - b[0]) * (b[3] - b[1]))          # noqa: E731
 
-    def inside(b, m):
-        return max(0.0, min(b[2], m[2]) - max(b[0], m[0])) * max(0.0, min(b[3], m[3]) - max(b[1], m[1])) / area(b)
+    def same(a, b):
+        i = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+        u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i
+        return i / u if u > 0 else 0.0
     of = {}
     for p in pieces:
         b = (boxes or {}).get(p.get("id"))
         if p.get("_drawn_at") or p.get("kind") in ("bystander", "terrain") or not (isinstance(b, list) and len(b) == 4):
             continue
-        host = next((mid for mid, mb in made if inside(b, mb) >= PART_INSIDE and area(b) <= PART_AREA * area(mb)), None)
+        host = next((mid for mid, pbs in made if any(len(q) == 4 and same(b, q) >= PART_SAME for q in pbs)), None)
         if host:
             of[p["id"]] = host
     if not of:
@@ -2249,6 +2249,8 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
                  "_real": True, "_world_part": i}
         if drawn:
             # (where and as big as the drawing was measured to have it: its place is not measured a second time)
+            if p.get("_parts"):
+                piece["_part_boxes"] = [list(b) for b in p["_parts"]]
             piece.update(_box=list(p["_box"]), _drawn_at=True, _measured=True, _fitted=True,
                          _seen_size_m=[round(float(v), 3) for v in sz])
         if (sources or {}).get(piece["id"]) and Path(str(sources[piece["id"]])).exists():
