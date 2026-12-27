@@ -181,8 +181,34 @@ check("the measured stair is a piece made from its cut, at its measured place an
       "w0" in ids and ids["w0"].get("_box") == [0.1, 0.4, 0.4, 0.7] and ids["w0"]["at_xy"] == [-4.0, 12.0]
       and ids["w0"].get("_seen_size_m") == [5.0, 4.0, 2.4] and ids["w0"].get("_drawn_at")
       and any(q.get("_piece") == "w0" for q in left["parts"]), (ids.get("w0"), left["parts"]))
-check("a part the drawing was not measured to show stays the plan's solid; so does a measured one far off",
-      "w1" not in ids and "w2" not in ids and len(left["parts"]) == 3, list(ids))
+check("a part the drawing was not measured to show stays the plan's solid; one the director chose is made however far off",
+      "w1" not in ids and "w2" in ids and len(left["parts"]) == 3, list(ids))
+# ---- what is built in full is the director's choice for the place, not a reach in metres
+rows = WD.choice_rows(shows, m)
+check("the director is shown each measured line with how far off, how big and how much of the picture it is",
+      sorted(rows) == [0, 1, 3] and rows[0].startswith("1. Wall: ") and " m off, " in rows[1] and "% of the picture" in rows[3], rows)
+qd = WD.choice_ask("A yard", "people meet before the house", shows, m)
+check("... with the place, its story and the two ways a thing may be built", '"A yard"' in qd and "people meet before the house" in qd
+      and '"build"' in qd and '"background"' in qd and "2. House" in qd)
+chd = WD.choice_of({"build": [2, 2, 9, "x", 1], "background": [4]}, m)
+check("its answer: the lines it builds, in its order, each once, only measured ones; the rest are background",
+      chd == {"build": [1, 0], "background": [3]}, chd)
+check("no answer that is one: none", WD.choice_of({"background": [1]}, m) is None and WD.choice_of("yes", m) is None)
+check("with no choice every measured line is built, the nearest first", WD.built_lines(m) == [3, 0, 1], WD.built_lines(m))
+chosen = {"parts": [{"kind": "building", "name": "house", "of": 2, "at": [9, 9, 0], "size_m": [8, 6, 5]},
+                    {"kind": "block", "name": "wall", "of": 1, "at": [-3, 0, 0], "size_m": [12, 1, 4]}]}
+WD.fit(chosen, dict(m, choice={"build": [1], "background": [0, 3]}), len(shows))
+check("only what the director builds carries its cut; a background thing is still set where the drawing has it",
+      chosen["parts"][0].get("_box") and chosen["parts"][0].get("_build") == 1
+      and "_box" not in chosen["parts"][1] and chosen["parts"][1].get("_measured"), chosen)
+oplan = {"stage_m": [14, 14, 6], "parts": [
+    {"kind": "block", "name": "pots", "at": [2, 2, 0], "size_m": [0.6, 0.6, 0.6]}] + [
+    {"kind": "block", "name": f"crate {k}", "at": [3 + 0.1 * k, 3, 0], "size_m": [0.8, 0.8, 0.8]} for k in range(7)] + [
+    {"kind": "building", "name": "great house", "of": 2, "at": [0, 40, 0], "size_m": [9, 9, 6], "_measured": True,
+     "_box": [0.4, 0.3, 0.6, 0.6], "_build": 1}]}
+op, _ = PB.world_props({"_sheet_png": __file__, "pieces": []}, oplan, records=[], sources={"w8": __file__})
+check("the director's own is asked for first, however far off and however many nearer things there are",
+      op and op[0]["id"] == "w8", [q["id"] for q in op])
 props0, _ = PB.world_props({"_sheet_png": __file__, "pieces": []}, wplan, records=[], sources={})
 check("no cut found for it: no piece is asked for", not props0, props0)
 bare = {"parts": [{"kind": "building", "name": "house", "at": [9, 9, 0], "size_m": [8, 6, 5]},

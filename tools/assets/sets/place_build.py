@@ -1756,10 +1756,10 @@ PROP_KINDS = ("block", "barrel", "bench", "table", "jars", "cart", "stack", "she
 # plan's plain walls and roof (12-13: two drawn stone huts stood pink boxes)
 DRAWN_ONLY_KINDS = ("building",)
 # what a place in the open's drawing was measured to show is made to order from its own cut of the drawing, of these
-# kinds (a solid with a footprint and a height), out to MADE_NEAR_M from the stage's edge: what stands farther is seen
-# small, and stays the plan's solid
+# kinds (a solid with a footprint and a height), however far off it stands: which of a place's things are built in
+# full is its director's choice (scenes/world_drawn.py CHOICE_ASK; "_box" is given to those alone), and they are made
+# before anything else, the most important first, over and above the PROPS_NEW other new things of a build
 MADE_KINDS = ("building", "block", "steps", "arcade", "tent")
-MADE_NEAR_M = 30.0
 
 
 def made_to_order(p: dict) -> bool:
@@ -2184,7 +2184,7 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
             # longest side alone, a pen's 6 m wall was drawn as a stone texture and stood as a 6 m white slab, 12-01)
             continue
         off = max(abs(at[0]) - float(st[0]) / 2, abs(at[1]) - float(st[1]) / 2)
-        if max(sz) < PROP_LEAST_M[0] or sz[2] < PROP_LEAST_M[1] or off > (MADE_NEAR_M if drawn else PROP_NEAR_M):
+        if max(sz) < PROP_LEAST_M[0] or sz[2] < PROP_LEAST_M[1] or (off > PROP_NEAR_M and not drawn):
             continue
         if (p["kind"] in DRAWN_ONLY_KINDS or drawn) and not (sp.get("_sheet_png") and (
                 sources is None or (sources or {}).get(f"w{i}") and Path(str(sources[f"w{i}"])).exists())):
@@ -2210,14 +2210,16 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
         if (sources or {}).get(piece["id"]) and Path(str(sources[piece["id"]])).exists():
             piece["source"] = str(sources[piece["id"]])
         ready = P.generation_request(piece, K)["asset_id"] in have
-        found.append((math.hypot(at[0], at[1]), ready, i, piece))
+        # (the director's own first, in the director's order: sorted before every distance)
+        found.append((float(p["_build"]) - 1e6 if drawn and isinstance(p.get("_build"), (int, float))
+                      else math.hypot(at[0], at[1]), ready, i, piece))
     new, pieces, gone, meanwhile = 0, [], set(), {}
     for _, ready, i, piece in sorted(found, key=lambda t: (t[0], t[2])):
         if ready or piece["kind"] != "work_piece":     # (a thing of a known kind: the library's, or made as one)
             pieces.append(piece)
             gone.add(i)
-        elif new < PROPS_NEW:
-            new += 1
+        elif piece.get("_drawn_at") or new < PROPS_NEW:
+            new += 0 if piece.get("_drawn_at") else 1
             pieces.append(piece)                                   # (asked for now; its solid stands meanwhile)
             meanwhile[i] = piece["id"]
     # a plain solid the plan stands on a part now made a piece is that piece's own (its model has it): the plan's

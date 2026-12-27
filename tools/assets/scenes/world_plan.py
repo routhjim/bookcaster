@@ -276,6 +276,15 @@ def beast_word(name: str) -> str:
 import world_drawn as WD          # noqa: E402  (a place in the open set down where its drawing has it)
 
 
+def parse_any(txt: str):
+    """The JSON object in an answer, whatever it is of; None when there is none."""
+    m = re.search(r"\{.*\}", str(txt or ""), re.S)
+    try:
+        return json.loads(m.group(0)) if m else None
+    except ValueError:
+        return None
+
+
 def measured_of(concept) -> dict:
     """The drawing's measure (world_drawn.in_plan) when the plan is written by it: it has things."""
     m = concept.get("measured") if isinstance(concept, dict) else None
@@ -1316,6 +1325,24 @@ def main():
             concept["measured"] = WD.in_plan(json.loads(Path(a[a.index("--shown") + 1]).read_text()))
         except (OSError, ValueError):
             pass
+        if measured_of(concept):
+            # which of its things are the place itself, built in full, and which its background: the director's
+            # to say for this place (world_drawn.CHOICE_ASK). No answer: every measured thing, the nearest first
+            url_ = a[a.index("--url") + 1] if "--url" in a else "http://127.0.0.1:18100/v1/chat/completions"
+            cache_ = Path(a[a.index("--cache") + 1]) if "--cache" in a else None
+            q = WD.choice_ask(str(spec.get("sheet", spec).get("place") or ""), words_of(spec), concept.get("shows"),
+                              measured_of(concept))
+            try:
+                ch = WD.choice_of(parse_any(ask(url_, q, cache_)), measured_of(concept)) if q else None
+            except OSError as e:
+                print(f"world plan: the model's server failed: {e}")
+                return SERVER_FAILED
+            if ch:
+                concept["measured"]["choice"] = ch
+                print("world plan: built in full, by the director: "
+                      + ", ".join(str(concept["shows"][i]).split(";")[0].strip() for i in ch["build"]))
+            else:
+                print("world plan: the director gave no choice of what is built in full: every measured thing, the nearest first")
     time = a[a.index("--time") + 1] if "--time" in a else ""
     mood = a[a.index("--mood") + 1] if "--mood" in a else ""
     url = a[a.index("--url") + 1] if "--url" in a else "http://127.0.0.1:18100/v1/chat/completions"

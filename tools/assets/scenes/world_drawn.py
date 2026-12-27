@@ -21,8 +21,8 @@ from __future__ import annotations
 import math
 
 # raised when a place in the open's plan must be written anew (it is part of what the plan is written from, so only
-# the places written by a measure are asked again, never a room). 2: steps and an arcade are kinds of their own; 3: the far land's lines are named as such; 4: a footprint clear of the open view, steps climbing as drawn
-DRAWN_REV = 4
+# the places written by a measure are asked again, never a room). 2: steps and an arcade are kinds of their own; 3: the far land's lines are named as such; 4: a footprint clear of the open view, steps climbing as drawn; 5: what is built in full is the director's choice
+DRAWN_REV = 5
 EYE_BACK_M = 3.0             # the drawing's eye stands this far south of the stage's middle
 TALL_M = 1.6                 # a part at least this high closes a view
 SIGHT_KEEP = 0.75            # ... when it stands nearer the eye than this share of how far the view is open there
@@ -98,6 +98,71 @@ def sight(measured: dict) -> str:
             "height, way by way: " + "; ".join(rows) + ". Nothing but what the drawing shows there stands in that "
             "view nearer than that: what the story has and the drawing does not show stands beside the view, west "
             "or east of all of it, or south of the eye.\n")
+
+
+# What of a place is built in full and what is only its background is the director's to say, place by place (user,
+# 12-27: "make that photo/place specific/dynamic and maybe lean on the director"): one street's main building stood
+# 9 m off and a harbour's quay 40; a reach fixed in metres, and "the six nearest new things", made a street's pots
+# and shrubs and left out the building its scene is played before.
+CHOICE_ASK = """You are directing a film scene set in the place "{place}".
+What the story says of the place: {words}
+The place has been drawn and its drawing measured. It shows these things. For each: how far it stands from where the
+people stand, how wide and how high it is, and how much of the picture it fills.
+{rows}
+Decide, for THIS place and what happens in it, how each is to be built:
+- "build": the things that are the place itself: what the people act at, on, in or beside, and what a camera turning
+  about among them would plainly see as a thing of its own. Each is built in full as its own model, whole from every
+  side. The most important first, at most {most}.
+- "background": the things only seen behind the place: never reached, never acted at, right as plain masses.
+Every number goes in exactly one of the two lists.
+Answer with one JSON object and nothing else: {{"build": [numbers], "background": [numbers]}}"""
+BUILD_MOST = 8               # how many things of one place are built in full (each is drawn and shaped: minutes)
+
+
+def choice_rows(shows: list, measured: dict) -> dict:
+    """{line: its row for the director}: each measured line, all the line's things together."""
+    out = {}
+    for ln, ts in sorted(by_line(measured).items()):
+        if ln >= len(shows or []):
+            continue
+        near = min(math.hypot((t["x"][0] + t["x"][1]) / 2, max(0.0, t["y"][0])) for t in ts)
+        wide = max(t["x"][1] - t["x"][0] for t in ts)
+        high = max(float(t["top_m"]) for t in ts)
+        share = sum((t["box"][2] - t["box"][0]) * (t["box"][3] - t["box"][1]) for t in ts if len(t.get("box") or []) == 4)
+        out[ln] = (f"{ln + 1}. {str(shows[ln]).split(';')[0].strip()}" + (f" ({len(ts)} of them)" if len(ts) > 1 else "")
+                   + f": {near:.0f} m off, {max(wide, LEAST_M):.1f} m wide, {max(high, LEAST_M):.1f} m high, "
+                     f"{max(1, round(100 * share))}% of the picture")
+    return out
+
+
+def choice_ask(place: str, words: str, shows: list, measured: dict) -> str:
+    rows = choice_rows(shows, measured)
+    return CHOICE_ASK.format(place=place, words=words, rows="\n".join(rows.values()), most=BUILD_MOST) if rows else ""
+
+
+def choice_of(answer, measured: dict):
+    """{"build": [lines, the most important first], "background": [lines]} from the director's answer (a dict), kept
+    to the measured lines, each once, at most BUILD_MOST built; None when it is no such answer. A line it left out
+    is background."""
+    if not isinstance(answer, dict) or not isinstance(answer.get("build"), list):
+        return None
+    have = set(by_line(measured))
+    build = []
+    for v in answer["build"]:
+        if _num(v) and int(v) - 1 in have and int(v) - 1 not in build:
+            build.append(int(v) - 1)
+    build = build[:BUILD_MOST]
+    return {"build": build, "background": sorted(have - set(build))}
+
+
+def built_lines(measured: dict):
+    """The lines built in full, the most important first: the director's choice, or (no choice made) every measured
+    line, the nearest first."""
+    ch = measured.get("choice")
+    if isinstance(ch, dict) and isinstance(ch.get("build"), list):
+        return [int(v) for v in ch["build"]]
+    m = by_line(measured)
+    return sorted(m, key=lambda ln: min(math.hypot((t["x"][0] + t["x"][1]) / 2, max(0.0, t["y"][0])) for t in m[ln]))[:BUILD_MOST]
 
 
 def _num(v) -> bool:
@@ -198,6 +263,7 @@ def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) ->
     side it shows and its written size beyond it; what its top cuts is no lower than written. A thing measured in
     the stage's own middle is left where the writer put it. -> what was moved."""
     m = by_line(measured)
+    build = built_lines(measured)
     said, parts = [], [p for p in plan.get("parts") or [] if isinstance(p, dict)]
     for ln, ms in m.items():
         mine = sorted((p for p in parts if _of(p, n_lines) == ln and isinstance(p.get("at"), list)
@@ -246,8 +312,11 @@ def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) ->
             else:
                 continue
             p["_measured"] = True
-            # (its own cut of the drawing: what it is made from, whatever its kind, sets/place_build.py world_props)
-            p["_box"] = [round(float(v), 4) for v in t["box"]]
+            if ln in build:
+                # (its own cut of the drawing: what it is made from, whatever its kind, sets/place_build.py
+                # world_props; and how much the director made of it, for which is made first)
+                p["_box"] = [round(float(v), 4) for v in t["box"]]
+                p["_build"] = build.index(ln) + 1
             now = [round(float(v), 1) for v in p["at"][:2]]
             if math.hypot(now[0] - was[0], now[1] - was[1]) >= 1.0:
                 said.append(f'"{p.get("name") or p.get("kind")}" set where the drawing has it: {was} -> {now}')
