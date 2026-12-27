@@ -154,6 +154,8 @@ def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) ->
             else:
                 continue
             p["_measured"] = True
+            # (its own cut of the drawing: what it is made from, whatever its kind, sets/place_build.py world_props)
+            p["_box"] = [round(float(v), 4) for v in t["box"]]
             now = [round(float(v), 1) for v in p["at"][:2]]
             if math.hypot(now[0] - was[0], now[1] - was[1]) >= 1.0:
                 said.append(f'"{p.get("name") or p.get("kind")}" set where the drawing has it: {was} -> {now}')

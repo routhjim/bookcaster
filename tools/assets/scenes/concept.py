@@ -1491,10 +1491,14 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     if not Path(picture).exists() or not pieces:
         return {}
     names = asked_names(pieces)
+    # (a piece that comes with its box, "_box": a thing of a place in the open found in the drawing when the drawing
+    # was measured, shown_boxes. It is not looked for a second time by its name)
+    given = {p["id"]: [float(v) for v in p["_box"]] for p in pieces
+             if isinstance(p.get("_box"), list) and len(p["_box"]) == 4}
     # (at BOX_SIDE: shrunk to 640 its long side for the judge, a sheet's small things and its doubles ran together)
     a = ask([{"id": p["id"], "image": str(picture), "max_new_tokens": 30, "max_side": BOX_SIDE,
               "ask": {"seen": PROP_SEEN_ASK.format(n=names[p["id"]]), "box": BOX_ASK.format(n=names[p["id"]])}}
-             for p in pieces]
+             for p in pieces if p["id"] not in given]
             # (and the room's windows, each wall's: measured into the room where the drawing has them, 12-04: the
             # study's were put by the plan's guess in the middle of its side walls, out of the drawing's view)
             + [{"id": k, "image": str(picture), "max_new_tokens": 30, "max_side": BOX_SIDE,
@@ -1508,6 +1512,7 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     out, taken = {}, []
     boxes = {p["id"]: box_of((a.get(p["id"]) or {}).get("box"))
              for p in pieces if str((a.get(p["id"]) or {}).get("seen") or "").strip().lower().startswith("y")}
+    boxes.update(given)
     for p in pieces:                    # (what was said of each thing not found, for the log: why it was not cut)
         if p["id"] not in boxes:
             print(f"{p['id']} ({names[p['id']]}): seen {str((a.get(p['id']) or {}).get('seen') or '-')[:30]!r}",
@@ -1729,6 +1734,11 @@ LIKE_ASK = ("The first picture is a drawing of a room cropped to one {n}; the se
 SHAPE_ASK = ("Describe the {n} in this drawing for a 3D modeller in one short phrase: its overall shape, how it stands or "
              "is fixed (on legs, on a wall bracket, built in), its main parts and its material. Name only the {n}, "
              "nothing round it, and no light or colour of light.")
+WHOLE_ASK = ("These two pictures show one 3D model of a {n}, alone: the first from its front, the second from its back. "
+             "Is it one whole {n} that makes sense from both sides? Answer no only if something is clearly wrong with "
+             "it as an object: its back is missing, open or hollow, it is flat like a cut-out board, a large part of "
+             "it is absent, or loose pieces float beside it. Ignore colour, lighting, wear and small details. Answer "
+             "yes or no, then a few words saying what is wrong.")
 LIKE_LEAST = 0.002       # a piece's box this small a share of the picture is too small to judge
 
 
@@ -1754,7 +1764,8 @@ def set_like(sheet: Path, blocks: dict, stills: dict, ask, out_dir: Path) -> dic
     near the drawing's but not its, put the neighbours of each piece in its crop), and the judge asked whether it is
     the same kind of thing built the same way; for one that is not, the drawing's own words for its shape ("look"),
     for it to be made again from them (12-04: the quarters' fold-down table on a wall bracket was built as a
-    trestle table on crossed legs, and only the user saw it)."""
+    trestle table on crossed legs, and only the user saw it). A model that is like its drawing is then looked at
+    from behind too ("whole": False when it is not a whole thing there; made again as an unlike one is)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     items, names = [], {}
     for pid, b in (blocks or {}).items():
@@ -1772,6 +1783,18 @@ def set_like(sheet: Path, blocks: dict, stills: dict, ask, out_dir: Path) -> dic
     for pid, n in names.items():
         t = str((got.get(pid) or {}).get("like") or "").strip()
         res[pid] = {"name": n, "like": not t.lower().startswith("no"), "why": t[:200]}
+    # ... and whether the model is a whole thing from behind too (WHOLE_ASK): its library stills from the front and
+    # from the back, side by side. A thing is made from the one side its drawing shows, the rest filled in: only its
+    # front was ever looked at, and one open or flat at the back passed (user, 12-27)
+    backs = {pid: Path(str(stills[pid]).replace("_medium.png", "_back.png")) for pid in names if res[pid]["like"]}
+    backs = {pid: f for pid, f in backs.items() if str(f) != str(stills[pid]) and f.exists()}
+    got3 = ask([{"id": pid, "images": [str(stills[pid]), str(f)], "max_new_tokens": 40, "max_side": 768,
+                 "ask": {"whole": WHOLE_ASK.format(n=names[pid])}} for pid, f in backs.items()]) if backs else {}
+    for pid in backs:
+        t = str((got3.get(pid) or {}).get("whole") or "").strip()
+        res[pid]["whole"] = not t.lower().startswith("no")
+        if not res[pid]["whole"]:
+            res[pid].update(like=False, why=("not whole from behind: " + t)[:200])
     unlike = [pid for pid, r in res.items() if not r["like"]]
     if unlike:
         got2 = ask([{"id": pid, "image": str(out_dir / f"{pid}_drawn.png"), "max_new_tokens": 60, "max_side": 768,

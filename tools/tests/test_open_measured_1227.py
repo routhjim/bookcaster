@@ -167,4 +167,44 @@ check("... and a flight of steps too low to be one is a fault",
 check("the measure's revision is part of what a place in the open's plan is written from",
       WD.in_plan(got).get("drawn_rev") == WD.DRAWN_REV and W.inputs_key({}, {"shows": shows, "measured": m}, "day")
       != W.inputs_key({}, {"shows": shows, "measured": dict(m, drawn_rev=0)}, "day"))
+# ---- what the drawing was measured to show is made to order from its own cut, whatever its kind
+import place_build as PB        # noqa: E402
+check("a measured part carries its own cut of the drawing", plan["parts"][0].get("_box") == by["house"]["box"], plan["parts"][0])
+wplan = {"stage_m": [14, 14, 6], "parts": [
+    {"kind": "steps", "name": "temple stair", "of": 1, "at": [-4, 12, 0], "size_m": [5, 4, 2.4], "_measured": True, "_box": [0.1, 0.4, 0.4, 0.7]},
+    {"kind": "arcade", "name": "market shelter", "at": [5, 12, 0], "size_m": [3, 8, 3]},                       # not measured
+    {"kind": "building", "name": "far house", "of": 2, "at": [0, 60, 0], "size_m": [6, 6, 4], "_measured": True, "_box": [0.5, 0.4, 0.6, 0.5]}]}
+src = {"w0": __file__, "w2": __file__}
+props, left = PB.world_props({"_sheet_png": __file__, "pieces": []}, wplan, records=[], sources=src)
+ids = {q["id"]: q for q in props}
+check("the measured stair is a piece made from its cut, at its measured place and size; its solid stands meanwhile",
+      "w0" in ids and ids["w0"].get("_box") == [0.1, 0.4, 0.4, 0.7] and ids["w0"]["at_xy"] == [-4.0, 12.0]
+      and ids["w0"].get("_seen_size_m") == [5.0, 4.0, 2.4] and ids["w0"].get("_drawn_at")
+      and any(q.get("_piece") == "w0" for q in left["parts"]), (ids.get("w0"), left["parts"]))
+check("a part the drawing was not measured to show stays the plan's solid; so does a measured one far off",
+      "w1" not in ids and "w2" not in ids and len(left["parts"]) == 3, list(ids))
+props0, _ = PB.world_props({"_sheet_png": __file__, "pieces": []}, wplan, records=[], sources={})
+check("no cut found for it: no piece is asked for", not props0, props0)
+# ---- a made thing is looked at from behind too
+import tempfile                 # noqa: E402
+from PIL import Image           # noqa: E402
+with tempfile.TemporaryDirectory() as td:
+    td = Path(td)
+    Image.new("RGB", (200, 100), "grey").save(td / "sheet.png")
+    for n_ in ("a", "b", "c"):
+        for v in ("medium", "back"):
+            Image.new("RGB", (64, 64), "grey").save(td / f"{n_}_{v}.png")
+    (td / "c_back.png").unlink()
+    blocks = {k: {"name": "house", "box": [0.1, 0.1, 0.6, 0.9]} for k in ("a", "b", "c")}
+    stills = {k: str(td / f"{k}_medium.png") for k in blocks}
+    asked = []
+    def judge(items):
+        asked.extend(i for it in items for i in it["ask"])
+        return {it["id"]: {k: ("no: its back is open" if k == "whole" and it["id"] == "b" else
+                               "a stone house with a tiled roof" if k == "look" else "yes") for k in it["ask"]} for it in items}
+    r = CO.set_like(td / "sheet.png", blocks, stills, judge, td / "out")
+check("a model whole from behind passes; one open at the back is to be made again, with the drawing's words for it",
+      r["a"]["like"] and r["a"].get("whole") is True and not r["b"]["like"] and r["b"].get("whole") is False
+      and "not whole from behind" in r["b"]["why"] and r["b"].get("look"), r)
+check("one with no still from behind is judged by its front as before", r["c"]["like"] and "whole" not in r["c"], r["c"])
 sys.exit(print("all passed") if not fails else f"{len(fails)} failed")

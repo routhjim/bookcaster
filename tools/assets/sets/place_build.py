@@ -1755,6 +1755,17 @@ PROP_KINDS = ("block", "barrel", "bench", "table", "jars", "cart", "stack", "she
 # ... a building only where the place's drawing shows it: made from its own picture cut from the drawing, or kept the
 # plan's plain walls and roof (12-13: two drawn stone huts stood pink boxes)
 DRAWN_ONLY_KINDS = ("building",)
+# what a place in the open's drawing was measured to show is made to order from its own cut of the drawing, of these
+# kinds (a solid with a footprint and a height), out to MADE_NEAR_M from the stage's edge: what stands farther is seen
+# small, and stays the plan's solid
+MADE_KINDS = ("building", "block", "steps", "arcade", "tent")
+MADE_NEAR_M = 30.0
+
+
+def made_to_order(p: dict) -> bool:
+    """Is this part of a world one its drawing was measured to show, to be made from its own cut of the drawing?"""
+    b = p.get("_box")
+    return p.get("kind") in MADE_KINDS and isinstance(b, list) and len(b) == 4
 PROP_NEAR_M = 6.0                # ... those within this of the stage's edge (what is far stays a solid)
 PROP_LEAST_M = (0.4, 0.25)       # ... at least this long, and this high (a mat on the floor is no prop)
 PROPS_NEW = 6                    # how many props not yet in the library one build asks for, the nearest first
@@ -2106,7 +2117,11 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
     found = []
     for i, p in enumerate(plan.get("parts") or []):
         at = p.get("at")
-        if p.get("kind") not in PROP_KINDS or not p.get("name") or not isinstance(at, list) or len(at) < 2:
+        # a thing of the place in the open that its drawing was measured to show (world_drawn.fit: "_box", its
+        # own cut of the drawing) is made to order from that cut, whatever it is: the plan's kinds are a short list,
+        # and what was on none of them (a stair, a colonnade, a well, a gate) stood a plain block (user, 12-27)
+        drawn = made_to_order(p)
+        if not (p.get("kind") in PROP_KINDS or drawn) or not p.get("name") or not isinstance(at, list) or len(at) < 2:
             continue
         # (a space is no thing to shape: the forge's "dark passage beyond north doorway" was drawn, boxed as its
         # doorway's dark, and stood a grey lump at its wall, 12-05)
@@ -2169,9 +2184,9 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
             # longest side alone, a pen's 6 m wall was drawn as a stone texture and stood as a 6 m white slab, 12-01)
             continue
         off = max(abs(at[0]) - float(st[0]) / 2, abs(at[1]) - float(st[1]) / 2)
-        if max(sz) < PROP_LEAST_M[0] or sz[2] < PROP_LEAST_M[1] or off > PROP_NEAR_M:
+        if max(sz) < PROP_LEAST_M[0] or sz[2] < PROP_LEAST_M[1] or off > (MADE_NEAR_M if drawn else PROP_NEAR_M):
             continue
-        if p["kind"] in DRAWN_ONLY_KINDS and not (sp.get("_sheet_png") and (
+        if (p["kind"] in DRAWN_ONLY_KINDS or drawn) and not (sp.get("_sheet_png") and (
                 sources is None or (sources or {}).get(f"w{i}") and Path(str(sources[f"w{i}"])).exists())):
             # (listed to be looked for in the drawing; built only where it was found there)
             continue
@@ -2188,6 +2203,10 @@ def world_props(sp: dict, plan: dict, records=None, sources=None) -> tuple:
                  "longest_m": round(max(sz), 2), "at_xy": [float(at[0]), float(at[1])],
                  "facing_xy": [round(-math.sin(yaw), 3), round(-math.cos(yaw), 3)] if p.get("yaw_deg") else [0.0, -1.0],
                  "_real": True, "_world_part": i}
+        if drawn:
+            # (where and as big as the drawing was measured to have it: its place is not measured a second time)
+            piece.update(_box=list(p["_box"]), _drawn_at=True, _measured=True, _fitted=True,
+                         _seen_size_m=[round(float(v), 3) for v in sz])
         if (sources or {}).get(piece["id"]) and Path(str(sources[piece["id"]])).exists():
             piece["source"] = str(sources[piece["id"]])
         ready = P.generation_request(piece, K)["asset_id"] in have
@@ -4831,7 +4850,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
                     for p in sp.get("pieces") or [] if p.get("kind") != "terrain"] + props
     if measured:
         # (where the drawing has it, as big: over the plan's spot; the plan's spot follows it)
-        sp["pieces"] = [dict(p, **measured[p["id"]]) if p.get("id") in measured else p for p in sp["pieces"]]
+        # (but for a thing set down by the drawing's own measure already, world_props "_drawn_at": the room's
+        # measure sets things against walls the open has none of)
+        sp["pieces"] = [dict(p, **measured[p["id"]]) if p.get("id") in measured and not p.get("_drawn_at") else p
+                        for p in sp["pieces"]]
         print(f"measured: {len(measured)} thing(s) stood where the drawing has them: "
               + ", ".join(f"{k} {v['at_xy']}" for k, v in sorted(measured.items())), file=sys.stderr)
         plan = dict(plan, spots={k: (dict(v, at=list(measured[k]["at_xy"])) if k in measured and isinstance(v, dict)
