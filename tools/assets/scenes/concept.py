@@ -1242,6 +1242,98 @@ def voted_boxes(reads: list, counts: list | None = None) -> list:
     return out
 
 
+SHOWN_REV = 1             # raised when a place in the open's drawing is boxed another way
+# (each line is asked for with its own words for where it stands, at three sizes of the picture: asked by its name
+# alone a "left stone building" was boxed as the houses at the picture's middle, and the same size asked twice gives
+# the same answer twice, no second voice)
+SHOWN_READS = (960, 1280, 1600)
+SHOWN_VOTES = 2
+SHOWN_PART_AREA = 0.25    # a boxed thing lying inside another's box (PARTS_INSIDE) and under this share of its area
+#                           may be a part of that thing (a house's window, a building's doorway)
+
+
+def shown_file(picture) -> Path:
+    return Path(picture).with_name(f"{Path(picture).stem}.shown{SHOWN_REV}.json")
+
+
+def shown_lines(shows: list) -> list:
+    """The lines of a sheet's reading that name a thing which is there: [{"line": its number, "name", "n",
+    "where": the line's own words for where it stands}]."""
+    out = []
+    for i, ln in enumerate(shows or []):
+        part = [x.strip() for x in str(ln).split(";")]
+        name = re.sub(r"\s+", " ", part[0]).strip().rstrip(".")
+        nm = re.search(r"\d+", part[1]) if len(part) > 1 else None
+        n = min(int(nm.group(0)), N_MOST) if nm else 1
+        where = re.sub(r"\s+", " ", part[2]).strip(" ,.") if len(part) > 2 else ""
+        if thing_name(name) and len(name) < 60 and n > 0:
+            out.append({"line": i, "name": name, "n": n, "where": where if len(where) <= 40 else ""})
+    return out
+
+
+def agreed_boxes(reads: list, votes: int = SHOWN_VOTES) -> list:
+    """The boxes `votes` of a thing's readings agree on (the same place: BOX_SAME), each the middle one of
+    theirs, from the left."""
+    cl = []
+    for ri, bs in enumerate(reads):
+        for b in bs:
+            if (b[2] - b[0]) * (b[3] - b[1]) >= WHOLE_SHARE:
+                continue
+            for c in cl:
+                if ri not in c["r"] and box_iou(c["m"], b) >= BOX_SAME:
+                    c["b"].append(b)
+                    c["r"].add(ri)
+                    c["m"] = [sorted(x[k] for x in c["b"])[len(c["b"]) // 2] for k in range(4)]
+                    break
+            else:
+                cl.append({"b": [b], "r": {ri}, "m": list(b)})
+    return sorted(([round(float(v), 3) for v in c["m"]] for c in cl if len(c["r"]) >= votes), key=lambda b: b[0])
+
+
+def shown_once(shown: list) -> list:
+    """The boxed things, each box once: one box given two lines (SHARED_IOU) is the earlier line's. A thing whose
+    box lies inside another line's (PARTS_INSIDE) and is much smaller than it carries "in": that line; whether it is
+    a part of that thing (a house's window, flat on its wall) or stands before it (a donkey before a house) is for
+    the measure to say, by how far off each is (img3d/concept_depth.py shown_places)."""
+    area = lambda b: max(1e-9, (b[2] - b[0]) * (b[3] - b[1]))          # noqa: E731
+    things = []
+    for t in shown:
+        if not any(q["line"] != t["line"] and box_iou(q["box"], t["box"]) >= SHARED_IOU for q in things):
+            things.append(dict(t))
+    for t in things:
+        big = [q for q in things if q["line"] != t["line"] and box_inside(t["box"], q["box"]) >= PARTS_INSIDE
+               and area(t["box"]) <= SHOWN_PART_AREA * area(q["box"])]
+        if big:
+            t["in"] = min(big, key=lambda q: area(q["box"]))["line"]
+    return things
+
+
+def shown_boxes(picture: Path, shows: list, ask) -> dict:
+    """Where a place in the open's drawing has each thing its reading lists: every line boxed at SHOWN_READS sizes
+    of the picture, a box kept that SHOWN_VOTES of them agree on (agreed_boxes). -> {"picture", "key", "shown": [{"line", "name",
+    "box"[, "in"]}]}, kept beside the drawing (shown_file) while it is that drawing's and those lines'."""
+    lines = shown_lines(shows)
+    vf = shown_file(picture)
+    key = hashlib.sha1(json.dumps([[t["name"], t["n"], t["where"]] for t in lines]).encode()).hexdigest()[:12]
+    try:
+        kept = json.loads(vf.read_text())
+        if kept.get("key") == key and read_of(kept, vf, picture):
+            return kept
+    except (OSError, ValueError):
+        pass
+    named = lambda t: f"{t['name'].lower()} ({t['where']})" if t["where"] else t["name"].lower()   # noqa: E731
+    a = ask([{"id": f"_shown{i}@{r}", "image": str(picture), "max_new_tokens": 60 + 30 * t["n"], "max_side": sd,
+              "ask": {"boxes": ALL_BOX_ASK.format(n=named(t))}}
+             for r, sd in enumerate(SHOWN_READS) for i, t in enumerate(lines)]) if lines else {}
+    reads = [[boxes_of_list((a.get(f"_shown{i}@{r}") or {}).get("boxes")) for r in range(len(SHOWN_READS))]
+             for i in range(len(lines))]
+    shown = [{"line": t["line"], "name": t["name"], "box": b} for i, t in enumerate(lines) for b in agreed_boxes(reads[i])]
+    res = {"picture": picture_mark(picture), "key": key, "shown": shown_once(shown)}
+    if sum(1 for r in range(len(SHOWN_READS)) if any(reads[i][r] for i in range(len(lines)))) >= SHOWN_VOTES:
+        vf.write_text(json.dumps(res, indent=1))
+    return res
+
+
 def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     """Everything the place's drawing shows, each with its box in it (the drawing as the list of what the place
     holds; the story's pieces were the list before, and of the quarters' twelve drawn things two were built, its
@@ -1852,6 +1944,14 @@ def main():
         Path(sys.argv[3]).write_text(json.dumps(res, indent=1))
         print(json.dumps({"shows": len(res["shows"])}))
         sys.exit(0 if res["shows"] else 1)
+    if sys.argv[1] == "--shown":             # concept.py --shown SHEET.png SHEET.json OUT.json: where a place in
+        try:                                 # the open's drawing has each thing it was read to show
+            res = shown_boxes(Path(sys.argv[2]), json.loads(Path(sys.argv[3]).read_text()).get("shows") or [], CH.vl_ask)
+        finally:
+            CH.vl_close()
+        Path(sys.argv[4]).write_text(json.dumps(res, indent=1))
+        print(json.dumps({"shown": len(res["shown"])}))
+        sys.exit(0 if res["shown"] else 1)
     if sys.argv[1] == "--held":              # concept.py --held SHEET THINGS.json OUT.json: what holds each up
         try:
             res = held_by(Path(sys.argv[2]), json.loads(Path(sys.argv[3]).read_text()), CH.vl_ask)

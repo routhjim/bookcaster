@@ -266,6 +266,15 @@ def beast_word(name: str) -> str:
     return w[:-1] if w.endswith("s") and not w.endswith("ss") and len(w) > 3 else w
 
 
+import world_drawn as WD          # noqa: E402  (a place in the open set down where its drawing has it)
+
+
+def measured_of(concept) -> dict:
+    """The drawing's measure (world_drawn.in_plan) when the plan is written by it: it has things."""
+    m = concept.get("measured") if isinstance(concept, dict) else None
+    return m if isinstance(m, dict) and m.get("things") else {}
+
+
 def beasts_missing(plan: dict, spec: dict) -> list:
     """[(animal, how many more)] the place's animals the plan's beast parts lack."""
     have = {}
@@ -295,7 +304,13 @@ def _prompt(spec: dict, concept: dict | None, time: str, mood: str = "", period:
                 "drawing is seen from the south looking north: its left is west (-x), its right is east (+x), what "
                 "is near in it lies to the south (-y), what is far lies to the north (+y). It shows, one thing per "
                 "line (what; how many; where; how large; of what):\n"
-                + "\n".join(f"- {ln}" for ln in concept["shows"]) + "\n"
+                + ("\n".join(f"- {ln}" for ln in concept["shows"]) + "\n" if not measured_of(concept) else
+                   "\n".join(WD.lines(concept["shows"], measured_of(concept))) + "\n"
+                   "Where a line is MEASURED the drawing itself was measured: x is metres east of the stage's "
+                   "middle, y metres north of it. Its thing stands exactly there, whatever the line's own words for "
+                   "where: one part for each measure, with those x and y and that height, and every part written "
+                   "for a line carries \"of\": that line's number. A line with no measure is placed by its words, "
+                   "beside the measured ones.\n" + WD.sight(measured_of(concept)))
                 + (f"The drawing was made from this description of the set, which names its things more exactly: "
                    f"{concept['said']}\n" if concept.get("said") else "")
                 + ("Also " + "; ".join(b for b in bits if b) + ".\n" if any(bits) else "")
@@ -1190,6 +1205,7 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
     ink = inputs_key(spec, concept, time, mood, period)
     plan, fl, said, good = None, ["no answer"], text, None
     best = None                                    # (the answer with the fewest faults, for the last resort below)
+    meas, n_lines = measured_of(concept), len((concept or {}).get("shows") or [])
     drawn = land_drawn(concept) or is_inside(spec)     # (indoors nothing is asked for to fill the sides)
     ran_on, cut_best = False, None
     for n in range(MAX_ASKS):
@@ -1226,7 +1242,12 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
                     log(f"world plan: the room's own shell written again, left out: {gone}")
             if drawn and isinstance(plan.get("parts"), list):      # (the land's rises stand for every hill)
                 plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
+            if meas and isinstance(plan.get("parts"), list):       # (each measured thing where the drawing has it)
+                for d in WD.fit(plan, meas, n_lines):
+                    log(f"world plan: {d}")
         fl = faults(plan, spec)
+        if meas and isinstance(plan, dict) and isinstance(plan.get("parts"), list) and not fl:
+            fl = WD.faults(plan, meas, n_lines)
         if isinstance(plan, dict) and (best is None or len(fl) < best[0]):
             best = (len(fl), json.loads(json.dumps(plan)), list(fl))
         if plan is None and len(txt) > 2000:
@@ -1254,7 +1275,9 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
         not_twice(plan, spec)
         if drawn and isinstance(plan.get("parts"), list):
             plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
-        fl = faults(plan, spec)
+        if meas and isinstance(plan.get("parts"), list):
+            WD.fit(plan, meas, n_lines)
+        fl = faults(plan, spec) or (WD.faults(plan, meas, n_lines) if meas else [])
         log(f"world plan: built from the answer that was cut off ({len(plan['parts'])} parts)")
         if not fl:
             return plan, [], MAX_ASKS
@@ -1277,6 +1300,12 @@ def main():
     spec = json.loads(Path(a[0]).read_text())
     out = Path(a[1])
     concept = json.loads(Path(a[a.index("--concept") + 1]).read_text()) if "--concept" in a else None
+    if "--shown" in a and isinstance(concept, dict):
+        # (the drawing of a place in the open, measured: its world is set down by that, world_drawn.py)
+        try:
+            concept["measured"] = WD.in_plan(json.loads(Path(a[a.index("--shown") + 1]).read_text()))
+        except (OSError, ValueError):
+            pass
     time = a[a.index("--time") + 1] if "--time" in a else ""
     mood = a[a.index("--mood") + 1] if "--mood" in a else ""
     url = a[a.index("--url") + 1] if "--url" in a else "http://127.0.0.1:18100/v1/chat/completions"

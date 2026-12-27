@@ -1318,6 +1318,144 @@ def land_form_key(concept: dict) -> str | None:
     return None
 
 
+# A place in the open: where each thing its drawing shows stands, measured from the drawing (12-27). Its world's
+# buildings, walls, steps and trees were set down by the directing model from the drawing's read lines ("near left",
+# "middle distance centre"): a street drawn open to the hills had a wall built straight across it, its houses
+# behind that wall and its flanking buildings behind the eye. A room's things were measured since 12-04.
+SHOWN_STAND_M = 0.4          # a point this high over the fitted ground is of a standing thing, not of the ground
+SHOWN_LEAST = 0.05           # ... a box with under this share of such points shows ground, water or sky: not measured
+SHOWN_POINTS_LEAST = 40
+PART_FLUSH_M = 0.8           # a thing boxed inside a bigger one's box is a part of it (a window, a doorway) when
+#                              something stands right under it and what is beside it stands as far off as it does,
+#                              within this: it lies flat on that thing. One with the ground under it stands before it
+PART_FLUSH_SHARE = 0.04      # ... or within this share of how far off it is, when that is more
+SHOWN_FAR_M = 90.0           # a thing farther than this is the far land's (LAND_FAR_M), not a part to set down
+SHOWN_DEEP_M = 40.0          # a box whose points lie this far apart, near to far, holds more than one thing
+SHOWN_GAP_M = 2.0            # a thing's own points end where the next ones lie this much farther off ...
+SHOWN_GAP_SHARE = 0.25       # ... or this share of how far off they are, when that is more
+SIGHT_BAND_M = (1.4, 2.5)    # the height a view is open or closed at: a standing person's head (what is lower, an
+#                              animal, a bench, a low wall, is seen over)
+SIGHT_STEP_DEG = 6.0         # the view is read in sectors this wide
+SIGHT_LEAST = 50             # points of a sector at that height, for something to stand in it
+
+
+def eye_ground(pts: np.ndarray, mask: np.ndarray) -> tuple:
+    """Every point of the picture over its own ground, from the eye: (x to the eye's right, y ahead of it along
+    the way it looks, z over the ground, which points are known), in metres, and the ground's fit."""
+    n, d, fit = fit_floor(pts, mask)
+    r, f, u = frame(n, d)
+    with np.errstate(invalid="ignore"):
+        P = np.stack([pts @ r, pts @ f, pts @ u + d], -1)
+    zc = np.array([0.0, 0.0, 1.0])
+    fw = np.array([zc @ r, zc @ f])
+    fw = fw / max(float(np.linalg.norm(fw)), 1e-9)
+    rt = np.array([fw[1], -fw[0]])
+    gx = P[..., 0] * rt[0] + P[..., 1] * rt[1]
+    gy = P[..., 0] * fw[0] + P[..., 1] * fw[1]
+    ok = mask & np.isfinite(P).all(-1) & (gy > 0.2)
+    return gx, gy, P[..., 2], ok, fit
+
+
+def shown_places(gx, gy, gz, ok, shown: list) -> dict:
+    """Where the drawing has each thing boxed in it (shown: [{"line", "name", "box"}]): by the thing's own points,
+    those standing over the ground inside its box. -> {"things": [{"line", "name", "box", "x": [left, right],
+    "y": [near, far], "top_m", "cut": which edges of the picture cut it ("T", "L", "R")}], "parts": [{"line",
+    "name", "of": the line it is a part of}] (a window, a doorway: flat on a bigger thing), "flat": the lines whose
+    box shows no standing thing (ground, water, sky, what is too far to measure), "sight": [{"deg": [from, to]
+    (left of the eye's way negative), "open_m": how far the view at a standing person's height is open there,
+    None to the horizon}]}."""
+    h, w = ok.shape
+    q = lambda a, p: round(float(np.percentile(a, p)), 2)      # noqa: E731
+    things, flat = [], []
+    for t in shown:
+        b = t["box"]
+        x0, y0, x1, y1 = (int(round(b[0] * w)), int(round(b[1] * h)), int(round(b[2] * w)), int(round(b[3] * h)))
+        st = ok[y0:y1, x0:x1] & (gz[y0:y1, x0:x1] > SHOWN_STAND_M)
+        known = ok[y0:y1, x0:x1]
+        # (ground, water, sky; or a box that is mostly ground with things standing here and there on it: a
+        # courtyard, a path)
+        if st.sum() < max(SHOWN_POINTS_LEAST, SHOWN_LEAST * max(1, (y1 - y0) * (x1 - x0))) or \
+                float(np.median(gz[y0:y1, x0:x1][known])) < SHOWN_STAND_M:
+            flat.append(t["line"])
+            continue
+        X, Y, Z = gx[y0:y1, x0:x1][st], gy[y0:y1, x0:x1][st], gz[y0:y1, x0:x1][st]
+        # its own points: from its near side back to the first gap in how far off they lie. A box holds what is
+        # behind its thing too (a donkey's box the house behind it: measured with those, the donkey stood halfway
+        # to the house); a wall running away from the eye has no gap and is kept whole
+        ys = np.sort(Y)
+        ys = ys[int(len(ys) * 0.03):]
+        gap = np.nonzero(np.diff(ys) > np.maximum(SHOWN_GAP_M, SHOWN_GAP_SHARE * ys[:-1]))[0]
+        if len(gap):
+            own = Y <= ys[gap[0]]
+            if own.sum() >= SHOWN_POINTS_LEAST:
+                X, Y, Z = X[own], Y[own], Z[own]
+        # (too far to stand as a part: the land's own, laid from the drawing by rule; or a box that holds near
+        # things and far ones at once, which measures no one thing)
+        if q(Y, 10) > SHOWN_FAR_M or q(Y, 90) - q(Y, 10) > SHOWN_DEEP_M:
+            flat.append(t["line"])
+            continue
+        things.append({"line": t["line"], "name": t["name"], "box": b, "x": [q(X, 5), q(X, 95)],
+                       "y": [q(Y, 10), q(Y, 90)], "top_m": q(Z, 95),
+                       "cut": "".join(c for c, cutoff in (("T", b[1] < 0.02), ("L", b[0] < 0.02), ("R", b[2] > 0.98))
+                                      if cutoff)})
+    # the parts: flat on the bigger thing their box lies in (PART_FLUSH_M)
+    rng = np.hypot(gx, gy)
+    stand = ok & (gz > SHOWN_STAND_M)
+    by_line = {t["line"] for t in things}
+    parts = []
+    for t, src in [(t, s_) for t in list(things) for s_ in shown if s_["box"] == t["box"] and s_["line"] == t["line"]]:
+        if src.get("in") is None or src["in"] not in by_line:
+            continue
+        b = t["box"]
+        x0, y0, x1, y1 = (int(round(b[0] * w)), int(round(b[1] * h)), int(round(b[2] * w)), int(round(b[3] * h)))
+        own = stand[y0:y1, x0:x1]
+        if own.sum() < SHOWN_POINTS_LEAST:
+            continue
+        mine = float(np.median(rng[y0:y1, x0:x1][own]))
+        dy, dx = max(2, (y1 - y0) // 3), max(2, (x1 - x0) // 2)
+        under = (slice(y1, min(h, y1 + dy)), slice(x0, x1))
+        sides = [(slice(y0, y1), slice(max(0, x0 - dx), x0)), (slice(y0, y1), slice(x1, min(w, x1 + dx)))]
+        def flush(sl) -> bool:
+            m = stand[sl]
+            return bool(m.size) and m.mean() > 0.6 and \
+                abs(float(np.median(rng[sl][m])) - mine) <= max(PART_FLUSH_M, PART_FLUSH_SHARE * mine)
+        # (what is under it: something standing, not the ground. How far off that is says nothing: a shrub before
+        # the wall under a window is nearer than the window)
+        if stand[under].size and stand[under].mean() > 0.6 and any(flush(sl) for sl in sides):
+            parts.append({"line": t["line"], "name": t["name"], "of": src["in"]})
+            things.remove(t)
+    band = ok & (gz > SIGHT_BAND_M[0]) & (gz < SIGHT_BAND_M[1])
+    bear = np.degrees(np.arctan2(gx, gy))
+    seen = bear[ok]
+    sight = []
+    if seen.size:
+        lo = math.floor(float(np.percentile(seen, 1)) / SIGHT_STEP_DEG) * SIGHT_STEP_DEG
+        hi = float(np.percentile(seen, 99))
+        a = lo
+        while a < hi:
+            s = band & (bear >= a) & (bear < a + SIGHT_STEP_DEG)
+            sight.append({"deg": [round(a, 1), round(a + SIGHT_STEP_DEG, 1)],
+                          "open_m": round(float(np.percentile(np.hypot(gx[s], gy[s]), 5)), 1)
+                          if s.sum() >= SIGHT_LEAST else None})
+            a += SIGHT_STEP_DEG
+    return {"things": things, "parts": parts, "flat": flat, "sight": sight}
+
+
+def shown_main(img_p: Path, shown_p: Path, out_p: Path) -> None:
+    """concept_depth.py --shown PICTURE SHOWN.json OUT.json: SHOWN.json is scenes/concept.py's `--shown`."""
+    from PIL import Image
+    image = np.asarray(Image.open(img_p).convert("RGB"))
+    rec = json.loads(shown_p.read_text())
+    import torch
+    pts, mask = infer(image, "cuda" if torch.cuda.is_available() else "cpu")
+    gx, gy, gz, ok, fit = eye_ground(pts, mask)
+    res = dict(shown_places(gx, gy, gz, ok, rec.get("shown") or []), picture=rec.get("picture"),
+               ground_fit=round(float(fit), 3))
+    out_p.write_text(json.dumps(res, indent=1))
+    print(json.dumps({"measured": len(res["things"]), "flat": len(res["flat"]),
+                      "open": sum(1 for s in res["sight"] if s["open_m"] is None)}))
+
+
 def boxes_of(concept: dict) -> dict:
     out = {}
     for pid, v in (concept.get("spec") or {}).items():
@@ -1331,6 +1469,8 @@ def boxes_of(concept: dict) -> dict:
 
 def main():
     from PIL import Image
+    if sys.argv[1] == "--shown":
+        return shown_main(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4]))
     img_p, con_p, out_p = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3])
     concept = json.loads(con_p.read_text())
     kinds = json.loads((HERE.parent / "places" / "piece_kinds.json").read_text())["kinds"]

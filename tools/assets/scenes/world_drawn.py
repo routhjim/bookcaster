@@ -1,0 +1,210 @@
+"""A place in the open built where its drawing has it (12-27).
+
+The world of a place in the open was laid out by the directing model from the lines its drawing was read into
+("Left stone building; 1; near left; about 12 m wide"): where "near left" is, how far "middle distance" lies and
+what stands between were its guess. A street drawn open to far hills, a building on each side, had a wall built
+straight across it, its houses hidden behind that wall and its flanking buildings behind the eye. A room has been
+laid out by its drawing's measure since 12-04; this is the same for the open.
+
+The measure (img3d/concept_depth.py shown_places, of the boxes scenes/concept.py shown_boxes finds) is in the eye's
+own frame: x to its right, y ahead of it, on the ground. The world's frame is the plan's: the drawing seen from the
+south looking north, the stage's middle at 0, 0, and the eye EYE_BACK_M south of it (sets/place_build.py
+OPEN_EYE_BACK_M, which stands the place's measured things by the same rule).
+
+- lines():   the drawing's lines for the plan's writer, each with where it stands in metres
+- sight():   how far the drawing's view is open, way by way, in words
+- fit():     each part written for a measured line set where that line was measured
+- faults():  a part the drawing does not show standing in the drawing's open view
+"""
+from __future__ import annotations
+
+import math
+
+EYE_BACK_M = 3.0             # the drawing's eye stands this far south of the stage's middle
+TALL_M = 1.6                 # a part at least this high closes a view
+SIGHT_KEEP = 0.75            # ... when it stands nearer the eye than this share of how far the view is open there
+SIGHT_FREE_M = 60.0          # a view open to the horizon is kept open this far
+SIZED = ("building", "block", "tent")          # the kinds a measure gives a footprint and a height
+PLACED = ("tree", "pole", "bench", "table", "barrel", "jars", "beast", "stack", "sheaf", "cart", "rocks")
+LEAST_M = 0.4
+MIDDLE_M = 2.0               # nothing is set down this near the stage's middle: the people's own room (the plan's
+#                              rule, world_plan.faults: a part moved into it was a fault no answer could mend)
+
+
+def in_plan(measured: dict | None) -> dict:
+    """The measure in the plan's frame (y from the stage's middle, not from the eye)."""
+    if not isinstance(measured, dict):
+        return {}
+    out = dict(measured)
+    out["things"] = [dict(t, y=[round(float(t["y"][0]) - EYE_BACK_M, 2), round(float(t["y"][1]) - EYE_BACK_M, 2)])
+                     for t in measured.get("things") or [] if len(t.get("x") or []) == 2 and len(t.get("y") or []) == 2]
+    return out
+
+
+def by_line(measured: dict) -> dict:
+    """{line: its measured things, from west to east}."""
+    out = {}
+    for t in measured.get("things") or []:
+        out.setdefault(int(t["line"]), []).append(t)
+    return {k: sorted(v, key=lambda t: t["x"][0]) for k, v in out.items()}
+
+
+def _where(t: dict) -> str:
+    cut = str(t.get("cut") or "")
+    w = (f"from x {t['x'][0]:+.1f} to x {t['x'][1]:+.1f}, its near side at y {t['y'][0]:+.1f}, "
+         f"reaching back to y {t['y'][1]:+.1f}, {max(LEAST_M, float(t['top_m'])):.1f} m high")
+    more = [x for x in ("taller than that: the drawing's top edge cuts it" if "T" in cut else "",
+                        "running on west past the drawing's edge" if "L" in cut else "",
+                        "running on east past the drawing's edge" if "R" in cut else "") if x]
+    return w + (" (" + "; ".join(more) + ")" if more else "")
+
+
+def lines(shows: list, measured: dict) -> list:
+    """The drawing's lines, numbered, each with where it was measured: one measure for each of the thing the line
+    counts. A line that is a part of another's thing says so; one whose box shows only ground, water or sky, or
+    that the drawing was not found to hold, stands as it was read."""
+    m = by_line(measured)
+    part = {int(p["line"]): int(p["of"]) for p in measured.get("parts") or []}
+    out = []
+    for i, ln in enumerate(shows or []):
+        s = f"{i + 1}. {ln}"
+        if i in part and i not in m:
+            s += f" | a part of line {part[i] + 1}'s thing: build no part of its own for it"
+        elif i in m:
+            s += " | MEASURED: " + " | and: ".join(_where(t) for t in m[i])
+        out.append(s)
+    return out
+
+
+def sight(measured: dict) -> str:
+    """How far the drawing's view is open at a standing person's height, way by way from its eye, in words."""
+    rows = []
+    for s in measured.get("sight") or []:
+        a, b = s["deg"]
+        side = lambda v: f"{abs(v):g} degrees {'west' if v < 0 else 'east'} of north" if v else "due north"   # noqa: E731
+        rows.append(f"between {side(a)} and {side(b)}: " + (f"open for {s['open_m']:g} m" if s.get("open_m")
+                                                              else "open to the horizon"))
+    if not rows:
+        return ""
+    return (f"The drawing's eye stands at x 0, y {-EYE_BACK_M:g}, looking north. Its view at a standing person's "
+            "height, way by way: " + "; ".join(rows) + ". Nothing but what the drawing shows there stands in that "
+            "view nearer than that: what the story has and the drawing does not show stands beside the view, west "
+            "or east of all of it, or south of the eye.\n")
+
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _of(p: dict, n_lines: int):
+    v = p.get("of")
+    return int(v) - 1 if _num(v) and 1 <= int(v) <= n_lines else None
+
+
+def _near_middle(x0: float, x1: float, y0: float, y1: float) -> bool:
+    """Does a footprint come within MIDDLE_M of the stage's middle?"""
+    return math.hypot(max(x0, min(0.0, x1)), max(y0, min(0.0, y1))) < MIDDLE_M
+
+
+def fit(plan: dict, measured: dict, n_lines: int) -> list:
+    """Each part written for a measured line ("of": the line's number) is set where the line was measured: the
+    k-th such part from the west on the k-th measure from the west. A footprint and a height for the kinds that
+    have them (SIZED); the place alone for a single standing thing (PLACED). What the drawing's edge cuts keeps the
+    side it shows and its written size beyond it; what its top cuts is no lower than written. A thing measured in
+    the stage's own middle is left where the writer put it. -> what was moved."""
+    m = by_line(measured)
+    said, parts = [], [p for p in plan.get("parts") or [] if isinstance(p, dict)]
+    for ln, ms in m.items():
+        mine = sorted((p for p in parts if _of(p, n_lines) == ln and isinstance(p.get("at"), list)
+                       and len(p["at"]) >= 2 and all(_num(v) for v in p["at"][:2])), key=lambda p: p["at"][0])
+        for p, t in zip(mine, ms):
+            was = [round(float(v), 1) for v in p["at"][:2]]
+            x0, x1, y0, y1 = float(t["x"][0]), float(t["x"][1]), float(t["y"][0]), float(t["y"][1])
+            cut, top = str(t.get("cut") or ""), float(t["top_m"])
+            z = float(p["at"][2]) if len(p["at"]) > 2 and _num(p["at"][2]) else 0.0
+            sz = p.get("size_m")
+            if p.get("kind") in SIZED and isinstance(sz, list) and len(sz) == 3 and all(_num(v) and v > 0 for v in sz):
+                w = max(LEAST_M, x1 - x0, float(sz[0]) if ("L" in cut) != ("R" in cut) else 0.0)
+                cx = x1 - w / 2 if "L" in cut and "R" not in cut else x0 + w / 2 if "R" in cut and "L" not in cut \
+                    else (x0 + x1) / 2
+                dp = max(LEAST_M, y1 - y0, float(sz[1]))        # (a face seen straight on shows no depth: its own)
+                h = max(top, float(sz[2])) if "T" in cut else max(LEAST_M, top)
+                cy = y0 + dp / 2
+                if _near_middle(cx - w / 2, cx + w / 2, cy - dp / 2, cy + dp / 2):
+                    continue
+                p["size_m"] = [round(w, 2), round(dp, 2), round(h - z if h - z > LEAST_M else h, 2)]
+                p["at"] = [round(cx, 2), round(cy, 2), z]
+            elif p.get("kind") in PLACED:
+                # (its place alone: how high such a thing may be is its kind's own rule, kept as written)
+                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+                if _near_middle(cx, cx, cy, cy):
+                    continue
+                p["at"] = [round(cx, 2), round(cy, 2)] + list(p["at"][2:])
+            else:
+                continue
+            p["_measured"] = True
+            now = [round(float(v), 1) for v in p["at"][:2]]
+            if math.hypot(now[0] - was[0], now[1] - was[1]) >= 1.0:
+                said.append(f'"{p.get("name") or p.get("kind")}" set where the drawing has it: {was} -> {now}')
+    return said
+
+
+def _span(p: dict):
+    """(x0, x1, y0, y1, top) of a part that stands at one place, or None."""
+    at = p.get("at")
+    if not (isinstance(at, list) and len(at) >= 2 and all(_num(v) for v in at[:2])):
+        return None
+    z = float(at[2]) if len(at) > 2 and _num(at[2]) else 0.0
+    sz = p.get("size_m")
+    if isinstance(sz, list) and len(sz) == 3 and all(_num(v) and v > 0 for v in sz):
+        return (at[0] - sz[0] / 2, at[0] + sz[0] / 2, at[1] - sz[1] / 2, at[1] + sz[1] / 2, z + sz[2])
+    h = p.get("height_m")
+    if p.get("kind") == "pole" and isinstance(p.get("to"), list) and len(p["to"]) > 2 and _num(p["to"][2]):
+        h = float(p["to"][2]) - z
+    if _num(h):
+        r = max(0.2, float(p.get("diameter_m") or 0.0) / 2, float(h) / 4 if p.get("kind") == "tree" else 0.0)
+        return (at[0] - r, at[0] + r, at[1] - r, at[1] + r, z + float(h))
+    return None
+
+
+def faults(plan: dict, measured: dict, n_lines: int) -> list:
+    """A part the drawing does not show (none of its measured lines') that stands at least TALL_M high in the
+    drawing's own view, nearer the eye than the view is open there (SIGHT_KEEP of it): the drawing shows nothing
+    there. Also an "of" that names no line. Each fault begins with its part's name (world_plan.without_faulty
+    builds the plan without a part still at fault after the last ask, known by that)."""
+    f = []
+    sg = [s for s in measured.get("sight") or [] if len(s.get("deg") or []) == 2]
+    m = by_line(measured)
+    for p in plan.get("parts") or []:
+        if not isinstance(p, dict) or p.get("_land"):
+            continue
+        name = p.get("name") or p.get("kind")
+        if p.get("of") is not None and _of(p, n_lines) is None:
+            f.append(f'{name}: "of" is {p.get("of")!r}, no line of the drawing (1 to {n_lines})')
+            continue
+        if p.get("_measured") or (_of(p, n_lines) in m and p.get("kind") not in SIZED + PLACED):
+            continue
+        sp = _span(p)
+        if not sp or sp[4] < TALL_M or not sg:
+            continue
+        x0, x1, y0, y1, _ = sp
+        pts = [(x, y + EYE_BACK_M) for x in (x0, (x0 + x1) / 2, x1) for y in (y0, (y0 + y1) / 2, y1)]
+        pts = [(x, y) for x, y in pts if y > 0.2]
+        hit = None
+        for x, y in pts:
+            b, r = math.degrees(math.atan2(x, y)), math.hypot(x, y)
+            for s in sg:
+                if s["deg"][0] <= b < s["deg"][1]:
+                    far = float(s["open_m"]) if s.get("open_m") else SIGHT_FREE_M
+                    if r < SIGHT_KEEP * far and (hit is None or far - r > hit[1] - hit[0]):
+                        hit = (r, far)
+        if hit and _of(p, n_lines) is not None:
+            # (a thing of the drawing the measure found no box for: where the drawing's view first meets something)
+            f.append(f"{name}: stands {hit[0]:.0f} m before the drawing's eye, where the drawing's view is open for "
+                     f"{hit[1]:.0f} m: the drawing has it no nearer than that, set it that far off or farther")
+        elif hit:
+            f.append(f"{name}: stands {hit[0]:.0f} m before the drawing's eye, where the drawing's view is open for "
+                     f'{hit[1]:.0f} m and shows no such thing: if it is a thing of the drawing give it "of" (its '
+                     f"line's number); if not, move it out of the view (west or east of all of it, or south of "
+                     f"y {-EYE_BACK_M:g}) or leave it out")
+    return f

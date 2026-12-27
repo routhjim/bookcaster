@@ -720,7 +720,9 @@ def far_as_drawn(parts: list, read: dict, half: float) -> list:
     out = []
     for p in parts:
         h, at = _head(p.get("name")), p.get("at")
-        if p.get("kind") in FAR_KINDS and h in far and h not in near and isinstance(at, list) and len(at) >= 2:
+        # (a part set where the drawing was measured to have it stands there: world_drawn.fit, 12-27)
+        if p.get("kind") in FAR_KINDS and h in far and h not in near and isinstance(at, list) and len(at) >= 2 \
+                and not p.get("_measured"):
             r = math.hypot(float(at[0]), float(at[1]))
             if 0 < r < least:
                 p = dict(p, at=[round(float(at[0]) * least / r, 2), round(float(at[1]) * least / r, 2)] + list(at[2:]))

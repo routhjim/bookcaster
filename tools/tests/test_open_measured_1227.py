@@ -1,0 +1,135 @@
+"""A place in the open set down where its drawing has it (12-27): its buildings, walls and trees stood where the
+directing model guessed from "near left" and "middle distance"; a street drawn open had a wall built across it."""
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+HERE = Path(__file__).resolve().parent
+for sub in ("scenes", "img3d", "sets"):
+    sys.path.insert(0, str(HERE.parent / "assets" / sub))
+import concept as CO            # noqa: E402
+import concept_depth as CD      # noqa: E402
+import world_drawn as WD        # noqa: E402
+import world_plan as W          # noqa: E402
+
+fails = []
+
+
+def check(name, ok, why=""):
+    print(("PASS " if ok else "FAIL ") + name, why if not ok else "")
+    if not ok:
+        fails.append(name)
+
+
+# ---- the boxes: a line asked with its own words for where, a box two sizes agree on, one box one line
+ls = CO.shown_lines(["Stone house; 1; near left; about 5 m wide; stone", "Lit windows; 0; none visible; 0 m; none",
+                     "Jars; about 3; near right; 0.5 m; clay", "there is nothing else in this picture."])
+check("lines: a thing that is there, with its count and its words for where",
+      [(t["line"], t["name"], t["n"], t["where"]) for t in ls] == [(0, "Stone house", 1, "near left"), (2, "Jars", 3, "near right")], ls)
+a, b = [0.1, 0.1, 0.4, 0.7], [0.11, 0.1, 0.4, 0.71]
+check("a box two readings agree on is the thing's; one reading alone is not",
+      CO.agreed_boxes([[a, [0.6, 0.6, 0.7, 0.7]], [b], []]) == [[0.11, 0.1, 0.4, 0.71]], CO.agreed_boxes([[a], [b], []]))
+sh = CO.shown_once([{"line": 0, "name": "house", "box": [0.1, 0.1, 0.6, 0.8]},
+                    {"line": 1, "name": "window", "box": [0.2, 0.2, 0.25, 0.3]},
+                    {"line": 2, "name": "houses", "box": [0.1, 0.1, 0.6, 0.79]}])
+check("one box given two lines is the earlier line's; a small box inside a big one says which it lies in",
+      [t["line"] for t in sh] == [0, 1] and sh[1].get("in") == 0 and "in" not in sh[0], sh)
+
+# ---- the measure: a made picture 200 x 400, the eye 1.5 m up looking level; ground below, a wall left 10 m off,
+# a house ahead 30 m off with a window flat on it and a donkey 8 m off before it, open to the right
+h, w, f = 200, 400, 200.0
+gx, gy, gz = np.zeros((h, w)), np.zeros((h, w)), np.zeros((h, w))
+ok = np.ones((h, w), bool)
+for r in range(h):
+    for c in range(w):
+        u, v = (c - w / 2) / f, (r - h / 2) / f            # ray (u, v, 1): right, down, ahead
+        if v > 0.02:
+            y = 1.5 / v                                     # the ground
+            gx[r, c], gy[r, c], gz[r, c] = u * y, y, 0.0
+        else:
+            ok[r, c] = False                                # the sky
+def stand(c0, c1, dist, top, r_low=None):
+    for c in range(c0, c1):
+        for r in range(h):
+            v = (r - h / 2) / f
+            z = 1.5 - v * dist
+            if 0.0 < z <= top and (r_low is None or r <= r_low):
+                gx[r, c], gy[r, c], gz[r, c], ok[r, c] = (c - w / 2) / f * dist, dist, z, True
+stand(0, 80, 10.0, 6.0)          # the wall on the left
+stand(160, 240, 30.0, 5.0)       # the house ahead
+stand(192, 208, 8.0, 1.2)        # the donkey before it
+box = lambda c0, c1, r0, r1: [2 * c0 / w, 2 * r0 / h, 2 * c1 / w, 2 * r1 / h]      # noqa: E731  (in half-size cells)
+shown = [{"line": 0, "name": "wall", "box": box(0, 40, 0, 66)},
+         {"line": 1, "name": "house", "box": box(80, 120, 33, 56)},
+         {"line": 2, "name": "window", "box": box(86, 90, 42, 46), "in": 1},
+         {"line": 3, "name": "donkey", "box": box(96, 104, 52, 69), "in": 1},
+         {"line": 4, "name": "yard", "box": box(40, 200, 60, 100)},
+         {"line": 5, "name": "sky", "box": box(130, 200, 0, 40)}]
+got = CD.shown_places(gx, gy, gz, ok, shown)
+by = {t["name"]: t for t in got["things"]}
+check("the wall: 10 m ahead, on the left, cut by the picture's top and left edges",
+      "wall" in by and abs(by["wall"]["y"][0] - 10) < 0.5 and by["wall"]["x"][1] < -5 and by["wall"]["cut"] == "TL", by.get("wall"))
+check("the house: 30 m ahead, about its height", "house" in by and abs(by["house"]["y"][0] - 30) < 1 and 4 < by["house"]["top_m"] <= 5.1, by.get("house"))
+check("a window flat on the house is a part of it; the donkey with ground under it stands on its own, 8 m off",
+      [(p["name"], p["of"]) for p in got["parts"]] == [("window", 1)] and "donkey" in by and abs(by["donkey"]["y"][0] - 8) < 0.5, (got["parts"], by.get("donkey")))
+check("ground and sky are measured as no thing", sorted(got["flat"]) == [4, 5], got["flat"])
+sg = {tuple(s["deg"]): s["open_m"] for s in got["sight"]}
+left = [v for (a_, b_), v in sg.items() if b_ <= -36]
+right = [v for (a_, b_), v in sg.items() if a_ >= 18]
+ahead = [v for (a_, b_), v in sg.items() if a_ >= -6 and b_ <= 6]
+check("the view: closed at the wall on the left, open on the right, to the house ahead (the donkey is under a person's height)",
+      left and all(v and v < 15 for v in left) and right and all(v is None for v in right) and ahead and all(v and 25 < v < 33 for v in ahead), sg)
+
+# ---- the plan: written with the measures, set on them, held to the open view
+m = WD.in_plan(got)
+shows = ["Wall; 1; near left; 6 m high; stone", "House; 1; middle distance centre; 5 m; stone", "Window; 1; centre; 0.5 m; dark",
+         "Donkey; 1; near centre; 1.2 m; brown", "Yard; 1; near; 10 m; earth", "Sky; 1; far; blue"]
+txt = "\n".join(WD.lines(shows, m))
+check("the lines: numbered, a measured one with its metres in the plan's frame, a part named as a part",
+      "1. Wall" in txt and "MEASURED" in txt.split("\n")[0] and f"y {10 - WD.EYE_BACK_M:+.1f}" in txt.split("\n")[0]
+      and "a part of line 2's thing" in txt.split("\n")[2] and "MEASURED" not in txt.split("\n")[4], txt)
+check("the eye's frame is the set builder's own", WD.EYE_BACK_M == __import__("place_build").OPEN_EYE_BACK_M)
+con = {"shows": shows, "measured": m}
+pr = W.prompt({"place": "A yard", "kind": "outdoors", "pieces": []}, con, "day")
+check("the writer is told the measures, the \"of\" mark and how far the view is open",
+      "MEASURED" in pr and '"of"' in pr and "open to the horizon" in pr and "The drawing's eye stands at x 0, y -3" in pr)
+check("a plan with no measure is asked for as before",
+      "MEASURED" not in W.prompt({"place": "A yard", "kind": "outdoors", "pieces": []}, {"shows": shows}, "day")
+      and "- Wall; 1" in W.prompt({"place": "A yard", "kind": "outdoors", "pieces": []}, {"shows": shows}, "day"))
+plan = {"parts": [
+    {"kind": "building", "name": "house", "of": 2, "at": [9, 9, 0], "size_m": [8, 6, 5]},        # guessed off to the east
+    {"kind": "block", "name": "wall", "of": 1, "at": [-3, 0, 0], "size_m": [12, 1, 4]},
+    {"kind": "beast", "name": "donkey", "of": 4, "at": [5, 5, 0], "height_m": 1.2},
+    {"kind": "block", "name": "great gate", "at": [0, 12, 0], "size_m": [10, 1, 7]},              # no thing of the drawing, across its view
+    {"kind": "block", "name": "shed", "at": [0, -9, 0], "size_m": [4, 3, 3]},                      # behind the eye
+    {"kind": "bench", "name": "bench", "at": [1, 3, 0], "size_m": [1.5, 0.5, 0.5]},               # low: closes no view
+    {"kind": "rise", "_land": True, "at": [0, 15, 0], "size_m": [50, 50, 9]}]}
+said = WD.fit(plan, m, len(shows))
+hs, wl, dk = plan["parts"][0], plan["parts"][1], plan["parts"][2]
+check("the house is set where it was measured: ahead, 27 m north of the stage's middle, its own depth kept",
+      abs(hs["at"][0]) < 1.5 and abs(hs["at"][1] - hs["size_m"][1] / 2 - (30 - WD.EYE_BACK_M)) < 1.0 and hs["size_m"][1] >= 6 and hs.get("_measured"), hs)
+check("the wall the edges cut keeps the side the drawing shows, its written width beyond it, and is no lower than written",
+      abs(wl["at"][0] + wl["size_m"][0] / 2 - by["wall"]["x"][1]) < 0.01 and wl["size_m"][0] == 12 and wl["size_m"][2] >= 5.5, wl)
+check("the donkey is moved to its place, its height its kind's own", abs(dk["at"][1] - (8 - WD.EYE_BACK_M)) < 1.0 and dk["height_m"] == 1.2, dk)
+check("what was moved is said", any("house" in x for x in said), said)
+fl = WD.faults(plan, m, len(shows))
+check("a tall part the drawing does not show, across its open view, is a fault that names it; nothing else is",
+      len(fl) == 1 and fl[0].startswith("great gate: ") and "move it out of the view" in fl[0], fl)
+plan["parts"].append({"kind": "block", "name": "x", "of": 40, "at": [0, -9, 0], "size_m": [1, 1, 1]})
+check("an \"of\" that names no line is a fault", any(x.startswith('x: "of" is 40') for x in WD.faults(plan, m, len(shows))))
+late = {"parts": [{"kind": "tree", "name": "olive", "of": 5, "at": [0.5, 6, 0], "height_m": 6}]}      # of an unmeasured line
+check("a part of an unmeasured line set nearer than the drawing's view is open is told how far off it stands",
+      [x[:7] for x in WD.faults(late, m, len(shows))] == ["olive: "] and "no nearer than that" in WD.faults(late, m, len(shows))[0], WD.faults(late, m, len(shows)))
+mid = {"parts": [{"kind": "tree", "name": "well tree", "of": 4, "at": [5, 5, 0], "height_m": 3}]}
+m2 = dict(m, things=[dict(t, y=[-0.5, 0.5], x=[-0.5, 0.5]) if t["line"] == 3 else t for t in m["things"]])
+check("a thing measured in the people's own middle is left where it was written", WD.fit(mid, m2, len(shows)) == [] and mid["parts"][0]["at"][:2] == [5, 5], mid)
+sys.path.insert(0, str(HERE.parent / "assets" / "scenes"))
+import world_land as WL         # noqa: E402
+far = WL.far_as_drawn([{"kind": "building", "name": "church", "at": [0, 30, 0], "_measured": True},
+                       {"kind": "building", "name": "church", "at": [0, 30, 0]}], {"shows": ["Church; 1; far; 20 m; stone"]}, 7.0)
+check("a measured part is not sent out to the far ring; an unmeasured one of a far line still is",
+      far[0]["at"][1] == 30 and far[1]["at"][1] > 30, far)
+check("no measure: nothing is moved and nothing faulted", WD.fit({"parts": [dict(hs)]}, {}, 6) == [] and WD.faults({"parts": [dict(hs)]}, {}, 6) == [])
+sys.exit(print("all passed") if not fails else f"{len(fails)} failed")

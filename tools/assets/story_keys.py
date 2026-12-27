@@ -1067,6 +1067,7 @@ FLAT_DRAWN_WORDS = ("The very {kind} that lies on the floor in the reference pic
 FLAT_FROM_CUT = False
 FLAT_K = 0.25
 FLAT_SEEN_K = (0.5, 2.0)   # a flat thing's measured size kept within this much of its kind's
+MEASURED_REV = 1           # raised when a place in the open's drawing is measured another way (sheet_measured)
 DEPTH_REV = 3              # 1: the back wall where the far points pile up, not past an open doorway; 3: the front wall before the nearest seen floor (12-13)
 
 
@@ -1636,6 +1637,46 @@ class Story:
         f = self.book / "mood.txt"
         return " ".join(f.read_text().split())[:400] if f.exists() else ""
 
+    def sheet_measured(self, place, sp: dict, sheet):
+        """A place in the open's drawing measured before its world is written (12-27): where each thing its reading
+        lists stands (scenes/concept.py --shown boxes them, img3d/concept_depth.py --shown measures them by the
+        depth model) and how far its view is open, into world_sheet_measured.json, which the plan's writer is
+        given and held to (scenes/world_drawn.py). The writer placed every building, wall and tree by the lines'
+        words ("near left", "middle distance") alone: a street drawn open to far hills had a wall built across it.
+        Measured once a drawing; -> the file, or None for a room, or when the drawing could not be measured (its
+        world is then written from its lines as before)."""
+        if str(sp.get("kind") or "") != "outdoors":
+            return None
+        d = self.d(place)
+        png, out, boxes = d / "world_sheet.png", d / "world_sheet_measured.json", d / "world_sheet_shown.json"
+        if not png.exists():
+            return None
+        import concept as _CO_
+        mark = _CO_.picture_mark(png)
+        try:
+            kept = json.loads(out.read_text())
+            if kept.get("picture") == mark and kept.get("rev") == MEASURED_REV:
+                return out
+        except (OSError, ValueError):
+            pass
+        out.unlink(missing_ok=True)
+        slug = self.places[place]["slug"]
+        seeing("choose", f"shown_{slug}", d / "world_sheet_measured.log",
+               [VENV_PY, HERE / "scenes" / "concept.py", "--shown", png, sheet, boxes])
+        if boxes.exists():
+            line(C.IMAGE_STATION, "shape", f"sheet_measured_{slug}", d / "world_sheet_measured.log",
+                 [os.environ.get("ASSETS_SHELL_PY") or PY, HERE / "img3d" / "concept_depth.py", "--shown", png, boxes, out])
+        try:
+            got = json.loads(out.read_text())
+        except (OSError, ValueError):
+            log(f"{place}: its drawing could not be measured (world_sheet_measured.log); its world is written from "
+                f"what the drawing was read to show")
+            return None
+        out.write_text(json.dumps(dict(got, picture=mark, rev=MEASURED_REV), indent=1))
+        log(f"{place}: its drawing measured: {len(got.get('things') or [])} thing(s) stand where it has them, "
+            f"{len(got.get('parts') or [])} are parts of another")
+        return out
+
     def world_plan(self, place) -> bool:
         """A place, in the open or indoors, is built as a solid world by default (indoors its shell is the world's
         own "room", seen through its open side): its plan (the big things of the place and round
@@ -1651,11 +1692,14 @@ class Story:
             return False
         tod = self.place_time(place)
         sheet = self.world_sheet(place, sp, tod)
+        shown = self.sheet_measured(place, sp, sheet) if sheet else None
         rc = llm(f"world_{self.places[place]['slug']}", d / "world_plan.log", [[
             PY, HERE / "scenes" / "world_plan.py", d / "place_spec.json", tmp, "--cache", d / "cache"]
             + (["--time", tod] if tod else [])
             # (the place's own drawing, read: the world is that drawing built)
             + (["--concept", sheet] if sheet else [])
+            # (... and, of a place in the open, measured: each thing set down where the drawing has it)
+            + (["--shown", shown] if shown else [])
             # (the feeling the film's maker asked for in its places: `bookcaster mood`)
             + (["--mood", self.mood()] if self.mood() else []) + self.period_args()])
         if rc or not tmp.exists():
