@@ -1591,6 +1591,12 @@ def crowd_line(spec: dict) -> str:
     """The place's unnamed people in words: those the story's passage has there (the spec's "crowd") and those the
     director's set sheet adds, each group once. (A ball's sheet named its musicians and servants and left out the
     guests: the room was drawn all but empty, 11-26.)"""
+    if spec.get("_crowd_size") == "none":
+        # (the story has nobody there but the people it names, place_spec.crowd_size: the set sheet's own crowd line
+        # is then those people said again. A hillside with "two men in coarse brown wool, two white-robed men
+        # beside them", the scene's own cast, was built with six strangers standing on it and its keys were told
+        # to draw them behind the cast, 12-27)
+        return ""
     out = []
     for src in (spec.get("_crowd_who"), spec.get("crowd"), spec.get("_director_crowd")):
         for t in re.split(r";", str(src or "")):
@@ -1742,7 +1748,10 @@ def world_stage(out: dict, spec: dict, library) -> dict:
 # the place's own pieces are (places/pieces.py), and stands where the plan has it. Until its model is in the
 # library its plain solid stands for it, and a build makes only a few new ones: a set gains detail build by build
 # and is usable at every one.
-PROP_KINDS = ("block", "barrel", "bench", "table", "jars", "cart", "stack", "sheaf", "beast", "building")
+PROP_KINDS = ("block", "barrel", "bench", "table", "jars", "cart", "stack", "sheaf", "beast", "building", "tree")
+# (a single tree by the stage is a thing like any other there: left the plan's stand-in, a few smooth green balls on
+# a trunk, it stood so among the things made from the drawing, and was painted so in the keys, 12-27. A wood, an
+# orchard, "trees", far off and many, stays the plan's)
 # ... a building only where the place's drawing shows it: made from its own picture cut from the drawing, or kept the
 # plan's plain walls and roof (12-13: two drawn stone huts stood pink boxes)
 DRAWN_ONLY_KINDS = ("building",)
@@ -3119,7 +3128,15 @@ def plan_less_drawn(plan: dict, depth: dict | None, sources: dict | None) -> dic
                         str(name or "").lower(), 1)[0]
         w = [x for x in re.findall(r"[a-z]+", said) if x not in WHERE_WORDS]
         return bool(w and ROOM_OWN_WORDS.fullmatch(w[-1]))
-    parts = [p for p in plan.get("parts") or [] if p.get("kind") not in DRAWN_STANDS_FOR or own(p.get("name"))]
+    st = plan.get("stage_m") or [0, 0, 0]
+
+    def far(p) -> bool:
+        # (a tree well off the stage is the land's, not one of the things the drawing lists: it stays)
+        at = p.get("at")
+        return p.get("kind") == "tree" and isinstance(at, list) and len(at) >= 2 and \
+            max(abs(at[0]) - float(st[0]) / 2, abs(at[1]) - float(st[1]) / 2) > PROP_NEAR_M
+    parts = [p for p in plan.get("parts") or []
+             if p.get("kind") not in DRAWN_STANDS_FOR or own(p.get("name")) or far(p)]
     return dict(plan, parts=parts)
 
 

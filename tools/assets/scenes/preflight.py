@@ -50,7 +50,10 @@ def words_why(set_dir, things: list) -> list:
             out.append(f"the set's words say what is absent ({len(gone)} sentence(s)): \"{gone[0][:80]}\"")
     except (OSError, ValueError, ImportError):
         pass
+    # (a made piece nobody named goes by its look's own first words, setfacts.things: only one with no look either
+    # has no name)
     kinds = [t for t in things if t.get("kind") in ("fixture", "prop") and not t.get("called")
+             and not str(t.get("look") or "").strip()
              and re.sub(r"[ _]\w?\d+$", "", str(t.get("name") or "").replace("_", " ")).strip() in KIND_NAMES]
     if kinds:
         out.append(f"{len(kinds)} piece(s) of the set have no name of their own and would be drawn as "

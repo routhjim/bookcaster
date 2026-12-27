@@ -173,7 +173,9 @@ def things(set_dir) -> list:
             lead = re.split(r"[;,]", str(t.get("look") or ""), maxsplit=1)[0].strip()
             # (a made piece nobody named goes by its look's own first words, place_layout's rule: "the work piece
             # (work piece; bust of ...)" told the drawing of no bust, 12-26)
-            called = t.get("called") or (lead if n in ("landmark", "work piece") else None)
+            # (whatever its number: "work_piece_s12", a thing found in the place's drawing, went by "the work piece s12")
+            bare = re.sub(r"[ _]\w?\d+$", "", t["name"].replace("_", " ")).strip()
+            called = t.get("called") or (lead if bare in ("landmark", "work piece") else None)
             if called:                    # what the story calls it, not its kind's name ("the landmark (landmark; ...)")
                 n = called
                 own = "; ".join(x for x in (t.get("short"), t.get("look"))
