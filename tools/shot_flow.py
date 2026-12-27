@@ -2449,6 +2449,34 @@ def _twice_faults(shots: list) -> list:
     return out
 
 
+SAME_RUN = 3                     # this many shots running of one picture in one framing is one still held too long
+
+
+def _held_faults(shots: list) -> list:
+    """The same picture in the same framing, shot after shot. (12-27: a chapter opened on five shots of three people
+    standing as they were, each "wide": its first 22 s were one picture four times, with a cutaway between. Who is
+    there and how they stand may well stay as it is; how the camera sees them does not.)"""
+    out, run = [], []
+
+    def close_(run_):
+        if len(run_) >= SAME_RUN:
+            out.append(f"shots {run_[0]} to {run_[-1]} are one picture {len(run_)} times running (the same people in "
+                       f"the same spots, the same framing): the people may stay as they are, but give each of these "
+                       f"shots another \"framing\" than the one before it, or show only one or two of the people "
+                       f"there, or cut to what the words tell of")
+    key = None
+    for i, s in enumerate(shots, 1):
+        k = None if s.get("kind") == "talk" or not s.get("picture") else (
+            RG.place_key(s.get("place") or ""), str(s.get("framing") or ""), str(s.get("picture")).strip().lower())
+        if k is not None and k == key:
+            run.append(i)
+        else:
+            close_(run)
+            run, key = [i], k
+    close_(run)
+    return out
+
+
 def _hands_faults(shots: list) -> list:
     """EMPTY HANDS, counted over a song's passage: of its shots that show people, at most half have a thing in
     anyone's hand. (12-25: under the rule alone a song's plan had a lantern or a mug in a hand in 40 of its 62 shots,
@@ -3268,7 +3296,7 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
             a["shots"] = [x for x in a["shots"] if isinstance(x, dict)]
             _talk_voices(a["shots"], sec, quotes, cast)
             ends_ = boundary_runs(a["shots"], *edge)
-            faults = _shot_faults(a, cast, sec, quotes, RGB.places() + [home] + others) + _twice_faults(a["shots"]) + _repeats(a, pics_before, pics_scene) + (
+            faults = _shot_faults(a, cast, sec, quotes, RGB.places() + [home] + others) + _twice_faults(a["shots"]) + _held_faults(a["shots"]) + _repeats(a, pics_before, pics_scene) + (
                 _song_faults(a["shots"], sec) + _song_repeats(a["shots"], song_shown, a["_said"]) if song else []) + [
                 f"shot {i} is at {x.get('place')}: this scene is at {home}" + (f" and may cut to {', '.join(others)}"
                                                                                if others else "")
