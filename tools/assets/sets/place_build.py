@@ -1762,6 +1762,41 @@ DRAWN_ONLY_KINDS = ("building",)
 MADE_KINDS = ("building", "block", "steps", "arcade", "tent")
 
 
+PART_INSIDE = 0.7           # a piece's box this much inside a made structure's box ...
+PART_AREA = 0.25            # ... and no more than this share of it is a part of that structure
+
+
+def parts_of_made(pieces: list, boxes: dict | None, named: dict | None = None) -> tuple:
+    """(the pieces, the named places) without the pieces that are parts of a structure made to order from the
+    drawing: a piece whose own box in the drawing lies inside that structure's cut (PART_INSIDE of it, and no more
+    than PART_AREA of the cut) is in the structure's model already, and is not made a second time; a place named
+    for it is the structure's. A temple's doors, a piece of the story, were drawn in its front wall: the temple was
+    made whole from its cut, doors and all, and the doors were made again, 6 m high, and stood in the street
+    (12-27)."""
+    made = [(q["id"], q["_box"]) for q in pieces if q.get("_drawn_at") and isinstance(q.get("_box"), list)
+            and len(q["_box"]) == 4 and q.get("source")]
+    if not made or not boxes:
+        return pieces, named
+    area = lambda b: max(1e-9, (b[2] - b[0]) * (b[3] - b[1]))          # noqa: E731
+
+    def inside(b, m):
+        return max(0.0, min(b[2], m[2]) - max(b[0], m[0])) * max(0.0, min(b[3], m[3]) - max(b[1], m[1])) / area(b)
+    of = {}
+    for p in pieces:
+        b = (boxes or {}).get(p.get("id"))
+        if p.get("_drawn_at") or p.get("kind") in ("bystander", "terrain") or not (isinstance(b, list) and len(b) == 4):
+            continue
+        host = next((mid for mid, mb in made if inside(b, mb) >= PART_INSIDE and area(b) <= PART_AREA * area(mb)), None)
+        if host:
+            of[p["id"]] = host
+    if not of:
+        return pieces, named
+    print("part of a made structure, in its model already, not made again: "
+          + ", ".join(f"{k} (of {v})" for k, v in sorted(of.items())), file=sys.stderr)
+    return ([p for p in pieces if p.get("id") not in of],
+            {ph: of.get(v, v) for ph, v in named.items()} if isinstance(named, dict) else named)
+
+
 def made_to_order(p: dict) -> bool:
     """Is this part of a world one its drawing was measured to show, to be made from its own cut of the drawing?"""
     b = p.get("_box")
@@ -4855,6 +4890,10 @@ def with_world(sp: dict, plan: dict, sources=None, depth: dict | None = None, fi
                             if len(spots[p["id"]].get("size_m") or []) == 3 and not p.get("_seen_size_m") else {}))
                     if p.get("id") in spots and p.get("kind") != "terrain" else p
                     for p in sp.get("pieces") or [] if p.get("kind") != "terrain"] + props
+    # (a piece the drawing shows as part of a structure made whole from its cut is in that model already)
+    sp["pieces"], nmd = parts_of_made(sp["pieces"], sp.get("_cut_boxes"), sp.get("named_places"))
+    if nmd is not None:
+        sp["named_places"] = nmd
     if measured:
         # (where the drawing has it, as big: over the plan's spot; the plan's spot follows it)
         # (but for a thing set down by the drawing's own measure already, world_props "_drawn_at": the room's

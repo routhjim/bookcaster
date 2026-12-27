@@ -1,0 +1,34 @@
+"""A piece the drawing shows as part of a structure made whole from its cut is not made a second time (12-27): a
+temple's doors, drawn in its front wall, were made again 6 m high and stood in the street."""
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "assets" / "sets"))
+import place_build as PB        # noqa: E402
+
+fails = []
+
+
+def check(name, ok, why=""):
+    print(("PASS " if ok else "FAIL ") + name, why if not ok else "")
+    if not ok:
+        fails.append(name)
+
+
+hall = {"id": "w4", "kind": "work_piece", "_drawn_at": True, "_box": [0.0, 0.0, 0.4, 0.7], "source": "cut.png"}
+door = {"id": "p1", "kind": "landmark", "look": "tall doors"}
+cart = {"id": "p2", "kind": "cart"}
+man = {"id": "b1", "kind": "bystander"}
+boxes = {"p1": [0.09, 0.06, 0.17, 0.43], "p2": [0.3, 0.55, 0.5, 0.75], "b1": [0.1, 0.1, 0.12, 0.2]}
+ps, nm = PB.parts_of_made([hall, door, cart, man], boxes, {"at the temple doors": "p1", "by the cart": "p2"})
+check("the doors drawn in the hall's wall are not made again; a place named for them is the hall's",
+      [p["id"] for p in ps] == ["w4", "p2", "b1"] and nm == {"at the temple doors": "w4", "by the cart": "p2"}, (ps, nm))
+check("a thing only partly before the hall, and a person, stay", any(p["id"] == "p2" for p in ps) and any(p["id"] == "b1" for p in ps))
+ps2, _ = PB.parts_of_made([dict(hall, source=None), door], boxes, {})
+check("a structure with no cut to be made from is no host: the piece is made as before", [p["id"] for p in ps2] == ["w4", "p1"])
+ps3, _ = PB.parts_of_made([hall, dict(door)], {"p1": [0.0, 0.0, 0.38, 0.7]}, {})
+check("a piece as big as the structure's own cut is no part of it", len(ps3) == 2)
+ps4, nm4 = PB.parts_of_made([door, cart], boxes, {"x": "p1"})
+check("no made structure: nothing changes", len(ps4) == 2 and nm4 == {"x": "p1"})
+sys.exit(print("all passed") if not fails else f"{len(fails)} failed")
