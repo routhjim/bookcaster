@@ -197,10 +197,14 @@ class Asker:
             body["strata_prefix"] = {"message": 0, "chars": n}
         req = Request(self.url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         with urlopen(req, timeout=600) as r:
-            txt = json.loads(r.read())["choices"][0]["message"]["content"].strip()
+            got = json.loads(r.read())["choices"][0]
+            txt = got["message"]["content"].strip()
+            # (an answer cut off at its limit is not kept: kept, every later run was handed the cut one again)
+            whole = got.get("finish_reason") != "length"
         self.calls += 1
-        self.cache.mkdir(parents=True, exist_ok=True)
-        f.write_text(txt)
+        if whole:
+            self.cache.mkdir(parents=True, exist_ok=True)
+            f.write_text(txt)
         return txt
 
     def choose(self, prompt: str, options: list) -> str:

@@ -51,9 +51,13 @@ def ask(url: str, text: str, cache: Path) -> str:
             "max_tokens": 1200, "chat_template_kwargs": {"enable_thinking": False}}
     req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=900) as r:
-        txt = json.loads(r.read())["choices"][0]["message"]["content"].strip()
-    cache.mkdir(parents=True, exist_ok=True)
-    fp.write_text(txt)
+        got = json.loads(r.read())["choices"][0]
+        txt = got["message"]["content"].strip()
+        # (an answer cut off at its limit is not kept: kept, every later run was handed the cut one again)
+        whole = got.get("finish_reason") != "length"
+    if whole:
+        cache.mkdir(parents=True, exist_ok=True)
+        fp.write_text(txt)
     return txt
 
 

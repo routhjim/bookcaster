@@ -1563,6 +1563,12 @@ class Story:
         lying = list(dict.fromkeys(str(p.get("at")) for i in self.shots_of(place) for p in self.plan[i][0].get("people") or []
                                    if p.get("at") and lying_pose(p.get("pose"))))
         sp = json.loads((d / "place_spec.json").read_text())
+        if not sp.get("kind"):
+            # (no plan of the place came back at all: nothing can be built from it, and going on cost an hour and a
+            #  half of drawing and pieces before the set builder said so, 12-27)
+            log(f"{place}: no plan of the place came back ({'; '.join(sp.get('_faults') or ['no kind of place'])}); "
+                f"the place stops here")
+            return False
         sp["_lying_phrases"] = lying
         kept = keep_looks(before, sp)
         if kept:

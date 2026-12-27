@@ -33,6 +33,18 @@ ANSWER_S = 5.0                                  # how long the desktop may take 
 IDLE_S = float(os.environ.get("LLM_IDLE_S", "120"))
 NANO_PORT = int(os.environ.get("NANO_PORT", "18205"))
 NANO_CONTEXT = 262144
+# NemoChonk thinks before it answers whatever a request says, and its thinking is counted in the request's
+# max_tokens: left to itself it took three quarters of every limit, and a long JSON answer came back cut off in the
+# middle (12-27: a room's plan cut three times running, its set never built). So its thinking has a budget of its
+# own, and a request's limit is raised by that budget and the engine's grace for closing a thought at a sentence's
+# end: what the caller asked for is then the room of the answer alone.
+NANO_THINK = int(os.environ.get("NANO_THINK", "2048"))
+NANO_THINK_GRACE = 512
+
+
+def nano_room(asked: int) -> int:
+    """The limit given to NemoChonk for an answer of `asked` tokens: the answer's room, over its thinking's."""
+    return min(int(asked) + NANO_THINK + NANO_THINK_GRACE + 8, NANO_CONTEXT // 2)
 NEED_GB = int(os.environ.get("NANO_NEED_GB", "62"))
 CARD_FREE_GB = 20
 ENGINE = Path(os.environ.get("NANO_ENGINE", H / "maya-eval" / "project-maya-harness"))
@@ -115,6 +127,7 @@ class Nano:
                 "tokenizer": str(MODEL / "maya-nemochonk" / "tokenizer"),
                 "chat_template": str(MODEL / "maya-nemochonk" / "tokenizer" / "chat_template.jinja"),
                 "model_name": "nemochonk-nano", "port": NANO_PORT, "reasoning_effort": "medium",
+                "thinking_budget": NANO_THINK,
                 "sampling": {"temperature": 1.0, "top_p": 1.0, "min_p": 0.005},
                 "lib_dirs": [str(H / "dev-nvme/therock_moved/therock/7.14.1-multi/lib")],
                 "log": str(LOGS / "engine.log"),
@@ -277,9 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                 except (OSError, http.client.HTTPException) as e:
                     desktop.lost(f"{e.__class__.__name__}: {e}")
         if body.get("max_tokens"):
-            # (it thinks a few words even when told not to: room for them, or a short answer has none left)
-            quiet = (body.get("chat_template_kwargs") or {}).get("enable_thinking") is False
-            body["max_tokens"] = min(int(body["max_tokens"]) + 512 * quiet, NANO_CONTEXT // 2)
+            body["max_tokens"] = nano_room(body["max_tokens"])      # (the answer's room, over its thinking's)
         try:
             with nano:
                 c = http.client.HTTPConnection("127.0.0.1", NANO_PORT, timeout=3600)

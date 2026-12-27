@@ -347,18 +347,35 @@ def usual_missing(spec: dict) -> list:
         return []
 
 
+def _kept(text: str, cache: Path) -> Path:
+    return cache / f"{hashlib.sha256(f'place_spec/1\n{SEED}\n{text}'.encode()).hexdigest()[:24]}.txt"
+
+
+def ask_read(url: str, text: str, cache: Path):
+    """The model's answer to `text` as its object, None when it does not read. A kept answer that does not read
+    (one cut off midway, kept by an earlier run) is asked again, once, not handed out for ever."""
+    got = parse(ask(url, text, cache))
+    if got is None and _kept(text, cache).exists():
+        _kept(text, cache).unlink()
+        got = parse(ask(url, text, cache))
+    return got
+
+
 def ask(url: str, text: str, cache: Path) -> str:
-    key = hashlib.sha256(f"place_spec/1\n{SEED}\n{text}".encode()).hexdigest()[:24]
-    fp = cache / f"{key}.txt"
+    fp = _kept(text, cache)
     if fp.exists():
         return fp.read_text()
     body = {"model": "default", "messages": [{"role": "user", "content": text}], "temperature": 0.0, "seed": SEED,
             "max_tokens": 2500, "chat_template_kwargs": {"enable_thinking": False}}
     req = Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
     with urlopen(req, timeout=900) as r:
-        txt = json.loads(r.read())["choices"][0]["message"]["content"].strip()
-    cache.mkdir(parents=True, exist_ok=True)
-    fp.write_text(txt)
+        got = json.loads(r.read())["choices"][0]
+        txt = got["message"]["content"].strip()
+        # (an answer cut off at its limit is not kept: kept, every later run was handed the cut one again)
+        whole = got.get("finish_reason") != "length"
+    if whole:
+        cache.mkdir(parents=True, exist_ok=True)
+        fp.write_text(txt)
     return txt
 
 
@@ -391,7 +408,7 @@ def views(plan: dict, ids: list, place: str, outside: str, url: str, cache: Path
     base = VIEWS_ASK.format(place=place, outside=outside, most=VIEWS_MOST, shots=lines)
     text = base
     for n in range(2):
-        got = parse(ask(url, text, cache))
+        got = ask_read(url, text, cache)
         bad, many = [], False
         if not isinstance(got, dict):
             bad.append("the answer was not one JSON object")
@@ -923,7 +940,7 @@ def write(plan: dict, all_ids: list, timeline: list, place: str, url: str, cache
     text, spec, faults, asks, advised = base, None, ["no answer"], 0, False
     while asks < MAX_ASKS:
         asks += 1
-        spec = parse(ask(url, text, cache))
+        spec = ask_read(url, text, cache)
         faults = validate(spec, phr)
         if not faults:
             faults = loose(spec, acts, url, cache)
