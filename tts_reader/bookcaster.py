@@ -1865,6 +1865,20 @@ def _set_status(book: Path, **kw) -> None:
     _update_status(book, upd)
 
 
+def desktop_down(book) -> bool:
+    """A job whose desktop language model (BOOKCASTER_DIRECTOR_URL) does not answer says so as its first problem:
+    the box's own model plans and looks in its place, loaded step by step on a card the sets need, and the job
+    takes hours longer (12-27: three jobs ran so through a night before anyone saw). True when it is down."""
+    if not DIRECTOR_URL:
+        return False
+    from . import animate
+    if animate.desktop_answers():
+        return False
+    degrade(book, f"the desktop's language model ({DIRECTOR_URL.split('/v1/')[0]}) does not answer: this box's own "
+                  f"model plans in its place, and the job will take hours longer")
+    return True
+
+
 def degrade(book, text: str) -> None:
     """Record that the running job did something worse than asked (no music, no effects, a fallback, a video not
     sent to Jellyfin): in work/job.log and job.json "problems", so it ends "done with problems" listing it, never
@@ -1981,6 +1995,7 @@ def run_job(book: Path, level: str = "music", music_only: bool = False, sfx: boo
         animate.igpu("strata", _logger(book))
     _set_status(book, state="running", step="reading the cast", chapters=len(files),
                 done=0, outputs=[], started=time.strftime("%Y-%m-%d %H:%M"), music=music)
+    desktop_down(book)
     vm = voice_map(book)
     common = ["--engine", "fish", "--voice-map", vm, "--emote", "--chapters", "off",
               "--llm-url", LLM_URL, "--llm-model", LLM_MODEL, "--bitrate", "192",
