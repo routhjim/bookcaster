@@ -32,8 +32,8 @@ with tempfile.TemporaryDirectory() as td:
     fake_run.dur = "5.04\n"
     MF.fight_clip_ok(Path(td) / "a.mp4")
 MF.subprocess.run, CH.vl_ask = real_run, real_ask
-check("short quiet clip sampled at 30% and 75% (0.7 s, 1.8 s)", asked[0] == ["0.7", "1.8"], asked)
-check("action clip still sampled at 1.5 / 3.0 / 4.5 s", asked[1] == ["1.5", "3.0", "4.5"], asked)
+check("short quiet clip sampled at 30% and 75% (0.7 s, 1.8 s)", asked[0] == ["0.0", "0.7", "1.8"], asked)   # (12-27: and its opening frame, for the head count)
+check("action clip still sampled at 1.5 / 3.0 / 4.5 s", asked[1] == ["0.0", "1.5", "3.0", "4.5"], asked)
 
 # as they land: quiet jobs go through the same judge, the faulted one's retake queued
 with tempfile.TemporaryDirectory() as d:

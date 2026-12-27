@@ -50,15 +50,15 @@ import tempfile  # noqa: E402
 
 with tempfile.TemporaryDirectory() as td:
     mp4 = Path(td) / "c.mp4"
-    counts = {"0.0": "6", "*": "6", "3.8": "9"}
+    counts = {"0.0": "6", "*": "6", "3.0": "9"}
     f = MF.fight_clip_ok(mp4, None)
-    check("a crowd's clip that gains people is faulted", f == ["9 people, not 7, at 3.8 s"])
+    check("a crowd's clip that gains people is faulted", f == ["9 people, not 7, at 3.0 s"])
     counts = {"0.0": "6", "*": "7"}
     check("a crowd counted one more or less is not", MF.fight_clip_ok(mp4, None) == [])
     counts = {"0.0": "2", "*": "2"}
     check("one person and a shadow, the same all through: no fault", MF.fight_clip_ok(mp4, 1) == [])
-    counts = {"0.0": "0", "*": "0", "2.8": "1"}
-    check("someone walking into a shot of no one is faulted", MF.fight_clip_ok(mp4, None) == ["1 people, not 0, at 2.8 s"])
+    counts = {"0.0": "0", "*": "0", "3.0": "1"}
+    check("someone walking into a shot of no one is faulted", MF.fight_clip_ok(mp4, None) == ["1 people, not 0, at 3.0 s"])
     counts = {"0.0": "3", "*": "3", "1.8": "4"}
     check("a fourth among three is faulted as before", MF.fight_clip_ok(mp4, 3) == ["4 people, not 3, at 1.8 s"])
 print("all passed" if ok else "FAILED")
