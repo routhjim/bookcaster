@@ -1549,7 +1549,10 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     # (a box of nearly the whole picture is no thing's: asked for "the picture" on the study's mantel, the desktop's
     # model boxed the drawing itself, 12-04)
     boxes = {k: b for k, b in boxes.items() if not b or (b[2] - b[0]) * (b[3] - b[1]) < WHOLE_SHARE}
-    things = drawn_things(Path(picture), ask, pieces, boxes)
+    # (a piece that came with its box is no thing to be found among the drawing's listed things: that list is of
+    # its small things, and a building asked for there was "none of them" and lost its box, 12-27)
+    things = drawn_things(Path(picture), ask, [p for p in pieces if p["id"] not in given], boxes)
+    boxes.update(given)
     # (a drawn thing that is no piece of the story's, and lies on no other drawn thing, is a thing of the place)
     own = [t for t in things if not t.get("of") and not t.get("on")
            and (t["box"][2] - t["box"][0]) * (t["box"][3] - t["box"][1]) >= THING_AREA_LEAST]

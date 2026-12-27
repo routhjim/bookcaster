@@ -243,4 +243,20 @@ check("a model whole from behind passes; one open at the back is to be made agai
       r["a"]["like"] and r["a"].get("whole") is True and not r["b"]["like"] and r["b"].get("whole") is False
       and "not whole from behind" in r["b"]["why"] and r["b"].get("look"), r)
 check("one with no still from behind is judged by its front as before", r["c"]["like"] and "whole" not in r["c"], r["c"])
+# ---- a piece that comes with its box is cut by it, and is not lost among the drawing's small things
+with tempfile.TemporaryDirectory() as td:
+    td = Path(td)
+    Image.new("RGB", (400, 200), "grey").save(td / "world_sheet.png")
+    spc = {"pieces": [{"id": "w2", "kind": "work_piece", "look": "stone building, tan stone", "_box": [0.5, 0.1, 0.9, 0.8]},
+                      {"id": "p1", "kind": "bench", "look": "bench, of wood"}]}
+    seen_ids = []
+    def none(items):
+        seen_ids.extend(it["id"] for it in items)
+        return {it["id"]: {k: "" for k in it["ask"]} for it in items}
+    cuts = CO.sheet_props(td / "world_sheet.png", spc, none, td / "cuts")
+    bj = json.loads((td / "cuts" / "boxes.json").read_text())
+    cut_there = "w2" in cuts and Path(cuts["w2"]).exists()
+check("it is cut from its own box, kept for the measure, and never asked for by name",
+      cut_there and bj["spec"].get("w2", {}).get("box") == [0.5, 0.1, 0.9, 0.8]
+      and "w2" not in bj.get("unseen", []) and "w2" not in seen_ids and "p1" in seen_ids, (cuts, bj.get("spec"), bj.get("unseen"), seen_ids[:6]))
 sys.exit(print("all passed") if not fails else f"{len(fails)} failed")
