@@ -248,7 +248,9 @@ MISSING_ASK = """Below is a chapter, then the people and creatures whose looks a
 Which INDIVIDUAL living people or creatures does the chapter single out (by name, or picked out on their own by their
 role) DOING or SAYING anything, however briefly, who are not in that list? Leave out anyone only spoken of,
 remembered or addressed. A group, a crew, a crowd or an unnamed member of one is never added: groups are drawn as a
-picture's crowd, many different people. For each one
+picture's crowd, many different people. The one exception: a few (two or three) whom the chapter counts out and who
+do or say something on their own, apart from any crowd, are each added as an individual, named by what they are and
+a number, each with a look of their own. For each one
 missing, write their look the way the listed ones are written (who they are, apparent age as a number, build, face,
 hair, clothing). {direction}Reply with ONLY JSON: {{"characters": {{"Name": "look"}}}}, or {{"characters": {{}}}}.
 
