@@ -54,7 +54,8 @@ RANGES = {"building": {"w": (2.5, 60), "d": (2.5, 80), "h": (2.2, 45)},
           "ship": {"length_m": (3, 120)}, "tree": {"height_m": (1.5, 40)}, "wall": {"height_m": (0.3, 8)},
           "fence": {"height_m": (0.5, 3)}, "fire": {"diameter_m": (0.4, 4)}, "flock": {"height_m": (0.2, 2.2)},
           "stack": {"diameter_m": (0.5, 12), "height_m": (0.4, 10)}, "sheaf": {"height_m": (0.4, 4)},
-          "beast": {"height_m": (0.2, 2.2)}, "jars": {"height_m": (0.2, 2)}, "town": {"rise_m": (0, 150)}}
+          "beast": {"height_m": (0.2, 2.2)}, "jars": {"height_m": (0.2, 2)}, "town": {"rise_m": (0, 150)},
+          "steps": {"w": (0.8, 60), "d": (0.5, 40), "h": (0.3, 20)}, "arcade": {"w": (1.2, 80), "d": (1.2, 80), "h": (2.0, 15)}}
 
 ASK = """You are laying out a film set as a SOLID 3D WORLD for the place "{place}" of a story.
 What the story says of the place: {words}
@@ -103,7 +104,13 @@ and may have "yaw_deg" (turned counter-clockwise seen from above):
   make it large enough to be seen from the stage: at least a third as wide as it is far away.
 - "deck": a flat floor people can stand on, its TOP at at's z. "size_m": [x, y], "material", "rail_m" (height of a
   rail or low wall round it, 0 for none), "rail_open": the sides without it, of "north", "south", "east", "west".
-- "block": any plain solid (a wall, a cabin, a quay, a rock, steps). "size_m": [x, y, z], "material".
+- "block": any plain solid (a wall, a cabin, a quay, a rock). "size_m": [x, y, z], "material".
+- "steps": a flight of steps people climb. "size_m": [width, depth, height], "up": the side it rises toward ("north",
+  "south", "east" or "west"), "material". Never a "block".
+- "arcade": a roof on posts with open sides, people walking under it (a colonnade, a porch, a roofed walkway, a
+  market shelter). "size_m": [x, y, height to the eaves], "posts": how many along each long side, "back": the one
+  side closed by a wall ("north", "south", "east" or "west"; leave it out when all sides are open), "material",
+  "roof_material". Never a "block" or a "building": those are solid.
 - "building": a house, a shed, a hall, a tower. "size_m": [width x, depth y, height to the eaves], "roof": "gable" or
   "flat", "pitch_deg", "ridge": "x" or "y", "wall": material, "roof_material", "windows": {{"rows", "cols", "lit":
   the share of windows with light in them, 0 to 1, "sides": [...]}}, "door_side".
@@ -426,6 +433,7 @@ def faults(plan, spec: dict) -> list:
             if m and m not in WP.MATERIALS:
                 f.append(f'{n}: unknown material "{m}"')
         need = {"deck": ("size_m",), "room": ("size_m",), "stalls": ("from", "to"), "block": ("size_m",), "building": ("size_m",), "hill": ("size_m",),
+                "steps": ("size_m",), "arcade": ("size_m",),
                 "garland": ("from", "to"), "wall": ("from", "to"), "fence": ("from", "to"),
                 "trees": ("area", "count"), "rocks": ("area", "count"), "flock": ("area", "count"),
                 "hull": ("length_m", "beam_m"), "mast": ("height_m",), "pole": ("to",), "lights": ("from", "to"),
@@ -449,7 +457,7 @@ def faults(plan, spec: dict) -> list:
             elif not (_num(v) and v > 0):
                 f.append(f'{n}: "{key}" must be a positive number')
         rg = RANGES.get(k) or {}
-        vals = dict(zip(("w", "d", "h"), p.get("size_m") or [])) if k in ("building", "room") else p
+        vals = dict(zip(("w", "d", "h"), p.get("size_m") or [])) if k in ("building", "room", "steps", "arcade") else p
         for key, (lo, hi) in rg.items():
             v = vals.get(key)
             if isinstance(v, list) and v and all(_num(x) for x in v):       # (a [least, most] of many at once)
@@ -968,7 +976,7 @@ SETTLE_STEP_M = 0.2        # a thing in the people's middle is moved out by step
 SETTLE_MOST_M = 3.0        # ... no farther than this
 SPOT_IN_M = 0.3            # a spot written off the stage stands this far inside its edge
 STANDS_ALONE = ("block", "stack", "sheaf", "beast", "barrel", "bench", "table", "jars", "cart", "rock", "tree", "fire",
-                "tent", "lamp", "building", "ship", "hull", "mast")     # the kinds that stand at one "at" and can be moved
+                "tent", "lamp", "building", "ship", "hull", "mast", "steps", "arcade")     # the kinds that stand at one "at" and can be moved
 # as they are (a ship: its rail 0.1 m inside the people's middle, it was asked about three times and then left out,
 # and a harbour stood with no ship and no sea, 12-13)
 
@@ -1243,7 +1251,7 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             if drawn and isinstance(plan.get("parts"), list):      # (the land's rises stand for every hill)
                 plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
             if meas and isinstance(plan.get("parts"), list):       # (each measured thing where the drawing has it)
-                for d in WD.fit(plan, meas, n_lines):
+                for d in WD.fit(plan, meas, n_lines, RANGES):
                     log(f"world plan: {d}")
         fl = faults(plan, spec)
         if meas and isinstance(plan, dict) and isinstance(plan.get("parts"), list) and not fl:
@@ -1276,7 +1284,7 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
         if drawn and isinstance(plan.get("parts"), list):
             plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
         if meas and isinstance(plan.get("parts"), list):
-            WD.fit(plan, meas, n_lines)
+            WD.fit(plan, meas, n_lines, RANGES)
         fl = faults(plan, spec) or (WD.faults(plan, meas, n_lines) if meas else [])
         log(f"world plan: built from the answer that was cut off ({len(plan['parts'])} parts)")
         if not fl:

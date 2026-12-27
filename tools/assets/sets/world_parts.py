@@ -1071,6 +1071,68 @@ def tent(o, p):
                  "wall": m, "roof_material": m})
 
 
+STEP_RISE_M = 0.2           # a step's rise
+STEPS_MOST = 14             # ... a tall flight is built in at most this many (the draw step finishes each as a step)
+UPS = {"north": (0.0, 1.0), "south": (0.0, -1.0), "east": (1.0, 0.0), "west": (-1.0, 0.0)}
+
+
+def steps(o, p):
+    """A flight of steps people climb: "size_m": [width, depth, height], rising toward "up" ("north", "south",
+    "east" or "west" before its "yaw_deg"; its width lies across that), "material". Built step on step, not as one
+    block (12-27: a temple's wide stair, the only kind for it a "block", stood as a plain stone box before its
+    door)."""
+    f, yaw = _local(p)
+    w, d, h = p["size_m"]
+    m = p.get("material", "stone")
+    ux, uy = UPS.get(str(p.get("up") or "north"), UPS["north"])
+    k = max(2, min(STEPS_MOST, int(round(h / STEP_RISE_M))))
+    for i in range(k):
+        ln = d * (k - i) / k                           # this course: from its own front to the flight's back
+        c = d / 2 - ln / 2                             # ... its middle, along the way up
+        size = [w, ln, h / k] if ux == 0 else [ln, w, h / k]
+        o.box(p["name"], f(ux * c, uy * c, h * i / k), size, m, yaw, solid=False)
+    a = _at(p)
+    o.solids.append([round(a[0], 3), round(a[1], 3), round((w if ux == 0 else d) / 2, 3), round((d if ux == 0 else w) / 2, 3),
+                     round(a[2], 3), round(a[2] + h, 3), round(yaw % 360, 2)])
+
+
+ARCADE_POST_M = 0.35        # a post's thickness, where the plan gives none
+ARCADE_BAY_M = 3.0          # ... and how far apart posts stand, where it gives no count
+
+
+def arcade(o, p):
+    """A roof on posts with open sides, people walking under it (a colonnade, a porch, a roofed walkway, a market
+    shelter, a lychgate): "size_m": [x, y, height to the eaves], "posts": how many along each long side,
+    "post_m": their thickness, "back": the one side closed by a wall ("north", "south", "east", "west"; none when
+    left out), "material" (posts and wall), "roof_material". A flat roof slab on beams. The only kinds for one were
+    a "block" and a "building": a walkway open between its pillars stood as a solid stone wall (12-27)."""
+    f, yaw = _local(p)
+    w, d, h = p["size_m"]
+    n = p["name"]
+    m, rm = p.get("material", "stone"), p.get("roof_material", "tile")
+    t = float(p.get("post_m") or ARCADE_POST_M)
+    along_x = w >= d
+    run, span = (w, d) if along_x else (d, w)
+    k = max(2, int(p.get("posts") or round(run / ARCADE_BAY_M) + 1))
+    back = str(p.get("back") or "")
+    a = _at(p)
+    for side, sgn in (("south" if along_x else "west", -1), ("north" if along_x else "east", 1)):
+        e = sgn * (span / 2 - t / 2)
+        if side == back:                               # the closed side: a wall its whole length
+            c, size = ((0, e), [run, t, h]) if along_x else ((e, 0), [t, run, h])
+            o.box(f"{n}_wall", f(c[0], c[1], 0), size, m, yaw)
+            continue
+        for i in range(k):
+            u = -run / 2 + t / 2 + (run - t) * i / (k - 1)
+            x, y = (u, e) if along_x else (e, u)
+            o.pole(f"{n}_post", f(x, y, 0), f(x, y, h), t, m)
+            q = f(x, y, 0)
+            o.solids.append([round(q[0], 3), round(q[1], 3), t / 2, t / 2, round(a[2], 3), round(a[2] + h, 3), 0.0])
+        c, size = ((0, e), [run, t, 0.25]) if along_x else ((e, 0), [t, run, 0.25])
+        o.box(f"{n}_beam", f(c[0], c[1], h - 0.25), size, "timber", yaw, solid=False)
+    o.box(f"{n}_roof", f(0, 0, h), [w + 0.5, d + 0.5, 0.22], rm, yaw, solid=False)
+
+
 def stack(o, p):
     """A heap standing on the ground (hay, straw, sacks, nets): a rounded body drawn up to a blunt point."""
     c = _at(p)
@@ -1664,7 +1726,8 @@ KINDS = {"ship": ship, "row": row, "bench": bench, "table": table, "barrel": bar
          "star": star, "lantern": lantern, "block": block, "deck": deck, "building": building, "hull": hull, "mast": mast, "pole": pole, "lamp": lamp,
          "lights": lights, "hill": hill, "tree": tree, "trees": trees, "rock": rock, "rocks": rocks, "wall": wall,
          "fence": fence, "fire": fire, "tent": tent, "stack": stack, "flock": flock, "stars": stars,
-         "room": room, "stalls": stalls, "beast": beast, "town": town, "sheaf": sheaf, "cart": cart, "jars": jars, "rise": rise, "cover": cover}
+         "room": room, "stalls": stalls, "beast": beast, "town": town, "sheaf": sheaf, "cart": cart, "jars": jars, "rise": rise, "cover": cover,
+         "steps": steps, "arcade": arcade}
 
 
 LAND_KINDS = ("rise", "cover")       # laid by rule from the place's sheet (world_land.py), never asked of the plan's writer

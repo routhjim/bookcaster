@@ -20,11 +20,14 @@ from __future__ import annotations
 
 import math
 
+# raised when a place in the open's plan must be written anew (it is part of what the plan is written from, so only
+# the places written by a measure are asked again, never a room). 2: steps and an arcade are kinds of their own
+DRAWN_REV = 2
 EYE_BACK_M = 3.0             # the drawing's eye stands this far south of the stage's middle
 TALL_M = 1.6                 # a part at least this high closes a view
 SIGHT_KEEP = 0.75            # ... when it stands nearer the eye than this share of how far the view is open there
 SIGHT_FREE_M = 60.0          # a view open to the horizon is kept open this far
-SIZED = ("building", "block", "tent")          # the kinds a measure gives a footprint and a height
+SIZED = ("building", "block", "tent", "steps", "arcade")     # the kinds a measure gives a footprint and a height
 PLACED = ("tree", "pole", "bench", "table", "barrel", "jars", "beast", "stack", "sheaf", "cart", "rocks")
 LEAST_M = 0.4
 MIDDLE_M = 2.0               # nothing is set down this near the stage's middle: the people's own room (the plan's
@@ -35,7 +38,7 @@ def in_plan(measured: dict | None) -> dict:
     """The measure in the plan's frame (y from the stage's middle, not from the eye)."""
     if not isinstance(measured, dict):
         return {}
-    out = dict(measured)
+    out = dict(measured, drawn_rev=DRAWN_REV)
     out["things"] = [dict(t, y=[round(float(t["y"][0]) - EYE_BACK_M, 2), round(float(t["y"][1]) - EYE_BACK_M, 2)])
                      for t in measured.get("things") or [] if len(t.get("x") or []) == 2 and len(t.get("y") or []) == 2]
     return out
@@ -106,7 +109,7 @@ def _near_middle(x0: float, x1: float, y0: float, y1: float) -> bool:
     return math.hypot(max(x0, min(0.0, x1)), max(y0, min(0.0, y1))) < MIDDLE_M
 
 
-def fit(plan: dict, measured: dict, n_lines: int) -> list:
+def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) -> list:
     """Each part written for a measured line ("of": the line's number) is set where the line was measured: the
     k-th such part from the west on the k-th measure from the west. A footprint and a height for the kinds that
     have them (SIZED); the place alone for a single standing thing (PLACED). What the drawing's edge cuts keeps the
@@ -129,6 +132,14 @@ def fit(plan: dict, measured: dict, n_lines: int) -> list:
                     else (x0 + x1) / 2
                 dp = max(LEAST_M, y1 - y0, float(sz[1]))        # (a face seen straight on shows no depth: its own)
                 h = max(top, float(sz[2])) if "T" in cut else max(LEAST_M, top)
+                # (within its kind's own sizes: a house measured 2.48 m wide, under a building's least, was a
+                # fault no answer could mend, the measure setting it again each time)
+                rg = (ranges or {}).get(p.get("kind")) or {}
+                w, dp, h = (min(max(v, rg[k][0]), rg[k][1]) if k in rg else v for k, v in (("w", w), ("d", dp), ("h", h)))
+                if "L" in cut and "R" not in cut:
+                    cx = x1 - w / 2
+                elif "R" in cut and "L" not in cut:
+                    cx = x0 + w / 2
                 cy = y0 + dp / 2
                 if _near_middle(cx - w / 2, cx + w / 2, cy - dp / 2, cy + dp / 2):
                     continue
@@ -146,6 +157,36 @@ def fit(plan: dict, measured: dict, n_lines: int) -> list:
             now = [round(float(v), 1) for v in p["at"][:2]]
             if math.hypot(now[0] - was[0], now[1] - was[1]) >= 1.0:
                 said.append(f'"{p.get("name") or p.get("kind")}" set where the drawing has it: {was} -> {now}')
+    return said + spots_clear(plan)
+
+
+SPOT_OFF_M = 0.6             # a spot moved out of a measured part stands this far from its side
+
+
+def spots_clear(plan: dict) -> list:
+    """A spot (where one of the place's own things stands) that a measured part now stands on is moved to that
+    part's nearest side that is on the stage, SPOT_OFF_M off it. The part is where the drawing has it; the spot was
+    the writer's guess, and left inside the part it was a fault that cost the part: a building and its steps were
+    left out of their set for it. -> what was moved."""
+    st = plan.get("stage_m") or [14, 14]
+    hw, hd = float(st[0]) / 2, float(st[1]) / 2
+    said = []
+    for sid, sp in (plan.get("spots") or {}).items():
+        at = sp.get("at") if isinstance(sp, dict) else None
+        if not (isinstance(at, list) and len(at) >= 2 and all(_num(v) for v in at[:2])):
+            continue
+        for p in plan.get("parts") or []:
+            fp = _span(p) if isinstance(p, dict) and p.get("_measured") and p.get("kind") in SIZED else None
+            if not fp or not (fp[0] - 0.2 <= at[0] <= fp[1] + 0.2 and fp[2] - 0.2 <= at[1] <= fp[3] + 0.2):
+                continue
+            outs = [(fp[0] - SPOT_OFF_M, at[1]), (fp[1] + SPOT_OFF_M, at[1]), (at[0], fp[2] - SPOT_OFF_M), (at[0], fp[3] + SPOT_OFF_M)]
+            outs = [q for q in outs if abs(q[0]) <= hw and abs(q[1]) <= hd and math.hypot(*q) >= MIDDLE_M]
+            if outs:
+                to = min(outs, key=lambda q: math.hypot(q[0] - at[0], q[1] - at[1]))
+                said.append(f'spot "{sid}" moved from {[round(float(v), 1) for v in at[:2]]} to '
+                            f'{[round(to[0], 1), round(to[1], 1)]}: "{p.get("name")}" stands there in the drawing')
+                sp["at"] = [round(to[0], 2), round(to[1], 2)] + list(at[2:])
+                at = sp["at"]
     return said
 
 

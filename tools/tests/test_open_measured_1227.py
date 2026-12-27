@@ -125,6 +125,16 @@ check("a part of an unmeasured line set nearer than the drawing's view is open i
 mid = {"parts": [{"kind": "tree", "name": "well tree", "of": 4, "at": [5, 5, 0], "height_m": 3}]}
 m2 = dict(m, things=[dict(t, y=[-0.5, 0.5], x=[-0.5, 0.5]) if t["line"] == 3 else t for t in m["things"]])
 check("a thing measured in the people's own middle is left where it was written", WD.fit(mid, m2, len(shows)) == [] and mid["parts"][0]["at"][:2] == [5, 5], mid)
+small = {"stage_m": [14, 14, 6], "spots": {"p1": {"at": [0.5, 27.5 - 24, 0]}}, "parts": [
+    {"kind": "building", "name": "house", "of": 2, "at": [9, 9, 0], "size_m": [8, 6, 5]}]}
+m3 = dict(m, things=[dict(t, x=[-0.5, 1.5], y=[3.0, 4.0]) if t["line"] == 1 else t for t in m["things"]])
+said3 = WD.fit(small, m3, len(shows), {"building": {"w": (2.5, 60), "d": (2.5, 80), "h": (2.2, 45)}})
+hp, spt = small["parts"][0], small["spots"]["p1"]["at"]
+check("a measured building is no smaller than its kind may be", hp["size_m"][0] >= 2.5, hp)
+check("a spot the measured building stands on is moved to its side, on the stage, and said",
+      not (hp["at"][0] - hp["size_m"][0] / 2 <= spt[0] <= hp["at"][0] + hp["size_m"][0] / 2
+           and hp["at"][1] - hp["size_m"][1] / 2 <= spt[1] <= hp["at"][1] + hp["size_m"][1] / 2)
+      and abs(spt[0]) <= 7 and abs(spt[1]) <= 7 and any('spot "p1" moved' in x for x in said3), (hp, spt, said3))
 sys.path.insert(0, str(HERE.parent / "assets" / "scenes"))
 import world_land as WL         # noqa: E402
 far = WL.far_as_drawn([{"kind": "building", "name": "church", "at": [0, 30, 0], "_measured": True},
@@ -132,4 +142,29 @@ far = WL.far_as_drawn([{"kind": "building", "name": "church", "at": [0, 30, 0], 
 check("a measured part is not sent out to the far ring; an unmeasured one of a far line still is",
       far[0]["at"][1] == 30 and far[1]["at"][1] > 30, far)
 check("no measure: nothing is moved and nothing faulted", WD.fit({"parts": [dict(hs)]}, {}, 6) == [] and WD.faults({"parts": [dict(hs)]}, {}, 6) == [])
+# ---- steps and a roof on posts are kinds of their own, not plain blocks
+import world_parts as WPT       # noqa: E402
+pl = {"schema": WPT.SCHEMA, "stage_m": [14, 14, 8], "ground": [{"name": "g", "material": "stone", "z_m": 0}], "spots": {},
+      "parts": [{"kind": "deck", "name": "court", "at": [0, 0, 0], "size_m": [14, 14], "material": "stone", "rail_m": 0},
+                {"kind": "steps", "name": "stair", "at": [-4, 9, 0], "size_m": [5, 4, 2.4], "up": "north", "material": "stone"},
+                {"kind": "arcade", "name": "walkway", "at": [6, 6, 0], "size_m": [3, 12, 3], "posts": 5, "back": "east",
+                 "material": "stone", "roof_material": "tile"}]}
+bt = WPT.build(pl)
+st = [x for x in bt["structure"] if x["name"] == "stair"]
+tops = sorted(round(x["base"][2] + x["size_m"][2], 2) for x in st)
+check("steps: built step on step, the lowest at the front and the highest at the back, as high as written",
+      len(st) == 12 and tops[0] == 0.2 and tops[-1] == 2.4
+      and min(st, key=lambda x: x["base"][2])["size_m"][1] == 4 and max(st, key=lambda x: x["base"][2])["base"][1] > 9, tops)
+posts = [x for x in bt["structure"] if x["name"] == "walkway_post"]
+check("an arcade: posts on its open side, a wall on its closed one, a roof over, and room to walk under",
+      len(posts) == 5 and all(abs(x["from"][0] - (6 - 1.5 + 0.175)) < 0.01 for x in posts)
+      and any(x["name"] == "walkway_wall" for x in bt["structure"]) and any(x["name"] == "walkway_roof" for x in bt["structure"])
+      and not any(abs(sol[0] - 6) < 0.5 and sol[2] > 1.0 for sol in bt["solids"]), [x["from"] for x in posts])
+check("the plan's checker knows both", W.faults(pl, {"place": "x", "kind": "outdoors", "pieces": []}) == [])
+check("... and a flight of steps too low to be one is a fault",
+      any("stair: h" in x for x in W.faults(dict(pl, parts=pl["parts"][:1] + [dict(pl["parts"][1], size_m=[5, 4, 0.1])] + pl["parts"][2:]),
+                                             {"place": "x", "kind": "outdoors", "pieces": []})))
+check("the measure's revision is part of what a place in the open's plan is written from",
+      WD.in_plan(got).get("drawn_rev") == WD.DRAWN_REV and W.inputs_key({}, {"shows": shows, "measured": m}, "day")
+      != W.inputs_key({}, {"shows": shows, "measured": dict(m, drawn_rev=0)}, "day"))
 sys.exit(print("all passed") if not fails else f"{len(fails)} failed")
