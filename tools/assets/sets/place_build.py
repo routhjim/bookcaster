@@ -1591,6 +1591,12 @@ def crowd_line(spec: dict) -> str:
     """The place's unnamed people in words: those the story's passage has there (the spec's "crowd") and those the
     director's set sheet adds, each group once. (A ball's sheet named its musicians and servants and left out the
     guests: the room was drawn all but empty, 11-26.)"""
+    if spec.get("_crowd_size") == "none":
+        # (the story has nobody there but the people it names, place_spec.crowd_size: the set sheet's own crowd line
+        # is then those people said again. A hillside with "two men in coarse brown wool, two white-robed men
+        # beside them", the scene's own cast, was built with six strangers standing on it and its keys were told
+        # to draw them behind the cast, 12-27)
+        return ""
     out = []
     for src in (spec.get("_crowd_who"), spec.get("crowd"), spec.get("_director_crowd")):
         for t in re.split(r";", str(src or "")):
