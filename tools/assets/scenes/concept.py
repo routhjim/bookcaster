@@ -1252,6 +1252,52 @@ SHOWN_PART_AREA = 0.25    # a boxed thing lying inside another's box (PARTS_INSI
 #                           may be a part of that thing (a house's window, a building's doorway)
 
 
+def remembering(ask, picture):
+    """`ask`, with what this very drawing was already asked remembered beside it (<drawing>.answers.json, by the
+    picture's mark): a question asked of it before, word for word and at the same size, has its answer again without
+    being asked. A place's pieces were looked for in its drawing afresh on every build, three minutes of questions
+    each time, though eleven of twelve were the same pieces of the same drawing as the build before (12-27). Only
+    one-picture questions of the drawing itself are remembered; an empty answer is not."""
+    f = Path(picture).with_name(Path(picture).stem + ".answers.json")
+    mark = picture_mark(picture)
+    try:
+        kept = json.loads(f.read_text())
+        mem = dict(kept.get("answers") or {}) if kept.get("picture") == mark else {}
+    except (OSError, ValueError):
+        mem = {}
+
+    def key(it, q):
+        return hashlib.sha1(json.dumps([it.get("max_side"), it.get("max_new_tokens"), it.get("crop"), q]).encode()).hexdigest()[:20]
+
+    def asked(items):
+        out, todo, keys = {}, [], {}
+        for it in items:
+            if it.get("images") or str(it.get("image")) != str(picture) or not isinstance(it.get("ask"), dict):
+                todo.append(it)
+                continue
+            ks = {k: key(it, q) for k, q in it["ask"].items()}
+            if all(v in mem for v in ks.values()):
+                out[it["id"]] = {k: mem[v] for k, v in ks.items()}
+            else:
+                todo.append(it)
+                keys[it["id"]] = ks
+        got = ask(todo) if todo else {}
+        new = False
+        for id_, ans in (got or {}).items():
+            out[id_] = ans
+            for k, v in (keys.get(id_) or {}).items():
+                if str((ans or {}).get(k) or "").strip():
+                    mem[v] = ans[k]
+                    new = True
+        if new:
+            try:
+                f.write_text(json.dumps({"picture": mark, "answers": mem}))
+            except OSError:
+                pass
+        return out
+    return asked
+
+
 def shown_file(picture) -> Path:
     return Path(picture).with_name(f"{Path(picture).stem}.shown{SHOWN_REV}.json")
 
@@ -2063,7 +2109,8 @@ def main():
     if sys.argv[1] == "--props":             # concept.py --props SHEET SPEC OUT.json: each piece's own picture in it
         spec = json.loads(Path(sys.argv[3]).read_text())
         try:
-            res = sheet_props(Path(sys.argv[2]), spec.get("sheet", spec), CH.vl_ask, Path(sys.argv[4]).with_suffix(""))
+            res = sheet_props(Path(sys.argv[2]), spec.get("sheet", spec), remembering(CH.vl_ask, Path(sys.argv[2])),
+                              Path(sys.argv[4]).with_suffix(""))
         finally:
             CH.vl_close()
         Path(sys.argv[4]).write_text(json.dumps(res, indent=1))

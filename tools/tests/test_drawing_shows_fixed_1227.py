@@ -37,4 +37,25 @@ def judge(items):
 r = CO.room_for("sheet.png", {"things": th, "at": [], "open": True}, judge)
 check("a drawing that lacks one is told so in the words a new drawing is asked with",
       r["lacks"] == ["Temple doors: tall paired bronze doors, dark brown metal, whole and clear to see, a main thing of the place"], r["lacks"])
+# ---- a question asked of a drawing before is not asked again
+import tempfile                 # noqa: E402
+from PIL import Image           # noqa: E402
+with tempfile.TemporaryDirectory() as td:
+    pic = Path(td) / "world_sheet.png"
+    Image.new("RGB", (64, 32), "grey").save(pic)
+    calls = []
+    def model(items):
+        calls.append([it["id"] for it in items])
+        return {it["id"]: {k: ("" if it["id"] == "empty" else f"answer to {q[:8]}") for k, q in it["ask"].items()} for it in items}
+    a1 = CO.remembering(model, pic)([{"id": "p1", "image": str(pic), "max_side": 1280, "ask": {"box": "where is the bench"}},
+                                     {"id": "empty", "image": str(pic), "max_side": 1280, "ask": {"box": "where is the cart"}}])
+    a2 = CO.remembering(model, pic)([{"id": "w7", "image": str(pic), "max_side": 1280, "ask": {"box": "where is the bench"}},
+                                     {"id": "empty", "image": str(pic), "max_side": 1280, "ask": {"box": "where is the cart"}},
+                                     {"id": "big", "image": str(pic), "max_side": 960, "ask": {"box": "where is the bench"}},
+                                     {"id": "two", "images": [str(pic), str(pic)], "ask": {"like": "same?"}}])
+    check("the same question of the same drawing is answered from memory, under whatever id it is asked",
+          a2["w7"] == a1["p1"] and calls[1] == ["empty", "big", "two"], calls)
+    Image.new("RGB", (64, 32), "white").save(pic)
+    CO.remembering(model, pic)([{"id": "p1", "image": str(pic), "max_side": 1280, "ask": {"box": "where is the bench"}}])
+    check("an empty answer, another size, two pictures, and a drawing drawn again are asked", calls[2] == ["p1"], calls)
 sys.exit(print("all passed") if not fails else f"{len(fails)} failed")
