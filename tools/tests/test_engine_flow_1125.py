@@ -80,6 +80,17 @@ with tempfile.TemporaryDirectory() as td:
                                          "far_ok": True}, r)
     check("the cut runs from the first keyed shot to the last, named as the 3D flow's, for the window asked",
           ("cut", "m1_s1", "m2_s1") in calls and out.name == "cut_2_8_3d.mp4" and calls[0] == ("plan", "plan", (2.0, 8.0)), (out, calls[0]))
+    # most shots without a key (a place that did not build): no film is made from the few
+    made.update(ids=["m1_s1"], rc=1)
+    for f in keys.glob("*.png"):
+        f.unlink()
+    calls.clear()
+    try:
+        E.run(book, "01_chapter_1", 0, 10, None, book / "mix.mp3", said.append, review="user")
+        check("more shots without an engine key than with one: the run fails", False)
+    except RuntimeError as e:
+        check("more shots without an engine key than with one: the run fails, nothing rendered or cut",
+              "2 of 3 shots have no engine key" in str(e) and not any(c[0] in ("render", "cut") for c in calls), (e, calls))
     made.update(ids=[], rc=3)
     for f in keys.glob("*.png"):
         f.unlink()

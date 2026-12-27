@@ -200,6 +200,12 @@ def run(book: Path, stem: str, t0: float, t1: float, hero, mix: Path, log=print,
     op = op.with_name(op.name.replace("_shots", "_3d"))
     if until == "keys":
         return key_sheet(shots, keys, op.with_name(op.stem + "_keys.jpg"))
+    if len(lost) > len(have):
+        # (a film mostly without the engine's pictures is not the 3D flow's film: the one room of a poem failed to
+        #  build, 88 of its 103 shots were drawn in its place, and after an hour and a half of clips the result took
+        #  the place of a better film made before, 12-27. The run fails here and what stood before stays.)
+        raise RuntimeError(f"3d: {len(lost)} of {len(shots)} shots have no engine key, more than have one: a place "
+                           f"did not build (see {engine_dir(book) / 'keys.log'}); no film is made from the rest")
     # the engine's editor gives its card back before the video model takes both
     subprocess.run([sys.executable, str(HERE / "assets" / "run_asset.py"), "--stop-editor"], capture_output=True,
                    text=True, env=engine_env())
