@@ -1890,6 +1890,27 @@ ROOM_WANT = {"lying": "a single bed or cot, open above and no bunk bed, for a pe
              "sitting": "a seat for a person sitting {at}", "standing": "what a person standing {at} stands at"}
 
 
+# the story's own fixed things of a place (its landmarks, and the pieces its people are put at): the drawing is what
+# the place is built from, so it must show them. A temple gate's drawing was a village street with a plain doorway:
+# its "tall paired bronze temple doors" were found nowhere in it, made from their words 6 m high and stood in the
+# middle of the street (user, 12-27: "you're correct on the drawing")
+ROOM_ASK_THING = ("The story has this in the place: {thing}. Does the drawing show it, whole and clear to see, as "
+                  "one of the main things of the place?")
+ROOM_THINGS_MOST = 4
+
+
+def fixed_things(spec: dict) -> list:
+    """The looks of a place's own fixed things the story needs shown: its landmarks, and the pieces people are put at
+    (those with the plan's phrases), the first ROOM_THINGS_MOST of them."""
+    s = spec.get("sheet", spec) if isinstance(spec, dict) else {}
+    out = []
+    for p in s.get("pieces") or []:
+        look = re.sub(r"\s+", " ", str(p.get("look") or "")).strip().rstrip(".")
+        if look and (p.get("kind") == "landmark" or p.get("phrases")) and p.get("kind") not in ("bystander", "terrain"):
+            out.append(look[:160])
+    return list(dict.fromkeys(out))[:ROOM_THINGS_MOST]
+
+
 def pose_kind(pose) -> str:
     """lying, sitting or standing: what a plan's pose words ask of the place."""
     w = str(pose or "").lower()
@@ -1938,6 +1959,10 @@ def room_asks(needs: dict) -> dict:
                       f"{needs['lying']} separate single beds or cots, each open above, no bunk bed")
     if needs.get("sitting", 0) >= 2:
         q["sitting"] = (ROOM_ASK_SITTING.format(n=needs["sitting"]), f"seats for {needs['sitting']} people")
+    for i, t in enumerate(needs.get("things") or ()):
+        q[f"thing{i}"] = (ROOM_ASK_THING.format(thing=t), f"{t}, whole and clear to see, a main thing of the place")
+    if needs.get("open"):                   # (in the open there is floor enough: only what must be there is asked)
+        return {k: v for k, v in q.items() if k.startswith(("thing", "at"))}
     if needs.get("people", 0) >= ROOM_FLOOR_FROM or needs.get("crowd"):
         c = f" and a crowd ({needs['crowd']})" if needs.get("crowd") else ""
         q["floor"] = (ROOM_ASK_FLOOR.format(n=max(needs.get("people", 0), 1), crowd=c),

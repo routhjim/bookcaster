@@ -1055,6 +1055,7 @@ SHEET_SAID_INSIDE = ("The finished film set of a place indoors{hour}, {period}dr
 SHEET_SIZE = (1344, 768)
 # a drawing made again for what the one before it lacked for the story (sheet_room)
 SHEET_NEEDS = " The story needs these in the room, each whole and clear to see: {needs}."
+SHEET_NEEDS_OPEN = " The story needs these in the place, each whole and clear to see: {needs}."
 SHEET_YAW_MOST = 15.0       # a room's sheet whose back wall turns more than this from square is drawn again
 SHEET_SEEDS = (11, 12, 13)
 SET_PAINT_STRENGTH = 0.6   # a set's still painted as a key: how much the image model draws anew over it
@@ -1738,7 +1739,7 @@ class Story:
         if asked != asked_was:
             log(f"{place}: the maker asks of it: {asked or '(nothing now)'}; its drawing is drawn again")
         if asked == asked_was and sheet_kept(png, js, "sheet" in self._redo(place, getattr(self, "redo_asked", ()))):
-            lacks = self.sheet_room(place, png) if inside else []
+            lacks = self.sheet_room(place, png)
             if lacks:                    # (a kept drawing is said, not drawn again: `--rebuild sheet` draws it)
                 log(f"{place}: its world sheet lacks {'; '.join(lacks)} (kept as it is: --rebuild sheet draws it again)")
             return self.sheet_read(place, png, js, inside)
@@ -1770,7 +1771,7 @@ class Story:
             for k_, seed in enumerate(SHEET_SEEDS):
                 png.unlink(missing_ok=True)
                 js.unlink(missing_ok=True)
-                desc = words + (SHEET_NEEDS.format(needs="; ".join(want)) if want else "")
+                desc = words + ((SHEET_NEEDS if inside else SHEET_NEEDS_OPEN).format(needs="; ".join(want)) if want else "")
                 pid = (f"sheet_{self.prefix}_{self.places[place]['slug']}_{tag}" + (f"_s{seed}" if k_ else "")
                        + (f"_n{hashlib.sha1(desc.encode()).hexdigest()[:6]}" if want else ""))
                 pic = C.LIBRARY / "_refs" / pid / "picture.png"
@@ -1800,7 +1801,7 @@ class Story:
                 # a drawing without room for what the story does there is drawn again, what it lacks asked for by
                 # name (sheet_room): found only once its set was built, the quarters' one bunk for three cost 75
                 # minutes of stopped staging and four rebuilds (12-07)
-                lacks = self.sheet_room(place, png) if inside else []
+                lacks = self.sheet_room(place, png)
                 if (square and not lacks) or k_ == len(SHEET_SEEDS) - 1:
                     if lacks:
                         log(f"{place}: its world sheet still lacks {'; '.join(lacks)}: built as it is drawn")
@@ -1823,10 +1824,17 @@ class Story:
         import concept as _CO_
         d = self.d(place)
         try:
-            crowd = str(json.loads((d / "place_spec.json").read_text()).get("_crowd_size") or "")
+            spec_ = json.loads((d / "place_spec.json").read_text())
         except (OSError, ValueError):
-            crowd = ""
+            spec_ = {}
+        crowd = str(spec_.get("_crowd_size") or "")
         needs = _CO_.room_needs([self.plan[i][0].get("people") or [] for i in self.shots_of(place)], crowd)
+        # (and the story's own fixed things of the place: the drawing must show them, concept.fixed_things)
+        things = _CO_.fixed_things(spec_)
+        if things:
+            needs["things"] = things
+        if str(spec_.get("kind") or "") == "outdoors":
+            needs["open"] = True
         if not _CO_.room_asks(needs):
             return []
         nf, out = d / "world_sheet_needs.json", d / "world_sheet_room.json"
