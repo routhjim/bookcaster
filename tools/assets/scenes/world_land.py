@@ -30,7 +30,7 @@ LIES = {"level": (0, 0, 0), "slope": (0.6, 4, 18), "low hills": (1.2, 8, 35), "h
 COVERS = {"grain": ("crop", "crop"), "tall grass": ("crop", "dry_grass"), "short grass": ("grass", "grass"),
           "dry grass": ("grass", "dry_grass"), "straw": ("straw", "crop"),
           "bushes": ("bush", "scrub"), "stones": ("stones", "stone"), "trees": ("bush", "scrub"),
-          "bare earth": (None, "earth"), "sand": (None, "sand"), "snow": (None, "snow"), "water": (None, "water")}
+          "paving": (None, "stone"), "bare earth": (None, "earth"), "sand": (None, "sand"), "snow": (None, "snow"), "water": (None, "water")}
 # what else stands scattered on it, as a second thin cover of its own material
 ALSO = {"bushes": ("bush", "scrub"), "stones": ("stones", "stone"), "trees": ("bush", "scrub")}
 # a ground its words say is laid (cobbles, paving, flags): its near and middle "stones" are the paving itself, not
@@ -852,7 +852,7 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
                                   "thick": c.get("thick") or "thin", "far": row != "near",
                                   "material": mat(row, col, like)})
                 also = None if (row, col) in wet else ALSO.get(c.get("also"))
-                if also and paved and also[0] == "stones":
+                if also and (paved or c.get("cover") == "paving") and also[0] == "stones":
                     also = None
                 if also and also[0] != form and row in TILE_M:
                     # (what stands scattered in what covers the ground: its own colour, not the ground's)

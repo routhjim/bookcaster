@@ -1218,6 +1218,26 @@ def ask(url: str, text: str, cache: Path | None, vary: bool = False, inputs: str
     return txt
 
 
+def drawn_fit(plan: dict, spec: dict, concept: dict, meas: dict, n_lines: int) -> list:
+    """`plan` with each measured thing set where the drawing has it (world_drawn.fit), in place, when that leaves a
+    plan that can be built: an answer without faults (a move that makes one is undone, fit_kept), or one whose
+    faults the measure itself mends. An answer still at fault after it is left word for word as it was written: it
+    is sent back so, and a place asked again is given the answers it was given before. -> what was done."""
+    base = faults(plan, spec)
+    was = json.loads(json.dumps(plan))
+    WD.name_lines(plan, concept.get("shows"))
+    WD.place_lines(plan, meas, n_lines)
+    said = WD.fit(plan, meas, n_lines, RANGES)
+    if base:
+        if faults(plan, spec):
+            plan.clear()
+            plan.update(was)
+            return []
+        return said + [f"set where the drawing has it, the answer's {len(base)} fault(s) are mended"]
+    back = WD.fit_kept(was, plan, lambda q: faults(q, spec))
+    return said + ([f"left where the writer had them (set by the drawing they were a fault): {back}"] if back else [])
+
+
 def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | None, log=print, mood: str = "",
           ask_=None, period: str = ""):
     """(plan or None, faults, asks): the first answer that can be built, else the last one with its faults."""
@@ -1266,14 +1286,12 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             # faults is sent back as it was written, word for word, so that the answers a place was given before are
             # the answers it is given again (asked with its parts moved, a harbour's second answer was a new one and
             # its plan another plan, 12-27)
-            if meas and isinstance(plan.get("parts"), list) and not faults(plan, spec):
-                was = json.loads(json.dumps(plan))
-                WD.name_lines(plan, concept.get("shows"))
-                for d in WD.fit(plan, meas, n_lines, RANGES):
+            # (... or of one whose faults the drawing's own measure mends: a writer given the measured sizes wrote
+            # them out, a house 1.7 m wide, and was faulted for it; its three answers spent, the plan was built
+            # unfitted, nothing made to order and a block across the street its drawing shows open, 12-28)
+            if meas and isinstance(plan.get("parts"), list):
+                for d in drawn_fit(plan, spec, concept, meas, n_lines):
                     log(f"world plan: {d}")
-                back = WD.fit_kept(was, plan, lambda q: faults(q, spec))
-                if back:
-                    log(f"world plan: left where the writer had them (set by the drawing they were a fault): {back}")
         fl = faults(plan, spec)
         if meas and isinstance(plan, dict) and isinstance(plan.get("parts"), list) and not fl:
             # (set right by the drawing without being asked for again: world_drawn.clear_view)
@@ -1316,11 +1334,8 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
         not_twice(plan, spec)
         if drawn and isinstance(plan.get("parts"), list):
             plan["parts"] = [p for p in plan["parts"] if not (isinstance(p, dict) and p.get("kind") == "hill")]
-        if meas and isinstance(plan.get("parts"), list) and not faults(plan, spec):
-            was = json.loads(json.dumps(plan))
-            WD.name_lines(plan, concept.get("shows"))
-            WD.fit(plan, meas, n_lines, RANGES)
-            WD.fit_kept(was, plan, lambda q: faults(q, spec))
+        if meas and isinstance(plan.get("parts"), list):
+            drawn_fit(plan, spec, concept, meas, n_lines)
             if not faults(plan, spec):
                 WD.clear_view(plan, meas, n_lines)
         fl = faults(plan, spec)
@@ -1337,6 +1352,14 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
     less = without_faulty(plan, fl, spec) if isinstance(plan, dict) else None
     if less:                                       # one wrong part is no reason to lose the world: built without it
         log(f"world plan: built without the part(s) still at fault after {MAX_ASKS} ask(s): {fl[:4]}")
+        if meas and isinstance(less.get("parts"), list) and not any(p.get("_measured") for p in less["parts"]
+                                                                    if isinstance(p, dict)):
+            # (what is left can be built: set where the drawing has it, as any answer that can)
+            for d in drawn_fit(less, spec, concept, meas, n_lines):
+                log(f"world plan: {d}")
+            if not faults(less, spec):
+                for d in WD.clear_view(less, meas, n_lines):
+                    log(f"world plan: {d}")
         return less, [], MAX_ASKS
     return plan, fl, MAX_ASKS
 

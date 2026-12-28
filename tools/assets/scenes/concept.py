@@ -710,18 +710,23 @@ SHEET_MOST = 24
 # the land of the sheet, part by part: what the land of its world is laid from (world_land.py). Each of the
 # picture's nine parts is cut out and asked about alone: asked for all nine in one answer, the model gave "bare
 # earth, level" nine times for a field of straw under hills (11-29).
-LAND_COVERS = ("bare earth", "short grass", "dry grass", "tall grass", "straw", "grain", "bushes", "stones", "sand",
-               "snow", "water", "trees")
+# ("paving": a ground laid by hands, the drawing itself asked. Its only choice for stone was "stones", and whether
+# those were a floor or loose rocks was left to the place's words (world_land.PAVED_RX): a temple court of cut
+# slabs, its words saying only "stone", was built strewn with boulders, 12-28)
+LAND_COVERS = ("bare earth", "short grass", "dry grass", "tall grass", "straw", "grain", "bushes", "paving", "stones",
+               "sand", "snow", "water", "trees")
 LAND_LIES = ("level", "slope", "low hills", "high hills")
 LAND_ALSO = ("bushes", "stones", "trees", "nothing")
 LAND_ASKS = {
     "cover": ("This is one part of a drawing of a place. Look at its ground, not at the things standing on it. What "
-              "covers most of the ground? Answer with exactly one of: " + ", ".join(LAND_COVERS) + "."),
+              "covers most of the ground? (paving: a floor laid by hands of slabs, flags, cobbles, brick or planks; "
+              "stones: loose stones or rocks lying on it.) Answer with exactly one of: " + ", ".join(LAND_COVERS) + "."),
     "thick": ("How much of the ground in this picture is covered by what grows or lies on it (grass, straw, grain, "
               "bushes, stones)? Answer with exactly one word: most, some or none."),
     "lies": ("How does the land lie in this picture: is it level ground, a slope, low hills, or high hills? Answer "
              "with exactly one of: " + ", ".join(LAND_LIES) + "."),
-    "also": ("Besides what covers the ground in this picture, what stands scattered on it here and there? Answer "
+    "also": ("Besides what covers the ground in this picture, what stands scattered on it here and there (stones: "
+             "loose rocks lying on it, not the stones it is paved with)? Answer "
              "with exactly one of: " + ", ".join(LAND_ALSO) + "."),
 }
 HORIZON_ASK = ("How far down this picture does the sky end and the land begin, as a percent of the picture's height "
@@ -1242,7 +1247,7 @@ def voted_boxes(reads: list, counts: list | None = None) -> list:
     return out
 
 
-SHOWN_REV = 1             # raised when a place in the open's drawing is boxed another way
+SHOWN_REV = 2             # raised when a place in the open's drawing is boxed another way
 # (each line is asked for with its own words for where it stands, at three sizes of the picture: asked by its name
 # alone a "left stone building" was boxed as the houses at the picture's middle, and the same size asked twice gives
 # the same answer twice, no second voice)
@@ -1374,7 +1379,23 @@ def shown_boxes(picture: Path, shows: list, ask) -> dict:
     reads = [[boxes_of_list((a.get(f"_shown{i}@{r}") or {}).get("boxes")) for r in range(len(SHOWN_READS))]
              for i in range(len(lines))]
     shown = [{"line": t["line"], "name": t["name"], "box": b} for i, t in enumerate(lines) for b in agreed_boxes(reads[i])]
-    res = {"picture": picture_mark(picture), "key": key, "shown": shown_once(shown)}
+    # a line left with no box of its own (none agreed on, or each one another line's: shown_once) is asked for
+    # once more by its name alone, and takes what no other line has. Its words for where can point at another
+    # thing like it: a "columned portico building (near, right)" was boxed, all three times, as the columned temple
+    # front at the left, a line before it; by its name alone both were boxed, and the right one was its own. Lost,
+    # the place's second biggest thing was left to the writer's guess, set across the street (12-28)
+    got = {t["line"] for t in shown_once(shown)}
+    lost = [(i, t) for i, t in enumerate(lines) if t["line"] not in got and t["where"]]
+    if lost:
+        a2 = ask([{"id": f"_shownb{i}@{r}", "image": str(picture), "max_new_tokens": 60 + 30 * (t["n"] + 1),
+                   "max_side": sd, "ask": {"boxes": ALL_BOX_ASK.format(n=t["name"].lower())}}
+                  for r, sd in enumerate(SHOWN_READS) for i, t in lost])
+        for i, t in lost:
+            rd = [boxes_of_list((a2.get(f"_shownb{i}@{r}") or {}).get("boxes")) for r in range(len(SHOWN_READS))]
+            shown += [{"line": t["line"], "name": t["name"], "box": b} for b in agreed_boxes(rd)]
+            reads[i] = [x + y for x, y in zip(reads[i], rd)]
+    res = {"picture": picture_mark(picture), "key": key,
+           "shown": sorted(shown_once(shown), key=lambda t: t["line"])}
     if sum(1 for r in range(len(SHOWN_READS)) if any(reads[i][r] for i in range(len(lines)))) >= SHOWN_VOTES:
         vf.write_text(json.dumps(res, indent=1))
     return res

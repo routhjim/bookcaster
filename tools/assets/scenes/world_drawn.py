@@ -297,6 +297,56 @@ def name_lines(plan: dict, shows: list) -> int:
     return n
 
 
+PLACE_SLACK_M = 0.5          # a part's middle this near a measure's footprint stands in it
+PLACE_TALL = 2.5             # ... and is that thing when neither is this many times as high as the other
+
+
+def place_lines(plan: dict, measured: dict, n_lines: int) -> int:
+    """A part written with no "of" whose middle stands in a measured thing's own footprint, and about as high, is
+    that thing: "of" is set to its line. Each measure takes one part, the one most like it on the ground; a part in two
+    footprints (a donkey before a temple) is the smaller one's. A writer given every measure wrote each thing at
+    its measured place and left "of" off all of them, under names of its own ("temple front" for the drawing's
+    "Temple-front building with columns and wooden door"): nothing was fitted or made to order, and the temple was
+    then "a thing the drawing does not show" in its own view (12-28). -> how many were set."""
+    ms = [t for t in measured.get("things") or [] if isinstance(t, dict) and len(t.get("x") or []) == 2
+          and len(t.get("y") or []) == 2 and _num(t.get("line")) and 0 <= int(t["line"]) < n_lines]
+    taken = {}                                   # (line -> how many of its measures are spoken for already)
+    for p in plan.get("parts") or []:
+        if isinstance(p, dict) and _of(p, n_lines) is not None:
+            taken[_of(p, n_lines)] = taken.get(_of(p, n_lines), 0) + 1
+    free = []
+    for ln in sorted({int(t["line"]) for t in ms}):
+        mine = sorted((t for t in ms if int(t["line"]) == ln), key=lambda t: t["x"][0])
+        free += mine[taken.get(ln, 0):]
+    area = lambda t: (t["x"][1] - t["x"][0]) * (t["y"][1] - t["y"][0])          # noqa: E731
+    want = {}                                    # (measure -> [(how far from its middle, part)])
+    for p in plan.get("parts") or []:
+        if not isinstance(p, dict) or p.get("_land") or p.get("of") is not None or p.get("kind") not in SIZED + PLACED:
+            continue
+        sp = _span(p)
+        if not sp:
+            continue
+        cx, cy, top = (sp[0] + sp[1]) / 2, (sp[2] + sp[3]) / 2, sp[4]
+        inn = [t for t in free if t["x"][0] - PLACE_SLACK_M <= cx <= t["x"][1] + PLACE_SLACK_M
+               and t["y"][0] - PLACE_SLACK_M <= cy <= t["y"][1] + PLACE_SLACK_M
+               and _num(t.get("top_m")) and t["top_m"] > 0 and top > 0
+               and max(top / t["top_m"], t["top_m"] / top) < PLACE_TALL]
+        if inn:
+            t = min(inn, key=area)
+            # (the part most like it on the ground first, then the nearest its middle: a tree standing in a
+            # colonnade's footprint, nearer its middle than the colonnade the writer wrote, was taken for it)
+            ov = max(0.0, min(sp[1], t["x"][1]) - max(sp[0], t["x"][0])) * max(0.0, min(sp[3], t["y"][1]) - max(sp[2], t["y"][0]))
+            like = ov / max(1e-9, (sp[1] - sp[0]) * (sp[3] - sp[2]) + area(t) - ov)
+            want.setdefault(id(t), []).append(
+                (-round(like, 3), math.hypot(cx - (t["x"][0] + t["x"][1]) / 2, cy - (t["y"][0] + t["y"][1]) / 2), id(p), p, t))
+    n = 0
+    for got in want.values():
+        _, _, _, p, t = min(got, key=lambda g: g[:3])
+        p["of"] = int(t["line"]) + 1
+        n += 1
+    return n
+
+
 def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) -> list:
     """Each part written for a measured line ("of": the line's number) is set where the line was measured: the
     k-th such part from the west on the k-th measure from the west. A footprint and a height for the kinds that
@@ -486,8 +536,18 @@ def clear_view(plan: dict, measured: dict, n_lines: int) -> list:
     there = [r for r in there if r]
     twice = []
     for i_, p in enumerate(parts):
-        if not isinstance(p, dict) or p.get("_land") or p.get("_measured") or p.get("kind") not in SIZED \
-                or _of(p, n_lines) is not None or any(i_ == k for k, _ in got):
+        if not isinstance(p, dict) or p.get("_land") or p.get("_measured") or _of(p, n_lines) is not None \
+                or any(i_ == k for k, _ in got):
+            continue
+        if p.get("kind") in PLACED:
+            # (and a single thing the drawing does not show, written into the ground a measured building stands
+            # on: two trees stood inside a colonnade, 12-28)
+            r = _span(p)
+            if r and any(q[0] <= (r[0] + r[1]) / 2 <= q[1] and q[2] <= (r[2] + r[3]) / 2 <= q[3] for q in there):
+                twice.append((i_, f"{p.get('name') or p.get('kind')}: stands inside a thing the drawing shows, where it was "
+                                  f"measured to stand: that thing written a second time"))
+            continue
+        if p.get("kind") not in SIZED:
             continue
         r = _span(p)
         if not r or r[4] < TALL_M:
