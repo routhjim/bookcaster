@@ -492,7 +492,10 @@ def view_faults(plan: dict, measured: dict, n_lines: int) -> list:
         if p.get("_measured") or (_of(p, n_lines) in m and p.get("kind") not in SIZED + PLACED):
             continue
         sp = _span(p)
-        if not sp or sp[4] < TALL_M or not sg:
+        # (what is low closes no view, but a structure the drawing does not show is not in its view at any height:
+        # a flight of steps 6 m wide, written for the story's "temple steps", lay across the open street before the
+        # eye, where the drawing has the steps at its temple, 12-28)
+        if not sp or (sp[4] < TALL_M and p.get("kind") not in SIZED) or not sg:
             continue
         x0, x1, y0, y1, _ = sp
         pts = [(x, y + EYE_BACK_M) for x in (x0, (x0 + x1) / 2, x1) for y in (y0, (y0 + y1) / 2, y1)]
