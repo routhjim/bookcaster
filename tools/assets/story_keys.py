@@ -1738,7 +1738,8 @@ class Story:
         asked_was = asked_f.read_text() if asked_f.exists() else ""
         if asked != asked_was:
             log(f"{place}: the maker asks of it: {asked or '(nothing now)'}; its drawing is drawn again")
-        if asked == asked_was and sheet_kept(png, js, "sheet" in self._redo(place, getattr(self, "redo_asked", ()))):
+        again = "sheet" in self._redo(place, getattr(self, "redo_asked", ()))
+        if asked == asked_was and sheet_kept(png, js, again):
             lacks = self.sheet_room(place, png)
             if lacks:                    # (a kept drawing is said, not drawn again: `--rebuild sheet` draws it)
                 log(f"{place}: its world sheet lacks {'; '.join(lacks)} (kept as it is: --rebuild sheet draws it again)")
@@ -1761,7 +1762,9 @@ class Story:
                 inside=re.sub(r"^\s*(inside|outside)\s*:\s*", "", str(s.get("_director_room") or ""), flags=re.I).strip(),
                 hour=hour, mood=f"Its feeling: {self.mood()}. " if self.mood() else "", style=sty)
         tag = hashlib.sha1(words.encode()).hexdigest()[:8]
-        if not (png.exists() and js.exists() and (d / "world_sheet.txt").exists()
+        # (asked to be drawn again, it is: its words unchanged, `--rebuild sheet` kept the drawing it had and built
+        # the set from it once more, 12-27. Its first picture is the library's own; what that lacks is asked for)
+        if again or not (png.exists() and js.exists() and (d / "world_sheet.txt").exists()
                 and (d / "world_sheet.txt").read_text() == words
                 # (a sheet read before its land was asked for is read again: the land is laid from it)
                 and json.loads(js.read_text()).get("land_read") == SHEET_LAND_READ

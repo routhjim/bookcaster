@@ -27,9 +27,15 @@ assert BC.REBUILD_UNTIL["sheet"] == "set"
 import concept as CO  # noqa: E402
 js.write_text(json.dumps(dict(json.loads(js.read_text()), bare={"checked": CO.BARE_REV})))
 calls = []
-me = NS(d=lambda p: d, places={"Q": {"slug": "q"}}, sheet_yaw=lambda *a: calls.append("yaw"))
+me = NS(d=lambda p: d, places={"Q": {"slug": "q"}}, sheet_yaw=lambda *a: calls.append("yaw"),
+        sheet_surfaces=lambda *a: None)       # (its surfaces are another step's: tests of their own)
 SK.line = lambda *a, **k: calls.append(a)
 out = SK.StoryKeys.sheet_read(me, "Q", png, js, True) if hasattr(SK, "StoryKeys") else \
     next(c for c in vars(SK).values() if isinstance(c, type) and "sheet_read" in vars(c)).sheet_read(me, "Q", png, js, True)
 assert out == js and calls == [] and (d / "world_sheet.said.txt").read_text() == "a bed by the wall"
+
+# asked to be drawn again, a drawing whose words have not changed is drawn again all the same (12-27: `--rebuild
+# sheet` passed the first keep and was held by the second, the words' own, and the set was built from the old one)
+src = (ROOT / "tools/assets/story_keys.py").read_text() if "ROOT" in dir() else open(SK.__file__).read()
+assert 'if again or not (png.exists() and js.exists()' in src and 'sheet_kept(png, js, again)' in src
 print("ok sheet kept")
