@@ -2424,6 +2424,9 @@ class Story:
         if not kept.exists():
             seeing("choose", f"props_{self.places[place]['slug']}", d / "world_sheet_props.log",
                  [VENV_PY, HERE / "scenes" / "concept.py", "--props", sheet, d / "place_spec_c.json", kept])
+        if not kept.exists():            # (said: the set is then built with none of its drawing's own things)
+            log(f"{place}: its pieces could not be found in its drawing (world_sheet_props.log): none is shaped "
+                f"from its own picture, and the set is not measured from the drawing")
         cuts = kept.with_suffix("")
         if kept.exists() and (cuts / "boxes.json").exists() and not (cuts / "outlines.npz").exists():
             # (each cut covered where the other things' outlines lie, not their boxes: concept.py recut)
@@ -2677,6 +2680,10 @@ class Story:
             return False
         self.set_light(place, None)      # (as lit as its drawing: what earlier builds of it found, set first)
         self.set_colour(place, None)
+        # (the stills of the set as it was built before are not this set's: a build that took no drawing-eye still
+        # was judged, lit and painted by the one an earlier build left there, another set altogether, 12-28)
+        for q in (self.set_dir(place) / "ue").glob("*_wide_*.png"):
+            q.unlink(missing_ok=True)
         if sh([PY, HERE / "sets" / "build_set.py", self.set_dir(place) / "spec.json"], d / "build_set.log"):
             return False
         # (both measured of the one still, before either is moved)

@@ -1490,8 +1490,9 @@ def drawn_things(picture: Path, ask, pieces: list, boxes: dict) -> list:
     for t in things:
         if t.get("of"):
             continue
-        best = max(((box_iou(t["box"], b), pid) for pid, b in boxes.items() if b and asked.get(pid) is None),
-                   default=(0.0, None))
+        mine = {p["id"] for p in pieces}
+        best = max(((box_iou(t["box"], b), pid) for pid, b in boxes.items()
+                    if b and asked.get(pid) is None and pid in mine), default=(0.0, None))
         if best[0] >= SAME_THING_IOU and not any(q.get("of") == best[1] for q in things) \
                 and not part_of_bigger(next(p for p in pieces if p["id"] == best[1]), t, kinds):
             t["of"] = best[1]
@@ -1626,6 +1627,11 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     boxes = {k: b for k, b in boxes.items() if not b or (b[2] - b[0]) * (b[3] - b[1]) < WHOLE_SHARE}
     # (a piece that came with its box is no thing to be found among the drawing's listed things: that list is of
     # its small things, and a building asked for there was "none of them" and lost its box, 12-27)
+    # (... nor is its box one a listed thing may be taken for: left among the boxes, a made building's box was the
+    # best match of a drawn thing, a piece the list was never given, and the step fell over; the set was then built
+    # with none of its drawing's things, 12-28)
+    for k in given:
+        boxes.pop(k, None)
     things = drawn_things(Path(picture), ask, [p for p in pieces if p["id"] not in given], boxes)
     boxes.update(given)
     # (a drawn thing that is no piece of the story's, and lies on no other drawn thing, is a thing of the place)
