@@ -1359,11 +1359,19 @@ def shown_once(shown: list) -> list:
     return things
 
 
-def shown_boxes(picture: Path, shows: list, ask) -> dict:
+def shown_boxes(picture: Path, shows: list, ask, also: list | tuple = ()) -> dict:
     """Where a place in the open's drawing has each thing its reading lists: every line boxed at SHOWN_READS sizes
     of the picture, a box kept that SHOWN_VOTES of them agree on (agreed_boxes). -> {"picture", "key", "shown": [{"line", "name",
     "box"[, "in"]}]}, kept beside the drawing (shown_file) while it is that drawing's and those lines'."""
     lines = shown_lines(shows)
+    # (`also`: the story's own fixed things of the place, by name, boxed as lines after the reading's last: the
+    # measure says of each whether it is a part of a thing the drawing shows, flat on it, and such a one is in that
+    # thing's model when it is made to order. A temple's doors were no line of their own, "a temple front with
+    # columns and a wooden door" was; the temple was made whole and the story's doors stood before it again, 12-28)
+    have = {t["name"].lower() for t in lines}
+    lines += [{"line": len(shows or []) + k, "name": nm, "n": 1, "where": ""}
+              for k, nm in enumerate(dict.fromkeys(re.sub(r"\s+", " ", str(x)).strip() for x in also))
+              if nm and nm.lower() not in have and len(nm) < 60]
     vf = shown_file(picture)
     key = hashlib.sha1(json.dumps([[t["name"], t["n"], t["where"]] for t in lines]).encode()).hexdigest()[:12]
     try:
@@ -1978,6 +1986,20 @@ def fixed_things(spec: dict) -> list:
     return list(dict.fromkeys(out))[:ROOM_THINGS_MOST]
 
 
+def fixed_names(spec: dict) -> list:
+    """The names of those same fixed things (fixed_things), for finding each in the place's drawing."""
+    s = spec.get("sheet", spec) if isinstance(spec, dict) else {}
+    out = []
+    for p in s.get("pieces") or []:
+        if (p.get("kind") == "landmark" or p.get("phrases")) and p.get("kind") not in ("bystander", "terrain"):
+            look = re.sub(r"\s+", " ", str(p.get("look") or "")).strip()
+            # (a look is written "Temple doors: tall paired bronze doors, ...": what it is, then how it looks)
+            nm = str(p.get("name") or "").strip() or (look.split(":")[0].strip() if ":" in look else "")
+            if nm and len(nm) <= 40:
+                out.append(nm)
+    return list(dict.fromkeys(out))[:ROOM_THINGS_MOST]
+
+
 def pose_kind(pose) -> str:
     """lying, sitting or standing: what a plan's pose words ask of the place."""
     w = str(pose or "").lower()
@@ -2065,7 +2087,8 @@ def main():
         sys.exit(0 if res["shows"] else 1)
     if sys.argv[1] == "--shown":             # concept.py --shown SHEET.png SHEET.json OUT.json: where a place in
         try:                                 # the open's drawing has each thing it was read to show
-            res = shown_boxes(Path(sys.argv[2]), json.loads(Path(sys.argv[3]).read_text()).get("shows") or [], CH.vl_ask)
+            res = shown_boxes(Path(sys.argv[2]), json.loads(Path(sys.argv[3]).read_text()).get("shows") or [], CH.vl_ask,
+                              fixed_names(json.loads(Path(sys.argv[5]).read_text())) if len(sys.argv) > 5 else ())
         finally:
             CH.vl_close()
         Path(sys.argv[4]).write_text(json.dumps(res, indent=1))

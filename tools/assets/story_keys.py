@@ -1663,7 +1663,7 @@ class Story:
         out.unlink(missing_ok=True)
         slug = self.places[place]["slug"]
         seeing("choose", f"shown_{slug}", d / "world_sheet_measured.log",
-               [VENV_PY, HERE / "scenes" / "concept.py", "--shown", png, sheet, boxes])
+               [VENV_PY, HERE / "scenes" / "concept.py", "--shown", png, sheet, boxes, d / "place_spec.json"])
         if boxes.exists():
             line(C.IMAGE_STATION, "shape", f"sheet_measured_{slug}", d / "world_sheet_measured.log",
                  [os.environ.get("ASSETS_SHELL_PY") or PY, HERE / "img3d" / "concept_depth.py", "--shown", png, boxes, out])
