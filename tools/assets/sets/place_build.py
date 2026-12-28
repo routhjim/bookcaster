@@ -4425,8 +4425,52 @@ def near_drawn(sp: dict, depth: dict, sources: dict | None, measured: dict, plan
             and abs(float(r["_drawn_xy"][0])) <= half[0] and abs(float(r["_drawn_xy"][1])) <= half[1]}
     # (no opening of a building, which is the building's own, and nothing strung between two holds, which the world
     # builds along its rail or its posts: neither is a thing a cut of the drawing can be shaped into)
-    return [q for q in drawn_pieces(sp, depth, sources) if q.get("id") in near
-            and _noun(q.get("look")) not in OPENING_KINDS and not re.search(HUNG_GREEN_RX, _noun(q.get("look")))]
+    own = [q for q in drawn_pieces(sp, depth, sources) if q.get("id") in near
+           and _noun(q.get("look")) not in OPENING_KINDS and not re.search(HUNG_GREEN_RX, _noun(q.get("look")))]
+    # (nor what the plan has from the drawing's own measure already: scenes/world_drawn.py fit)
+    mine = of_measured(own, sp.get("_cut_boxes"), measured, plan)
+    if mine:
+        print("  drawn: the plan's own measured thing, or a part of one made whole, not made again: "
+              + ", ".join(f"{k} ({v})" for k, v in sorted(mine.items())), flush=True)
+    return [q for q in own if q.get("id") not in mine]
+
+
+PART_INSIDE = 0.8           # a drawn thing this much of whose box lies in a made structure's box ...
+PART_PAD_M = 0.5            # ... and which is measured to stand on that structure's ground, or this near it, is its part
+
+
+def of_measured(own: list, boxes: dict | None, measured: dict, plan: dict) -> dict:
+    """{a drawn thing's id: the plan part it is} for the drawing's near things that the plan has already, set down
+    by the drawing's own measure: one whose box in the drawing is that part's box ("_box": the thing itself), or
+    one inside the box of a structure made to order and standing on its ground (its column, its window: in its
+    model). Made again from their own cuts, a colonnade's columns stood as loose pillars beside it and a temple was
+    built twice (12-28). What only stands before a structure in the picture is measured off its ground, and stays."""
+    def iou(a, b):
+        i = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+        u = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i
+        return i / u if u > 0 else 0.0
+    parts = [p for p in plan.get("parts") or [] if isinstance(p, dict) and isinstance(p.get("_box"), list) and len(p["_box"]) == 4]
+    out = {}
+    for q in own:
+        b = (boxes or {}).get(q.get("id"))
+        if not (isinstance(b, list) and len(b) == 4):
+            continue
+        same = next((p for p in parts if iou(b, p["_box"]) >= PART_SAME), None)
+        if same:
+            out[q["id"]] = str(same.get("name") or same.get("kind"))
+            continue
+        xy = (measured.get(q["id"]) or {}).get("_drawn_xy")
+        area = max(1e-9, (b[2] - b[0]) * (b[3] - b[1]))
+        for p in parts:
+            g, at, sz = p["_box"], p.get("at"), p.get("size_m")
+            if not made_to_order(p) or not (isinstance(xy, list) and isinstance(at, list) and isinstance(sz, list) and len(sz) >= 2):
+                continue
+            inside = max(0.0, min(b[2], g[2]) - max(b[0], g[0])) * max(0.0, min(b[3], g[3]) - max(b[1], g[1])) / area
+            if inside >= PART_INSIDE and abs(float(xy[0]) - float(at[0])) <= float(sz[0]) / 2 + PART_PAD_M \
+                    and abs(float(xy[1]) - float(at[1])) <= float(sz[1]) / 2 + PART_PAD_M:
+                out[q["id"]] = "part of " + str(p.get("name") or p.get("kind"))
+                break
+    return out
 
 
 def _noun(name) -> str:
@@ -4447,7 +4491,9 @@ def open_plan_less_drawn(plan: dict, own: list) -> dict:
 
     def stood_for(p) -> bool:
         at = p.get("at") or p.get("from")
-        return not p.get("_land") and p.get("kind") in DRAWN_STANDS_FOR and isinstance(at, list) and len(at) >= 2 \
+        # (what the drawing's own measure set down is no guess: three measured jars went for one drawn jar, 12-28)
+        return not p.get("_land") and not p.get("_measured") and p.get("kind") in DRAWN_STANDS_FOR \
+            and isinstance(at, list) and len(at) >= 2 \
             and _noun(p.get("name")) in nouns and abs(float(at[0])) <= half[0] and abs(float(at[1])) <= half[1]
     return dict(plan, parts=[p for p in plan.get("parts") or [] if not stood_for(p)])
 

@@ -119,4 +119,22 @@ assert "paving" in CO.LAND_ASKS["cover"] and WL.COVERS["paving"][0] is None
 assert CO._one_of("Paving stones.", CO.LAND_COVERS, "bare earth") == "paving"
 assert CO._one_of("stones", CO.LAND_COVERS, "bare earth") == "stones"
 print("PASS a paved ground is read as paving, not as loose stones")
+
+# the drawing's own near things that the plan has from its measure already are not made a second time: the thing
+# itself (its box the part's), and a part of a structure made whole (inside its box, on its ground); what stands
+# before it in the picture, off its ground, stays
+sys.path.insert(0, str(ROOT / "tools/assets/sets"))
+import place_build as PB  # noqa: E402
+pl = {"parts": [{"kind": "arcade", "name": "colonnade", "at": [6.0, 4.5, 0], "size_m": [5.0, 6.5, 2.5],
+                 "_box": [.75, .2, 1, .8], "_measured": True},
+                {"kind": "jars", "name": "jars", "at": [4.4, 9.0, 0], "height_m": 0.9, "_box": [.72, .57, .74, .64],
+                 "_measured": True}]}
+own = [{"id": "s1", "look": "stone column"}, {"id": "s2", "look": "clay jar"}, {"id": "s3", "look": "bench"}]
+bx = {"s1": [.80, .3, .84, .7], "s2": [.72, .57, .742, .642], "s3": [.78, .66, .85, .76]}
+ms = {"s1": {"_drawn_xy": [4.9, 6.4]}, "s2": {"_drawn_xy": [4.4, 9.0]}, "s3": {"_drawn_xy": [5.0, -1.0]}}
+got = PB.of_measured(own, bx, ms, pl)
+assert set(got) == {"s1", "s2"} and got["s1"].startswith("part of"), got
+less = PB.open_plan_less_drawn(dict(pl, stage_m=[14, 14, 8]), [{"id": "s2", "look": "clay jar"}])
+assert len(less["parts"]) == 2
+print("PASS what the plan has from the drawing's measure is not made again, nor dropped as a guess")
 print("all passed")

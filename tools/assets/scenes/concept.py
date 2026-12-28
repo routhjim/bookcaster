@@ -1635,8 +1635,12 @@ def sheet_props(picture: Path, spec: dict, ask, out_dir: Path) -> dict:
     things = drawn_things(Path(picture), ask, [p for p in pieces if p["id"] not in given], boxes)
     boxes.update(given)
     # (a drawn thing that is no piece of the story's, and lies on no other drawn thing, is a thing of the place)
+    # (... but one whose box is a given piece's own is that piece: cut for itself first, the drawing's "temple
+    # building" took the box, the plan's temple, to be made to order from it, was left no cut and stood a plain
+    # block, 12-28)
     own = [t for t in things if not t.get("of") and not t.get("on")
-           and (t["box"][2] - t["box"][0]) * (t["box"][3] - t["box"][1]) >= THING_AREA_LEAST]
+           and (t["box"][2] - t["box"][0]) * (t["box"][3] - t["box"][1]) >= THING_AREA_LEAST
+           and not any(box_iou(t["box"], g) >= SHARED_IOU for g in given.values())]
     # ("the same box": nearly one box, by their overlap over their union; by the overlap over the smaller one a
     # lamp's box inside its desk's, the desk's inside the rug's, was "the same", and one reading of the study's
     # sheet kept no box at all, 12-04)
