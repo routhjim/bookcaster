@@ -542,6 +542,27 @@ for side, sg in (("l", 1), ("r", -1)):
     near = hp[d <= np.quantile(d, 0.08)]
     LM[f"wrist_{side}"] = near.mean(0)
     LM[f"palm_{side}"] = hp.mean(0)
+    if not FIT_POSE and JOB.get("wrist_by_shape", True):
+        # the wrist found by colour is checked against the arm's own shape: cloth the colour of skin is no hand
+        # (statue_hands.wrist_by_shape); where the arm ends too far beyond it, the shape's wrist is the wrist
+        if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import statue_hands as _SHW
+        _S = np.array(sh[side])
+        # (the body's hand, wrist joint to fingertip: its last middle finger joint and that finger's end beyond it)
+        _hl = float(np.linalg.norm(np.array(J(f"middle_03_{side}")) - np.array(J(f"hand_{side}")))) + 0.03 \
+            if f"middle_03_{side}" in B else 0.19
+        _armp = (sg * co[:, 0] > abs(shx) + 0.12) & (co[:, 2] > J("pelvis").z - 0.25)
+        _shape = _SHW.wrist_by_shape(co[_armp], _S, _hl)
+        _ok = _SHW.wrist_believed(LM[f"wrist_{side}"], _shape, _S, _hl)
+        REP.setdefault("wrist_shape", {})[side] = None if _shape is None else {
+            "hand_len_m": round(_hl, 3), "tip_m": _shape["tip_m"], "wrist_m": _shape["wrist_m"], "by": _shape["by"], "profile_cm": _shape["profile_cm"],
+            "colour_wrist_m": round(float((LM[f"wrist_{side}"] - _S) @ _shape["axis"]), 3), "colour_believed": bool(_ok)}
+        if not _ok:
+            LM[f"wrist_{side}"] = _shape["wrist"]
+            _beyond = _armp & (((co - _S) @ _shape["axis"]) > _shape["wrist_m"])
+            if _beyond.sum() >= 20:
+                LM[f"palm_{side}"] = co[_beyond].mean(0)
     feet = (co[:, 2] < 0.06 * top_z) & (sg * co[:, 0] > 0)
     fp = co[feet]
     LM[f"ankle_{side}"] = np.array([fp[:, 0].mean(), np.quantile(fp[:, 1], 0.7), J(f"foot_{side}").z])
