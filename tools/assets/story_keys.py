@@ -3729,6 +3729,9 @@ class Story:
                                   and not (ss.get("world") or {}).get("inside"))
                    if style.exists() else "")
         run["style"] = run["look"]          # (the picture opens with it: redraw.frame_open)
+        # (the depth guide's heads smoothed each alone, redraw.soft_heads; STORY_KEYS_SOFT=frame: the way before
+        # 12-28, the whole guide washed)
+        run["soft_heads"] = os.environ.get("STORY_KEYS_SOFT", "heads")
         # a room's own walls and pieces are drawn ones: its background is held nearer the engine's frame than a
         # place in the open, whose ground and far land are rough. At the open's share a forge's keys moved its
         # hearth and door and hung lanterns the set does not have (11-18, seven shots at three strengths)

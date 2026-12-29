@@ -54,8 +54,9 @@ def test_the_depth_guide_keeps_the_head_and_not_its_features(tmp_path):
     m = np.zeros((90, 160), np.uint8)
     m[20:60, 60:100] = 255
     Image.fromarray(d).save(tmp_path / "c_depth.png")
-    Image.fromarray(m).save(tmp_path / "c_mask_heads.png")
-    out = np.asarray(Image.open(RD.soft_heads(tmp_path, "c")))
+    Image.fromarray(m).save(tmp_path / "c_mask_a.png")              # (the person's own picture: each head alone, 12-28)
+    ppl = {"a": {"joints2d": {"head_top": [0.5, 20 / 90, True], "chin": [0.5, 52 / 90, True]}}}
+    out = np.asarray(Image.open(RD.soft_heads(tmp_path, "c", ppl)))
     assert out[40, 80] > 150 and out[5, 5] == 40                      # the feature is gone, the room untouched
     assert RD.soft_heads(tmp_path, "nothing") is None
 

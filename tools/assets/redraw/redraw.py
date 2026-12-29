@@ -349,25 +349,64 @@ def laid_words(sd: Path, cam: str, ppl: list) -> str:
             f"at its size: {', '.join(names_)}; nothing else lies there.")
 
 
-def soft_heads(g: Path, cam: str) -> str | None:
+def soft_heads(g: Path, cam: str, people: dict | None = None, way: str = "heads") -> str | None:
     """The shot's depth guide with the relief inside each head smoothed away (written beside it): where the head is,
     how large and which way it is turned stay, its features do not. A figure's head is shaped from a full-length
     drawing, a face a few dozen pixels high: held to that relief, a man of 28 on his sheet was drawn in every close
-    key with the broad, heavy face of the shape (11-26). The face is the sheet's and the LoRA's to draw."""
+    key with the broad, heavy face of the shape (11-26). The face is the sheet's and the LoRA's to draw.
+    `people`: the shot's people as guides.py measured them ({key: {"joints2d": head top and chin}}), each with a
+    mask picture of their own: each head is smoothed alone, by its own size. (Until 12-28 the smoothing was laid
+    through the "heads" picture, which is no picture of the heads: it holds a share for the room and the bodies
+    too, and the blur was as wide as an eighth of the frame. The whole guide was washed, a third of it everywhere
+    and all of it at each head, and the heads were not in it at all: over every book's keys the drawing turned 43
+    in 100 of the people the engine showed side-on to face the camera, and stood a court's people in a row.
+    `way` "frame": that way.)"""
     dp, mk = g / f"{cam}_depth.png", g / f"{cam}_mask_heads.png"
-    if not (dp.exists() and mk.exists()):
+    if not dp.exists():
         return None
-    from PIL import Image, ImageFilter
+    from PIL import Image, ImageFilter, ImageStat
     d = Image.open(dp)
-    m = Image.open(mk).convert("L").resize(d.size)
-    box = m.getbbox()
-    if not box:
-        return None
-    r = max(4, (box[2] - box[0]) // 8)
-    out = Image.composite(d.filter(ImageFilter.GaussianBlur(r)), d, m.filter(ImageFilter.GaussianBlur(max(2, r // 3))))
+    d = d if d.mode in ("L", "RGB") else d.convert("L")
     op = g / f"{cam}_depth_softheads.png"
+    if way == "frame":
+        if not mk.exists():
+            return None
+        m = Image.open(mk).convert("L").resize(d.size)
+        box = m.getbbox()
+        if not box:
+            return None
+        r = max(4, (box[2] - box[0]) // 8)
+        Image.composite(d.filter(ImageFilter.GaussianBlur(r)), d,
+                        m.filter(ImageFilter.GaussianBlur(max(2, r // 3)))).save(op)
+        return str(op)
+    out, done = d, False
+    for key, v in (people or {}).items():
+        j2, pm = v.get("joints2d") or {}, g / f"{cam}_mask_{key}.png"
+        if "chin" not in j2 or "head_top" not in j2 or not pm.exists():
+            continue
+        hh = (j2["chin"][1] - j2["head_top"][1]) * d.height          # the head's height in pixels
+        if hh < SOFT_HEAD_MIN_PX:
+            continue                                                 # (too small to carry features)
+        m = Image.open(pm).convert("L").resize(d.size).point(lambda x: 255 if x > 127 else 0)
+        y1 = int(j2["chin"][1] * d.height + 0.25 * hh)               # (the chin and the neck's top, as guides.py)
+        m.paste(0, (0, max(0, y1), d.width, d.height))
+        if not m.getbbox():
+            continue
+        r = max(2.0, hh / SOFT_HEAD_K)
+        # (smoothed within itself: what lies behind the head filled with the head's own middle depth first, or the
+        # blur draws the background in over its edge and the head's outline goes with its features)
+        mid = ImageStat.Stat(out, m).median[0]
+        own = Image.composite(out, Image.new(out.mode, d.size, int(mid)), m).filter(ImageFilter.GaussianBlur(r))
+        out = Image.composite(own, out, m)
+        done = True
+    if not done:
+        return None
     out.save(op)
     return str(op)
+
+
+SOFT_HEAD_K = 6            # a head's features are smoothed over a sixth of its height
+SOFT_HEAD_MIN_PX = 24      # ... and a head under this many pixels high is left as the engine has it
 
 
 def entry_whole(fig: str | None) -> bool:
@@ -1512,7 +1551,7 @@ def main():
                             j["init"]["strength"] = max(st, FREE_STRENGTH)
                     cl = run.get("controls") or ([run["control"]] if run.get("control") else [])
                     pics = {"depth": "depth", "pose": "pose", "canny": "lines"}
-                    soft = soft_heads(g, cam) if ppl else None
+                    soft = soft_heads(g, cam, sh.get("people"), run.get("soft_heads") or "heads") if ppl else None
                     cj = [{"image": soft if soft and c["type"] == "depth" else str(g / f"{cam}_{pics[c['type']]}.png"),
                            "type": c["type"],
                            "scale": c.get("scale", 0.8), "end": c.get("end", 1.0), "prepared": True}
