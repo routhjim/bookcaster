@@ -763,9 +763,29 @@ def kind_of(cam: str, shot: dict) -> str:
         # the thighs up, the drawing stood a second, whole man beside him: two of the one singer, 12-15)
         boxes = [v.get("box") for v in shot.get("people", {}).values() if v.get("box")]
         big = max(boxes, key=lambda b: b[3] - b[1], default=None)
-        if big and big[3] >= CUT_BELOW and big[3] - big[1] >= CUT_TALL:
+        if big and big[3] >= CUT_BELOW and big[3] - big[1] >= CUT_TALL and not whole_in_frame(shot, big):
             return "medium"
     return k
+
+
+WHOLE_HEADS = 6.5          # a body this many of its own head heights tall in the frame is shown whole
+
+
+def whole_in_frame(shot: dict, box: list) -> bool:
+    """Whether the person of this box is whole in the frame though the box reaches its lower edge: the box as tall
+    as a whole body is, in that person's own head heights (the engine's head top and chin, joints2d). A man standing
+    full length with his feet at the frame's lower edge was called cut off: his key's words said "from about the
+    waist up" of a frame that showed him and a crowd head to foot, and the drawing stood them all in a row facing
+    the camera (a temple court, 12-28). No head measured: not known whole (the box rule stands)."""
+    for v in shot.get("people", {}).values():
+        if v.get("box") != box:
+            continue
+        j = v.get("joints2d") or {}
+        top, chin = j.get("head_top"), j.get("chin")
+        if not top or not chin or chin[1] - top[1] <= 0.005:
+            return False
+        return (box[3] - box[1]) / (chin[1] - top[1]) >= WHOLE_HEADS
+    return False
 
 
 def body_words(deg: float, near: str | None, who: str = "His", pos: str = "his", back: str = "") -> str:
