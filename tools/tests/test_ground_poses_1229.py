@@ -13,6 +13,7 @@ T = Path(__file__).resolve().parent
 sys.path[:0] = [str(T), str(T.parent / "assets" / "scenes" / "ue"), str(T.parent / "assets" / "scenes")]
 import pose as PO  # noqa: E402
 import from_plan as FP  # noqa: E402
+import speakers as SP  # noqa: E402
 from test_work_pose_1117 import humanoid  # noqa: E402
 
 
@@ -104,6 +105,18 @@ def test_a_lying_body_lies_across_and_clear_of_those_standing_by():
     for o in oth:
         u = max(0.0, min(1.0, ((o[0] - a[0]) * (b[0] - a[0]) + (o[1] - a[1]) * (b[1] - a[1])) / math.dist(a, b) ** 2))
         assert math.dist(o, [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])]) >= 0.5, (ax, o)
+
+
+def test_those_by_someone_on_the_ground_look_down_at_them():
+    eye = lambda pose: SP.eye_guess_m({"body_pose": {"pose": pose}})      # noqa: E731
+    assert eye("lie_ground") < eye("sit_ground") < eye("crouch") < eye("seated") < eye("kneel") < eye("stand_relaxed")
+    spec = {"characters": {"a": {"position": [0, 0], "facing": [0, 1], "body_pose": {"pose": "stand_relaxed", "params": {}}},
+                           "c": {"position": [0, 1.2], "facing": [1, 0], "look": False,
+                                 "body_pose": {"pose": "lie_ground", "params": {}}}}}
+    SP.look_at(spec, "c")
+    a = spec["characters"]["a"]
+    assert a["_look"]["pitch"] < -30                                              # down at the one on the ground
+    assert "_look" not in spec["characters"]["c"]                                 # (and the lying head is left be)
 
 
 def test_someone_on_the_ground_starts_no_standing_action():

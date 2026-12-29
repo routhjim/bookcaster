@@ -2332,6 +2332,7 @@ def main():
                                            [x_["position"] for kk_, x_ in st.items() if kk_ != k and x_.get("position")],
                                            tall_)
                     c.pop("facing_to", None)
+                    c["look"] = False            # (on the back: the head-turn steps are a standing body's)
                     c["_lie"] = lie_on_ground(c["position"], c["facing"], tall_)
                 for c_, _ in g:
                     facts[c_["plan_id"]].setdefault("pass", {}).setdefault("used", []).append(

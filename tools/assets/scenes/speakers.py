@@ -316,6 +316,17 @@ READ_FACE = 0.5              # and this share of their face points seen on the s
 FG_AREA = 0.10               # a person turned away from the camera covers at most this share of the frame
 BACK_AREA = 0.25             # the shot's own subject, seen from behind with nobody leading, covers at most this share
 SEATED = ("sit", "seat")
+# about how high the eyes of someone in a posture on the ground are (ue/pose.py GROUND_POSES), for a look at them
+# or from them before the engine has measured anyone: those by a man lying at their feet looked straight ahead
+GROUND_EYE_M = {"lie_ground": 0.25, "sit_ground": 0.75, "crouch": 0.95, "kneel": 1.2}
+
+
+def eye_guess_m(c: dict) -> float:
+    """A person's eye height by their pose's name, before any measure: on the ground, seated, else standing."""
+    pose = (c.get("body_pose") or {}).get("pose") or ""
+    if pose in GROUND_EYE_M:
+        return GROUND_EYE_M[pose]
+    return 1.15 if any(w in pose for w in SEATED) else 1.6
 
 
 def head_h(cam, m, res):
@@ -822,7 +833,7 @@ def look_at(spec, speaker):
     the target's head, up or down to it, as pose steps (about z: toward the character's right is positive; about x:
     up). Before this, a listener in a talk shot looked wherever the body pointed, often at the camera (11-11)."""
     ch = spec["characters"]
-    eye_z = lambda c: 1.15 if any(w in ((c.get("body_pose") or {}).get("pose") or "") for w in SEATED) else 1.6
+    eye_z = eye_guess_m
     for k, c in list(ch.items()):
         tgt_k = c.get("look_at") if c.get("look_at") in ch and c.get("look_at") != k else speaker
         if tgt_k is None or k == tgt_k or tgt_k not in ch or c.get("asset") or c.get("look") is False or "_look" in c:
