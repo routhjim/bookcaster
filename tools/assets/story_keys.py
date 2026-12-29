@@ -82,6 +82,8 @@ HELD_FROM_M = 0.2          # a thing fitted this far off the floor: its drawing 
 STEPS = ["shots", "spec", "concept", "pieces", "set", "cast", "pass", "stage", "redraw", "keys", "drawn"]
 # a step's rule number, raised when what the step writes changes (done(): an unfinished place runs it again)
 STEP_RULE = {"spec": 5}
+# the person's file each step's result is made of: a step done before that file was last written is not done
+PERSON_OF_STEP = {"cast": "sheet", "redraw": "lora", "drawn": "lora"}
 # a figure whose build failed is not tried again unasked (a build is long), until the rules it failed under change:
 # its FAILED mark holds the gates' measures for this person (11-26: a child's figure failed a gate that was then put
 # right for children, and the old mark would have kept it out of every later run)
@@ -1376,7 +1378,31 @@ class Story:
         # a shot the plan did not have, after the cast's figures had been built for an hour and a half)
         if step == "shots" and not shots_listed(self.d(place) / "shots.txt", self.shots_of(place)):
             return False
+        # a person made again since: the figures of a place are of the sheets its people had when it was cast, its
+        # pictures of the LoRAs they had when it was drawn. A look given anew (a photograph, new words) made a new
+        # sheet and LoRA, and the places already drawn kept the person as they had been: 151 of a poem's 166 keys
+        # showed the narrator from before his photograph (12-27)
+        new = self.remade_since(place, PERSON_OF_STEP.get(step), fp.stat().st_mtime)
+        if new:
+            said = self.__dict__.setdefault("_remade_said", set())
+            if (place, step) not in said:
+                said.add((place, step))
+                log(f"{place}: {step} is made again: {', '.join(new)} changed since it was done "
+                    f"(the {PERSON_OF_STEP[step]} is newer)")
+            return False
         return True
+
+    def remade_since(self, place: str, what: str | None, when: float) -> list:
+        """The place's people whose `what` ("sheet" or "lora", a file of the book's) was written after `when`."""
+        out = []
+        for name in (self.people_of(place) if what else []):
+            try:
+                f = Path(str(self.person(name).get(what) or ""))
+                if f.is_file() and f.stat().st_mtime > when:
+                    out.append(name)
+            except (KeyError, OSError, ValueError):
+                continue                             # (no build of their own: a creature, a statue, a stand-in)
+        return out
 
     def mark(self, place: str, step: str) -> None:
         n = STEP_RULE.get(step)
