@@ -321,6 +321,9 @@ SEATED = ("sit", "seat")
 GROUND_EYE_M = {"lie_ground": 0.25, "sit_ground": 0.75, "crouch": 0.95, "kneel": 1.2}
 
 
+GROUND_SEEN_AREA = 0.012     # someone on the ground a shot lists: at least this share of the frame is theirs
+
+
 def eye_guess_m(c: dict) -> float:
     """A person's eye height by their pose's name, before any measure: on the ground, seated, else standing."""
     pose = (c.get("body_pose") or {}).get("pose") or ""
@@ -511,6 +514,14 @@ def framing_why(cam, kind, speaker, listener, ots, show, subjects, res, shot=Non
             if ma > FG_AREA:
                 why.append(f"{k}, turned away, covers {ma:.0%} of the frame")
     why += child_in_front_why(cam, subjects, facts, res)
+    # someone on the ground is low: a standpoint found for people standing leaves them behind another's legs or a
+    # thing's top. In a shot that lists them they are seen (a man lying at a gate was a grey heap behind the one
+    # he begged of, and his key drew a covered bench, 12-29)
+    for k in (show or subjects):
+        if k in subjects and (subjects[k].get("body_pose") or {}).get("pose") in GROUND_EYE_M:
+            ma = (facts[k].get("mask") or {}).get("area")
+            if ma is not None and ma < GROUND_SEEN_AREA:
+                why.append(f"{k} (on the ground) is hidden: {ma:.1%} of the frame")
     sj = opts.get("subject")
     if not lead and sj in subjects and facts[sj]["any_in"] and not subjects[sj]["measured"].get("creature") \
             and turned_away(cam, subjects[sj]["measured"]):

@@ -49,6 +49,7 @@ def _facing_angle(f):
 CABIN_AZ_DEG = {"close": 28.0, "medium": 30.0}      # how far round from the sitter's front a cabin shot stands (at 40 the face check read 58%)
 LIE_EL_DEG = 18.0                                  # a lying person is seen from above their side, never level
 LIE_CLOSE_EL_DEG = 50.0                            # a close on one: from well above, the face turned up to the camera
+LIE_GROUND_CLOSE_EL_DEG = 24.0                     # ... of someone on the bare ground: low, from their side
 LIE_CLOSE_UP_M = 1.4                               # ... and no higher over the head than a room's ceiling leaves
 LIE_FRAME_H_M = {"close": 0.65, "medium": 1.25}     # frame height: head and shoulders; head to the hips
 # a small body lying (a baby, a child): whatever holds it has sides, a cradle's or a manger's, so it is seen from as
@@ -70,7 +71,9 @@ def lay(subject, lie, toward=None):
     if (ref[0] - hx) * side[0] + (ref[1] - hy) * side[1] < 0:
         side = [-side[0], -side[1]]
     return dict(subject, facing=side, head_fwd_xy=side,
-                lying={"axis": [ax[0], ax[1]], "length_m": round(math.dist(lie["head_xy"], lie["foot_xy"]), 3)})
+                lying={"axis": [ax[0], ax[1]], "length_m": round(math.dist(lie["head_xy"], lie["foot_xy"]), 3),
+                       # (on the bare ground, no bed under them: from_plan.lie_on_ground)
+                       **({"ground": True} if "bed" in lie and not lie["bed"] else {})})
 
 
 def shot(subject, kind, focal_mm, res=(1152, 640), az=0.0, el=0.0, screen_x=0.5):
@@ -119,7 +122,11 @@ def shot(subject, kind, focal_mm, res=(1152, 640), az=0.0, el=0.0, screen_x=0.5)
         cz = subject["waist_z"]
         # (from 18 degrees a close showed a profile behind the cover's hem, a third of the face: every close on a
         # sleeper failed its face check, 11-14)
-        el = max(el, LIE_CLOSE_EL_DEG if kind == "close" or small else LIE_EL_DEG)
+        # (on the bare ground nothing stands round the body: a close from as high as a sleeper's looked down on
+        # the top of a head lying sideways in the frame, 12-29)
+        on_ground = bool((subject["lying"] or {}).get("ground"))
+        el = max(el, LIE_GROUND_CLOSE_EL_DEG if on_ground and kind == "close" else
+                 LIE_CLOSE_EL_DEG if kind == "close" or small else LIE_EL_DEG)
     elif kind == "close":
         fh = CLOSE_HEADS * head_h
         cz = eye - fh * (0.5 - CLOSE_EYE_LINE)

@@ -119,6 +119,33 @@ def test_those_by_someone_on_the_ground_look_down_at_them():
     assert "_look" not in spec["characters"]["c"]                                 # (and the lying head is left be)
 
 
+def test_lying_yet_turned_to_someone_is_propped_up():
+    names = {"Peter": "a", "John": "b", "Lame Man": "c"}
+    assert FP.faces_someone({"facing_words": "Peter and John"}, names, "c")
+    assert FP.faces_someone({"facing_to": "a"}, names, "c")
+    assert not FP.faces_someone({"facing_words": "the ceiling"}, names, "c")
+    assert not FP.faces_someone({"facing_words": "Lame Man"}, names, "c")        # (their own name is no one else)
+
+
+def test_a_close_on_someone_on_the_ground_is_low_and_a_bed_s_stays_high():
+    import framing as FR
+    sub = {"eye_xy": [0.0, 0.0], "chest_xy": [0.0, 0.3], "pelvis_xy": [0.0, 0.7], "waist_z": 0.2, "eye_z": 0.22,
+           "head_top_z": 0.3, "chin_z": 0.1, "feet_z": 0.1, "facing": [0, 1], "head_fwd_xy": [0, 1]}
+    lie = {"head_xy": [0.0, -0.1], "foot_xy": [0.0, 1.5], "top_z_m": 0.0}
+    g = FR.lay(sub, dict(lie, bed=None), [2.0, 0.5])
+    b = FR.lay(sub, dict(lie, bed="bed"), [2.0, 0.5])
+    assert g["lying"].get("ground") and not b["lying"].get("ground")
+    cg, cb = FR.shot(g, "close", 50), FR.shot(b, "close", 50)
+    assert cg["position"][2] < 0.9 < cb["position"][2]                            # low by the ground; high over a bed
+    assert cg["position"][0] > 0.5                                                # from the side those with them are on
+
+
+def test_someone_on_the_ground_hidden_in_a_shot_that_lists_them_fails_the_framing():
+    assert SP.GROUND_SEEN_AREA > 0
+    src = (T.parent / "assets" / "scenes" / "speakers.py").read_text()
+    assert "(on the ground) is hidden" in src
+
+
 def test_someone_on_the_ground_starts_no_standing_action():
     why = FP.action_misfit("gesture_point", "a", {"pose": "kneeling", "position": [0, 0]}, {}, None, [])
     assert why and "sitting" in why

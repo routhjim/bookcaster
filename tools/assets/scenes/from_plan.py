@@ -117,6 +117,15 @@ def lie_axis(position: list, facing: list, others: list, height_m: float = 1.75)
     return best[1]
 
 
+def faces_someone(v: dict, names: dict, k: str) -> bool:
+    """Whether the plan turns this person to another of the story's people (its "facing" words name them, or the
+    staging kept one as the person faced)."""
+    if v.get("facing_to"):
+        return True
+    fw = str(v.get("facing_words") or "").lower()
+    return any(nm.lower() in fw for nm, kk in names.items() if kk != k and nm.strip())
+
+
 def lie_on_ground(position: list, facing: list, height_m: float = 1.75) -> dict:
     """The lie record of someone on their back on the ground at `position`, their feet toward `facing`: the points
     the cameras read a lying person by (lying.place gives a bed's)."""
@@ -2321,7 +2330,10 @@ def main():
             gp_ = ground_pose(v) if k not in crt else None
             if gp_ and not c.get("seated_from") and not c.get("lying_from"):
                 # on the ground: that posture whatever the standing branch chose (a start action, a joined hand)
-                c["body_pose"] = {"pose": gp_, "params": {}}
+                # (lying yet turned to someone, by the plan's own words: awake and attending, propped up to them;
+                # flat on the back is for who sleeps, has fallen or is dead)
+                up_ = gp_ == "lie_ground" and faces_someone(v, names, k)
+                c["body_pose"] = {"pose": gp_, "params": {"lie": "propped"} if up_ else {}}
                 c.pop("_pose_choice", None)
                 c.pop("marks", None)
                 if gp_ == "lie_ground":
