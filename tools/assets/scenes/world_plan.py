@@ -1183,9 +1183,14 @@ def inputs_key(spec: dict, concept: dict | None, time: str, mood: str = "", peri
     # (nor is its drawing's measure, world_drawn.py: a plan made before is kept and set right by the measure, its
     # parts moved to where the drawing has them and held to its open view; asked for anew, a harbour liked as it
     # stood came back with two small boats for its three ships, whatever the measure said, 12-27)
+    # (... but a plan written from a measure holds that measure's numbers, and a way of measuring found wrong is in
+    # every plan written from it: a portico's columns, measured 17 m wide with the wall behind them, stayed 17 m
+    # blocks in its kept plan when they measured 0.4 m, 12-28. How the drawing was measured is part of what the
+    # plan is written from; the measure's own numbers, which differ a little each time, are not)
+    how = (concept.get("measured") or {}).get("rev") if isinstance(concept, dict) else None
     concept = {k: v for k, v in concept.items() if k not in ("bare", "measured")} if isinstance(concept, dict) else concept
-    return hashlib.sha256(json.dumps([WORLD_ASK_REV, mine, concept, time, mood, period], sort_keys=True,
-                                     default=str).encode()).hexdigest()[:24]
+    return hashlib.sha256(json.dumps([WORLD_ASK_REV, mine, concept, time, mood, period] + ([f"measured {how}"] if how else []),
+                                     sort_keys=True, default=str).encode()).hexdigest()[:24]
 
 
 WORLD_ASK_REV = 1

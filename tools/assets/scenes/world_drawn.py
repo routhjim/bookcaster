@@ -423,6 +423,7 @@ def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) ->
     return said + spots_clear(plan)
 
 
+HOLDS_LEAST = 2              # a part with this many measured things standing in it is their structure
 SPOT_OFF_M = 0.6             # a spot moved out of a measured part stands this far from its side
 
 
@@ -480,6 +481,7 @@ def view_faults(plan: dict, measured: dict, n_lines: int) -> list:
     sg = [s for s in measured.get("sight") or [] if len(s.get("deg") or []) == 2]
     m = by_line(measured)
     far_lines = {int(v) for v in measured.get("far") or []}
+    held = [r for r in (_span(q) for q in plan.get("parts") or [] if isinstance(q, dict) and q.get("_measured")) if r]
     for i_, p in enumerate(plan.get("parts") or []):
         if not isinstance(p, dict) or p.get("_land"):
             continue
@@ -502,6 +504,11 @@ def view_faults(plan: dict, measured: dict, n_lines: int) -> list:
         if not sp or (sp[4] < TALL_M and p.get("kind") not in SIZED) or not sg:
             continue
         x0, x1, y0, y1, _ = sp
+        # (what holds things the drawing was measured to show is their own structure, not a thing it does not show:
+        # a colonnade's roof written over its measured columns, a pen round its measured animals. Left out, a
+        # portico stood as two rows of bare columns under the sky, 12-28)
+        if sum(1 for r in held if x0 <= (r[0] + r[1]) / 2 <= x1 and y0 <= (r[2] + r[3]) / 2 <= y1) >= HOLDS_LEAST:
+            continue
         pts = [(x, y + EYE_BACK_M) for x in (x0, (x0 + x1) / 2, x1) for y in (y0, (y0 + y1) / 2, y1)]
         pts = [(x, y) for x, y in pts if y > 0.2]
         hit = None
