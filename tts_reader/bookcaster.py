@@ -2333,7 +2333,15 @@ def shots_ready(book: Path, stem: str, log=print, status=lambda **k: None) -> No
     import flow3d
     vd = book / "work" / "video" / stem
     whole_timeline(book, stem, log)          # every line whole before anything reads it (10-27)
-    if not (vd / "plan.json").exists() or not (vd / "anim" / "manifest.json").exists():
+    many = []
+    if (vd / "plan.json").exists():
+        try:                                 # (12-28: a speaking part's look written as a crowd; no LoRA, no video)
+            many = flow3d.looks_of_many(book, json.loads((vd / "plan.json").read_text()))
+        except (OSError, ValueError):
+            many = []
+        if many:
+            log(f"shots: {stem}: the look of {', '.join(many)} describes no one person: planned again")
+    if many or not (vd / "plan.json").exists() or not (vd / "anim" / "manifest.json").exists():
         status(step=f"shots: planning {stem} (looks, moments, sheets)")
         flow3d.plan(book, stem, log=log, shot_flow=True)
     if not (vd / "flow3d" / "plan.json").exists():

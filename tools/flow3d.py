@@ -561,6 +561,28 @@ def voice_cast(book, RG, name) -> dict:
     return {"sex": None, "role": ""}
 
 
+def looks_of_many(book, plan: dict) -> list:
+    """The people of a chapter plan whose look speaks of several people (audit_looks
+    asks such a look again): a plan kept from an earlier run still has them, and is planned again for it."""
+    from tts_reader import video
+    RG = _reg(book)
+    try:
+        chars, _ = video.looks(plan, RG)
+    except Exception:                            # noqa: BLE001 - a plan that cannot be read is not this fault
+        return []
+    return sorted(n for n, d in chars.items() if look_many(d))
+
+
+MANY_RX = re.compile(r"\b(men|women|boys|girls|youths|children|people|persons)\b", re.I)
+
+
+def look_many(desc) -> bool:
+    """Whether a look's opening words (before its first comma or what is worn) speak of several people: "a diverse
+    group of men of varying ages" - where one person's say "a man of about 40"."""
+    from tts_reader import video
+    return bool(MANY_RX.search(video.look_head(str(desc or ""))))
+
+
 def audit_looks(book, text, plan, log=print) -> dict:
     """Every planned look against what the text says about that character (user 10-21: the Knight's look was a
     linen tunic, no armour; the story: the king's knights "rode out in silver armor", one came back "his shield
@@ -597,9 +619,9 @@ def audit_looks(book, text, plan, log=print) -> dict:
         clash = vc["sex"] and look_sex(desc) and vc["sex"] != look_sex(desc)
         # 12-28: a look is ONE person's. An audit answered that the passages speak of "devout men from every nation"
         # and wrote the look as "a diverse group of men ... standing in a crowd": every training picture of him
-        # showed six to nine people, none passed, and the chapter had no video. A person (the cast gave them a
-        # voice) whose look opens with no one person is asked again, whatever was audited before
-        many = bool(vc["sex"]) and not look_sex(desc)
+        # showed six to nine people, none passed, and the chapter had no video. A look that opens with
+        # several people is asked again, whatever was audited before
+        many = look_many(desc)
         if checked.get(n) == sig(desc) and not clash and not many:   # audited before with this very look: not asked
             continue                                 # again (10-22: the same look audited each run flipped the
                                                      # Knight's armor off)
@@ -622,8 +644,9 @@ def audit_looks(book, text, plan, log=print) -> dict:
         one = (f"\n\nThe look is of ONE person, also where the passages speak of {n} as many (a crowd, a people, "
                f"'they'): then it is one of them, an ordinary member, and that the passages name many or describe "
                f"nobody is no contradiction." +
-               (f" THIS look describes no one person: write it again as one {vc['sex']}, opening 'a {vc['sex']} of "
-                f"about N,' (N an age as a number), then hair, build, face and clothes." if many else ""))
+               (f" THIS look describes no one person: write it again as one of them, opening 'a man of about N,' "
+                f"or 'a woman of about N,' (N an age as a number), then hair, build, face and clothes."
+                if many else ""))
         dr = RG.direction() if hasattr(RG, "direction") else ""
         dr = (f"\n\n{dr}What the author's direction adds to a look (its style, its colours, its costume) is no "
               "contradiction; only what the passages themselves say is." if dr else "")
@@ -645,10 +668,10 @@ def audit_looks(book, text, plan, log=print) -> dict:
             except (OSError, ValueError) as ex:
                 raise SystemExit(f"look audit: the language model failed for {n}: {ex}")
         v = ask_(prompt)
-        if many and not (v.get("look") and look_sex(v["look"])):       # still no one person: asked once more
-            v = ask_(prompt + f"\n\nAnswer {{\"ok\": false, \"why\": ..., \"look\": ...}} with the look of one "
-                     f"{vc['sex']}, opening 'a {vc['sex']} of about N,'.")
-        if v.get("look") and look_sex(desc) and not look_sex(v["look"]):
+        if many and (not v.get("look") or look_many(v["look"])):       # still no one person: asked once more
+            v = ask_(prompt + "\n\nAnswer {\"ok\": false, \"why\": ..., \"look\": ...} with the look of ONE of "
+                     "them, opening 'a man of about N,' or 'a woman of about N,'.")
+        if v.get("look") and look_many(v["look"]):
             _log(f"look audit: {n}: a corrected look that describes no one person is not taken "
                  f"({str(v['look'])[:80]})", log)
             v = {"ok": True}

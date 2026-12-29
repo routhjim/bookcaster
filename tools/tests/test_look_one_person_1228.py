@@ -77,3 +77,11 @@ def test_a_fair_correction_is_taken_as_before(tmp_path, monkeypatch):
     other = ONE.replace("lean build", "heavy build")
     fixed, now, asked, saved = run(tmp_path, monkeypatch, ONE, [json.dumps({"ok": False, "why": "heavy", "look": other})])
     assert now == other and "Devout Jew" in fixed
+
+
+def test_a_plan_with_a_crowd_for_a_look_is_named(monkeypatch):
+    from tts_reader import video
+    monkeypatch.setattr(F, "_reg", lambda b: Reg())
+    monkeypatch.setattr(video, "looks", lambda plan, RG: ({"Devout Jew": MANY, "Peter": ONE, "Wolf": "a grey wolf",
+                                                           "Tom": "a tall, slim young man, wearing a coat"}, {}))
+    assert F.looks_of_many("b", {}) == ["Devout Jew"]
