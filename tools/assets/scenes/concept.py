@@ -1247,7 +1247,7 @@ def voted_boxes(reads: list, counts: list | None = None) -> list:
     return out
 
 
-SHOWN_REV = 2             # raised when a place in the open's drawing is boxed another way
+SHOWN_REV = 3             # raised when a place in the open's drawing is boxed another way
 # (each line is asked for with its own words for where it stands, at three sizes of the picture: asked by its name
 # alone a "left stone building" was boxed as the houses at the picture's middle, and the same size asked twice gives
 # the same answer twice, no second voice)
@@ -1386,7 +1386,8 @@ def shown_boxes(picture: Path, shows: list, ask, also: list | tuple = ()) -> dic
              for r, sd in enumerate(SHOWN_READS) for i, t in enumerate(lines)]) if lines else {}
     reads = [[boxes_of_list((a.get(f"_shown{i}@{r}") or {}).get("boxes")) for r in range(len(SHOWN_READS))]
              for i in range(len(lines))]
-    shown = [{"line": t["line"], "name": t["name"], "box": b} for i, t in enumerate(lines) for b in agreed_boxes(reads[i])]
+    shown = [{"line": t["line"], "name": t["name"], "box": b, **({"where": t["where"]} if t["where"] else {})}
+             for i, t in enumerate(lines) for b in agreed_boxes(reads[i])]
     # a line left with no box of its own (none agreed on, or each one another line's: shown_once) is asked for
     # once more by its name alone, and takes what no other line has. Its words for where can point at another
     # thing like it: a "columned portico building (near, right)" was boxed, all three times, as the columned temple
@@ -1400,7 +1401,7 @@ def shown_boxes(picture: Path, shows: list, ask, also: list | tuple = ()) -> dic
                   for r, sd in enumerate(SHOWN_READS) for i, t in lost])
         for i, t in lost:
             rd = [boxes_of_list((a2.get(f"_shownb{i}@{r}") or {}).get("boxes")) for r in range(len(SHOWN_READS))]
-            shown += [{"line": t["line"], "name": t["name"], "box": b} for b in agreed_boxes(rd)]
+            shown += [{"line": t["line"], "name": t["name"], "box": b, "where": t["where"]} for b in agreed_boxes(rd)]
             reads[i] = [x + y for x, y in zip(reads[i], rd)]
     res = {"picture": picture_mark(picture), "key": key,
            "shown": sorted(shown_once(shown), key=lambda t: t["line"])}

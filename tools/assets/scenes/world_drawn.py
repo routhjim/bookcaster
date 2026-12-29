@@ -369,7 +369,11 @@ def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) ->
                 w = max(LEAST_M, x1 - x0, float(sz[0]) if ("L" in cut) != ("R" in cut) else 0.0)
                 cx = x1 - w / 2 if "L" in cut and "R" not in cut else x0 + w / 2 if "R" in cut and "L" not in cut \
                     else (x0 + x1) / 2
-                dp = max(LEAST_M, y1 - y0, float(sz[1]))        # (a face seen straight on shows no depth: its own)
+                # (a face seen straight on shows no depth: its own as written, but no deeper than it is seen to be
+                # wide, where the picture shows all its width. A column measured 0.4 m wide kept a written depth
+                # of 16.8 m and stood a wall along a portico, 12-28)
+                own = float(sz[1]) if ("L" in cut or "R" in cut) else min(float(sz[1]), max(LEAST_M, x1 - x0))
+                dp = max(LEAST_M, y1 - y0, own)
                 h = max(top, float(sz[2])) if "T" in cut else max(LEAST_M, top)
                 # (within its kind's own sizes: a house measured 2.48 m wide, under a building's least, was a
                 # fault no answer could mend, the measure setting it again each time)

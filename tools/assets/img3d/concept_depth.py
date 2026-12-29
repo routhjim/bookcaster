@@ -1333,6 +1333,10 @@ SHOWN_FAR_M = 90.0           # a thing farther than this is the far land's (LAND
 SHOWN_DEEP_M = 40.0          # a box whose points lie this far apart, near to far, holds more than one thing
 SHOWN_GAP_M = 2.0            # a thing's own points end where the next ones lie this much farther off ...
 SHOWN_GAP_SHARE = 0.25       # ... or this share of how far off they are, when that is more
+SHOWN_FAR_NEAR_M = 15.0      # what its line calls far does not begin nearer the eye than this
+SHOWN_CORE = (0.3, 0.7)      # the middle of a thing's box, across it ...
+SHOWN_CORE_SHARE = 0.34      # ... whose points reach under this share as far, near to far, as the whole box's: the thing
+SHOWN_CORE_PAD_M = 0.5       # ... with what lies this little behind it
 SIGHT_BAND_M = (1.4, 2.5)    # the height a view is open or closed at: a standing person's head (what is lower, an
 #                              animal, a bench, a low wall, is seen over)
 SIGHT_STEP_DEG = 6.0         # the view is read in sectors this wide
@@ -1416,14 +1420,37 @@ def shown_places(gx, gy, gz, ok, shown: list) -> dict:
         ys = np.sort(Y)
         ys = ys[int(len(ys) * 0.03):]
         gap = np.nonzero(np.diff(ys) > np.maximum(SHOWN_GAP_M, SHOWN_GAP_SHARE * ys[:-1]))[0]
+        col = np.nonzero(st)[1]                    # (each point's place across its box)
         if len(gap):
             own = Y <= ys[gap[0]]
             if own.sum() >= SHOWN_POINTS_LEAST:
-                X, Y, Z = X[own], Y[own], Z[own]
+                X, Y, Z, col = X[own], Y[own], Z[own], col[own]
+        # ... and where nothing gaps: a thing fills the middle of its own box, and what is seen past it shows at
+        # the box's sides. When the middle of the box lies in a narrow band of how far off the whole box reaches
+        # (SHOWN_CORE_SHARE), the thing is that band: a near column before a wall running away behind it, the
+        # wall's points with no gap from the column's to the far end, was measured 20 m wide and 34 m deep, and
+        # built so, a blank wall either side of a portico (12-28). A wall running away fills its box's middle with
+        # half its own reach, and is kept whole
+        bw = max(1, x1 - x0)
+        mid = (col >= SHOWN_CORE[0] * bw) & (col <= SHOWN_CORE[1] * bw)
+        if mid.sum() >= SHOWN_POINTS_LEAST and len(Y) >= SHOWN_POINTS_LEAST:
+            c10, c90 = np.percentile(Y[mid], 10), np.percentile(Y[mid], 90)
+            a10, a90 = np.percentile(Y, 10), np.percentile(Y, 90)
+            if (c90 - c10) < SHOWN_CORE_SHARE * (a90 - a10):
+                own = Y <= c90 + max(SHOWN_CORE_PAD_M, SHOWN_GAP_SHARE * (c90 - c10))
+                if own.sum() >= SHOWN_POINTS_LEAST:
+                    X, Y, Z = X[own], Y[own], Z[own]
         # (too far to stand as a part: the land's own, laid from the drawing by rule; or a box that holds near
         # things and far ones at once, which measures no one thing)
         if q(Y, 10) > SHOWN_FAR_M:
             far.append(t["line"])
+            continue
+        # (what the drawing's reader says is far, measured near: its box holds nearer things, and those were
+        # measured, not it. A "distant building; far, left" seen past a portico's columns was set down as a block
+        # 17 m wide beside the people, 12-28. Not measured: it stands where its line's words put it)
+        wh = str(t.get("where") or "").lower()
+        if "far" in wh.split(",")[0] and "near" not in wh and "middle" not in wh and q(Y, 10) < SHOWN_FAR_NEAR_M:
+            flat.append(t["line"])
             continue
         if q(Y, 90) - q(Y, 10) > SHOWN_DEEP_M:
             flat.append(t["line"])
