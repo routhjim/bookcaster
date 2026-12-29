@@ -1196,16 +1196,30 @@ def inputs_key(spec: dict, concept: dict | None, time: str, mood: str = "", peri
 WORLD_ASK_REV = 1
 
 
+def ask_key(vary: bool, inputs: str, follow: str = "") -> str:
+    """The cache's name for the answer to what a plan is written from (inputs_key) and a re-ask's fault list."""
+    return hashlib.sha256(f"world/in/1\n{SEED}\n{inputs}\n{follow}{'|vary' if vary else ''}".encode()).hexdigest()[:24]
+
+
+def keep_cut(cache: Path | None, txt: str, vary: bool, inputs: str, follow: str = "") -> None:
+    """An answer that ran on and was cut off, kept as the place's answer once the plan in it was taken: the place
+    built again is given it again, without the minutes its writer took to run on."""
+    if cache and inputs:
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / f"{ask_key(vary, inputs, follow)}.txt").write_text(txt)
+
+
 def ask(url: str, text: str, cache: Path | None, vary: bool = False, inputs: str = "", follow: str = "") -> str:
     """The model's answer to *text*, cached. With `inputs` (inputs_key) the cache is by what the plan is written
     from and the fault list a re-ask adds (`follow`), not by the prompt's words: an answer made before still
     answers it (and is checked by today's rules after)."""
     old = hashlib.sha256(f"world/1\n{SEED}\n{text}{'|vary' if vary else ''}".encode()).hexdigest()[:24]
-    key = hashlib.sha256(f"world/in/1\n{SEED}\n{inputs}\n{follow}{'|vary' if vary else ''}".encode()
-                         ).hexdigest()[:24] if inputs else old
+    key = ask_key(vary, inputs, follow) if inputs else old
     fp = cache / f"{key}.txt" if cache else None
-    if fp and fp.exists() and parse(fp.read_text()) is not None:
-        return fp.read_text()                # (an answer that was cut off is not kept: another model may be asked)
+    if fp and fp.exists() and (parse(fp.read_text()) is not None or parse_cut(fp.read_text()) is not None):
+        # (an answer that was cut off is not kept here: another model may be asked. One is kept by write(), when
+        # the plan it holds was taken: keep_cut)
+        return fp.read_text()
     op = cache / f"{old}.txt" if cache else None
     if fp and op and op != fp and op.exists() and parse(op.read_text()) is not None:
         fp.write_text(op.read_text())        # (an answer cached by the words before: kept, under its inputs)
@@ -1262,16 +1276,15 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             if plan is not None:
                 log(f"world plan: the answer was cut off; the {len(plan['parts'])} part(s) written whole before it are kept")
                 # (kept in case no whole answer comes: but a whole one is asked for, written another way)
-                ran_on = True
                 cut_best = cut_best or json.loads(json.dumps(plan))
-                if n + 1 < MAX_ASKS:
-                    fl = ["the answer ran on in one long list of the same small thing and was cut off before its end: "
-                          "write each sort of thing at most a few times, far fewer parts in all (the large things "
-                          "first), and end the plan"]
-                    log(f"world plan: answer {n + 1} has 1 fault(s): {fl}")
-                    said = text + "\nYour last answer had this fault; write the whole plan again without it:\n- " + fl[0]
-                    plan = None
-                    continue
+        # (an answer cut off is weighed as any other: its list of one thing is cut to a few by mend, as the writer
+        # was told to write it, and what it never reached is set by rule, settle. Where that is a plan that can be
+        # built it is the place's plan. Asked for again instead, a temple court's writer, whose first answer held
+        # the whole court before it fell to listing far trees one by one, gave two answers of no use, its server was
+        # taken to have failed and the box's own model was brought up for a plan that was already there, 12-28)
+        cut = bool(isinstance(plan, dict) and plan.get("_cut"))
+        was_vary, was_follow = ran_on, said[len(text):]
+        ran_on = ran_on or cut
         if isinstance(plan, dict):
             plan["posts"] = True               # (what it hangs in the air is stood on posts: world_parts._posts)
             for d in mend(plan):
@@ -1324,9 +1337,32 @@ def write(spec: dict, concept: dict | None, time: str, url: str, cache: Path | N
             bare = thin(plan, drawn) + [f'the place has {k} more {b} than the plan builds: each a "beast" part named '
                                         f'"{b}", standing at the side or back of the place, clear of the spots'
                                         for b, k in beasts_missing(plan, spec)]
-            if not bare:
+            # (a cut answer is the place's plan where it holds every thing its drawing is built of: there is that
+            # to hold it to. One of a place not measured, whose writer may have run on before its large things
+            # were written, is asked for again, as before)
+            whole = bool(cut and meas and not WD.lines_lacking(plan, meas, n_lines))
+            if not bare and cut and not whole and n + 1 < MAX_ASKS:
+                bare = None
+            elif not bare:
+                if whole:
+                    plan.pop("_cut", None)
+                    plan["_ran_on"] = True
+                    log(f"world plan: taken as far as it was written whole ({len(plan['parts'])} parts)")
+                    if not ask_:
+                        keep_cut(cache, txt, was_vary, ink, was_follow)
                 return plan, [], n + 1
-            good, fl = (plan, bare), bare          # (kept: a later answer may add things and break a rule)
+            if bare:
+                good, fl = (plan, bare), bare      # (kept: a later answer may add things and break a rule)
+        if cut and n + 1 < MAX_ASKS:
+            # (what is left of it cannot be built, or there is no drawing to hold it to: a whole one is asked for,
+            # written another way)
+            fl = ["the answer ran on in one long list of the same small thing and was cut off before its end: "
+                  "write each sort of thing at most a few times, far fewer parts in all (the large things "
+                  "first), and end the plan"]
+            log(f"world plan: answer {n + 1} has 1 fault(s): {fl}")
+            said = text + "\nYour last answer had this fault; write the whole plan again without it:\n- " + fl[0]
+            plan = None
+            continue
         log(f"world plan: answer {n + 1} has {len(fl)} fault(s): {fl[:4]}")
         said = (text + "\nYour last answer had these faults; write the whole plan again without them:\n- "
                 + "\n- ".join(fl[:20]) + ("\nYour last answer:\n" + json.dumps(plan)[:6000] if plan else ""))

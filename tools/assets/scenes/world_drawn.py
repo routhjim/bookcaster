@@ -196,6 +196,13 @@ def choice_of(answer, measured: dict):
     return {"build": build, "background": sorted(have - set(build))}
 
 
+def lines_lacking(plan: dict, measured: dict, n_lines: int) -> list:
+    """The lines built in full (built_lines) that no part of the plan is "of": what a plan lacks of its drawing.
+    None lacking, the plan holds the place whole, however its answer ended."""
+    have = {_of(p, n_lines) for p in plan.get("parts") or [] if isinstance(p, dict)}
+    return [ln for ln in built_lines(measured) if ln not in have]
+
+
 def built_lines(measured: dict):
     """The lines built in full, the most important first: the director's choice, or (no choice made) every measured
     line, the nearest first."""
