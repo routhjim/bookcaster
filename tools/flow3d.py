@@ -595,15 +595,21 @@ def audit_looks(book, text, plan, log=print) -> dict:
         # 11-05: a wife drawn as "a man of about 32": the look's sex against the voice the cast step chose for them
         vc = voice_cast(book, RG, n)
         clash = vc["sex"] and look_sex(desc) and vc["sex"] != look_sex(desc)
-        if checked.get(n) == sig(desc) and not clash:    # audited before with this very look: not asked again (10-22:
-            continue                                 # the same look audited each run flipped the Knight's armor off)
+        # 12-28: a look is ONE person's. An audit answered that the passages speak of "devout men from every nation"
+        # and wrote the look as "a diverse group of men ... standing in a crowd": every training picture of him
+        # showed six to nine people, none passed, and the chapter had no video. A person (the cast gave them a
+        # voice) whose look opens with no one person is asked again, whatever was audited before
+        many = bool(vc["sex"]) and not look_sex(desc)
+        if checked.get(n) == sig(desc) and not clash and not many:   # audited before with this very look: not asked
+            continue                                 # again (10-22: the same look audited each run flipped the
+                                                     # Knight's armor off)
         # the passages naming THIS person: the full name, or a word of it that names only them (10-27: the last word
         # "Stoner" audited Julia's look on Helen's passages)
         words = {n.lower()} | {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z'\-]+", n)
                                if len(w) > 2 and RG.person(w, narrator=False) is not None and RG.same(w, n)}
         rx = re.compile(r"\b(" + "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True)) + r")s?\b", re.I)
         hits = [p.strip() for p in paras if rx.search(p)][:14]
-        if not hits and not clash:
+        if not hits and not clash and not many:
             continue
         wk = video.wardrobe_key(plan, n, RG)
         later = [f"- {w['id']}: {w.get('dress', '')}" for w in (plan.get("wardrobe") or {}).get(wk, [])] if wk else []
@@ -613,11 +619,16 @@ def audit_looks(book, text, plan, log=print) -> dict:
         conflict = (f"\n\nCONFLICT: the voice cast gave {n} a {'female' if vc['sex'] == 'woman' else 'male'} voice, "
                     f"but this look makes {n} a {look_sex(desc)}. Decide from the passages and the cast's words which "
                     "is right, and correct the look if it is wrong." if clash else "")
+        one = (f"\n\nThe look is of ONE person, also where the passages speak of {n} as many (a crowd, a people, "
+               f"'they'): then it is one of them, an ordinary member, and that the passages name many or describe "
+               f"nobody is no contradiction." +
+               (f" THIS look describes no one person: write it again as one {vc['sex']}, opening 'a {vc['sex']} of "
+                f"about N,' (N an age as a number), then hair, build, face and clothes." if many else ""))
         dr = RG.direction() if hasattr(RG, "direction") else ""
         dr = (f"\n\n{dr}What the author's direction adds to a look (its style, its colours, its costume) is no "
               "contradiction; only what the passages themselves say is." if dr else "")
         prompt = (f"A story character, {n}, will be drawn with this look:\n{desc}{later_txt}{dr}\n\nEvery passage of the story that "
-                  f"mentions {n}:\n\n" + ("\n\n".join(f"- {h}" for h in hits) or "(none)") + role + conflict +
+                  f"mentions {n}:\n\n" + ("\n\n".join(f"- {h}" for h in hits) or "(none)") + role + conflict + one +
                   f"\n\nDoes the look CONTRADICT what the passages say about {n} when they first appear: whether {n} "
                   f"is a man or a woman, a boy or a girl (by the pronouns and the words for their role the passages use "
                   "for them), their body, age, hair, face, or what they wear? Ignore later changes of clothes and "
@@ -634,6 +645,13 @@ def audit_looks(book, text, plan, log=print) -> dict:
             except (OSError, ValueError) as ex:
                 raise SystemExit(f"look audit: the language model failed for {n}: {ex}")
         v = ask_(prompt)
+        if many and not (v.get("look") and look_sex(v["look"])):       # still no one person: asked once more
+            v = ask_(prompt + f"\n\nAnswer {{\"ok\": false, \"why\": ..., \"look\": ...}} with the look of one "
+                     f"{vc['sex']}, opening 'a {vc['sex']} of about N,'.")
+        if v.get("look") and look_sex(desc) and not look_sex(v["look"]):
+            _log(f"look audit: {n}: a corrected look that describes no one person is not taken "
+                 f"({str(v['look'])[:80]})", log)
+            v = {"ok": True}
         now = v["look"] if v.get("ok") is False and v.get("look") else desc
         if clash and look_sex(now) and look_sex(now) != vc["sex"]:     # still disagrees: asked once more, the
             v2 = ask_(prompt + f"\n\nYour answer keeps {n} a {look_sex(now)}. Check again: what do the passages "  # conflict
