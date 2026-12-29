@@ -1309,6 +1309,13 @@ def mark_move(cam: dict, f: dict, k: str, st: dict, thing: str | None = None, la
         f["camera"]["move_landmark"] = landmark
 
 
+
+def shown_in(sh: dict) -> set:
+    """The names a shot of the plan shows: its staging rows' and its own "who" (a talk shot has only that)."""
+    return {q["name"] for q in sh.get("people") or [] if isinstance(q, dict) and q.get("name")} | \
+        {w for w in sh.get("who") or [] if isinstance(w, str)}
+
+
 def main():
     a = sys.argv[1:]
     plan = json.loads(Path(a[0]).read_text())
@@ -1413,10 +1420,16 @@ def main():
     # later, with only the father and daughter in it, covering a third of the frame)
     order_ = [k_ for k_ in plan if not str(k_).startswith("_")]
     pos_ = {k_: i_ for i_, k_ in enumerate(order_)}
+    # 12-29 (Acts 2): a cut to a place someone here only TELLS of is no visit's end - nobody left. Eight talk shots
+    # of a man preaching came back from the cutaways to an empty room (each its own "visit" that named nobody: a talk
+    # shot has no staging rows) and were not rendered. A new visit starts only when the shots elsewhere show someone
+    # of this place: then the story's people really went there
+    here_ = {w_ for s_ in ids for w_ in shown_in(plan[s_][0])}
     visit, v_ = [], 0
     for i_, sid_ in enumerate(ids):
         if i_ and sid_ in pos_ and ids[i_ - 1] in pos_ and any(
                 (plan[order_[j_]][0].get("place") or "") != (plan[sid_][0].get("place") or "")
+                and here_ & shown_in(plan[order_[j_]][0])
                 for j_ in range(pos_[ids[i_ - 1]] + 1, pos_[sid_])):
             v_ += 1
         visit.append(v_)
@@ -1426,8 +1439,8 @@ def main():
             sp["near"][s_] = sp["near"][src_]
     named_in = {}
     for i_, sid_ in enumerate(ids):
-        named_in.setdefault(visit[i_], set()).update(
-            names[q["name"]] for q in plan[sid_][0].get("people") or [] if q.get("name") in names)
+        named_in.setdefault(visit[i_], set()).update(     # (and whom a shot shows: a talk shot's speaker has no row)
+            names[w_] for w_ in shown_in(plan[sid_][0]) if w_ in names)
     later_ = named_later((sp or {}).get("things") or {}, ids, names, made_)
     for n, sid in enumerate(ids, 1):
         sh = plan[sid][0]
