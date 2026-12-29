@@ -416,6 +416,13 @@ FIX = {"clothes colour": "{Who}'s clothes keep exactly the colours of the charac
                      "beard as there, or clean-shaven as there."}
 
 
+def lacks_layer(scene: Path, keys: list) -> list:
+    """Who of a shot's people wears a layer their figure was built without (the character builder's record,
+    "missing_layers" of the figure's entry): the engine frame shows them less dressed than their sheet does."""
+    wear = RD.scene_wear(scene)
+    return [k for k in keys if RD.entry_facts((wear.get(k) or {}).get("id")).get("missing_layers")]
+
+
 ARMS_LOST_STRENGTH = 0.72   # a retry for arms the drawing lost is drawn this near the engine frame (of the first 0.8)
 
 
@@ -491,7 +498,12 @@ def cmd_retry(run: dict, checked: dict, out_jobs: Path):
         j["prompt"] = j["prompt"] + " " + " ".join(a for a in add if a)
         # (arms the engine frame shows and the drawing lost: drawn again nearer the engine frame, so its arms are
         # kept. Asked for in words alone, 8 of 27 sitting-room keys still had none after their retry, 12-10)
-        if any("arms lost" in fs for fs in f.values()) and isinstance(j.get("init"), dict) \
+        # (... unless someone in the frame wears a layer their figure was built without, its entry's own record:
+        # nearer the engine frame is nearer a figure that lacks it. A man whose sheet and every key's words have a
+        # dark blue cloak stood without it, in the figure's bare tunic, through two minutes of talk shots, 12-28)
+        bare = lacks_layer(Path([s for s in run["scenes"] if Path(s).name == meta[iid]["scene"]][0]),
+                           [p[0] for p in ppl])
+        if any("arms lost" in fs for fs in f.values()) and isinstance(j.get("init"), dict) and not bare \
                 and float(j["init"].get("strength") or 1.0) > ARMS_LOST_STRENGTH:
             j["init"] = dict(j["init"], strength=ARMS_LOST_STRENGTH)
         j["seed"] = int(j["seed"]) + 1000
