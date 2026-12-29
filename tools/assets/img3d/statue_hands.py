@@ -70,7 +70,10 @@ def radius_profile(P, p, axis, stations, half=0.005, q=0.8, min_n=6):
 
 
 # ---------------------------------------------------------------- the wrist by the arm's own shape
-HAND_SPAN = (0.6, 1.5)     # a wrist found by colour is believed when the arm ends this many hand lengths beyond it
+HAND_SPAN = (0.6, 1.3)     # with no wrist to read in the arm's shape: a wrist found by colour is believed when the arm
+#                            ends this many hand lengths beyond it
+WRIST_AGREE_M = 0.045      # with one: when it lies this near the shape's own
+EDGE_STATIONS = 2
 
 
 def wrist_by_shape(P, S, hand_len, tube=0.16, step=0.005):
@@ -105,22 +108,38 @@ def wrist_by_shape(P, S, hand_len, tube=0.16, step=0.005):
             rs[i] = np.nanmedian(w_) if np.isfinite(w_).any() else np.nan
         i = int(np.nanargmin(rs))
         w, by = float(st[i]), "narrowest section"
+        # (narrowest at the window's own end: the arm only tapers there, a bare arm or a plain sleeve; no wrist read)
+        read = EDGE_STATIONS <= i < len(st) - EDGE_STATIONS
     else:
         w, by = D - hand_len, "one hand short of the tip"
+        read = False
     sec = arm & (np.abs(p - w) < 0.01)
     c = P[sec].mean(0) if sec.sum() >= 6 else S + ax * w
-    return {"wrist": c, "tip_m": round(D, 3), "wrist_m": round(w, 3), "by": by, "axis": ax,
+    return {"wrist": c, "tip_m": round(D, 3), "wrist_m": round(w, 3), "by": by, "axis": ax, "read": bool(read),
             "profile_cm": {f"{s_ - D:+.3f}": round(float(r_) * 100, 1) for s_, r_ in zip(st, r) if np.isfinite(r_)}}
 
 
-def wrist_believed(wrist, shape, S, hand_len, span=HAND_SPAN):
-    """A wrist found another way (by colour) agrees with the arm's shape: the arm ends between span[0] and span[1]
-    hand lengths beyond it, along the arm's own line."""
+def wrist_believed(wrist, shape, S, hand_len, span=HAND_SPAN, agree=WRIST_AGREE_M):
+    """A wrist found another way (by colour) agrees with the arm's shape. Where the shape shows a wrist (a narrowest
+    section inside its window), the other must lie within `agree` of it along the arm; where it shows none, the arm
+    must end between span[0] and span[1] hand lengths beyond the other."""
     if shape is None:
         return True
-    beyond = shape["tip_m"] - float((np.asarray(wrist, float) - np.asarray(S, float)) @ shape["axis"])
-    return span[0] * hand_len <= beyond <= span[1] * hand_len
+    at = float((np.asarray(wrist, float) - np.asarray(S, float)) @ shape["axis"])
+    if shape.get("read"):
+        return abs(at - shape["wrist_m"]) <= agree
+    return span[0] * hand_len <= shape["tip_m"] - at <= span[1] * hand_len
 
+
+def wrist_of(wrist, shape, S, hand_len):
+    """(point, by): the wrist to fit by. The other answer where the shape believes it; the shape's own where it read
+    one; else one hand short of the arm's tip."""
+    if wrist_believed(wrist, shape, S, hand_len):
+        return np.asarray(wrist, float), "colour"
+    if shape.get("read"):
+        return shape["wrist"], "shape"
+    S = np.asarray(S, float)
+    return S + shape["axis"] * (shape["tip_m"] - hand_len), "one hand short of the tip"
 
 def choose_cut(stations, radii, lo=CUT_LO_M, hi=CUT_HI_M, tie=CUT_TIE_M, cuff_tol=CUFF_TOL_M, cuff_step=CUFF_STEP_M,
                min_valid=3):

@@ -554,13 +554,15 @@ for side, sg in (("l", 1), ("r", -1)):
             if f"middle_03_{side}" in B else 0.19
         _armp = (sg * co[:, 0] > abs(shx) + 0.12) & (co[:, 2] > J("pelvis").z - 0.25)
         _shape = _SHW.wrist_by_shape(co[_armp], _S, _hl)
-        _ok = _SHW.wrist_believed(LM[f"wrist_{side}"], _shape, _S, _hl)
+        _wp, _by = _SHW.wrist_of(LM[f"wrist_{side}"], _shape, _S, _hl) if _shape is not None else (LM[f"wrist_{side}"], "colour")
         REP.setdefault("wrist_shape", {})[side] = None if _shape is None else {
-            "hand_len_m": round(_hl, 3), "tip_m": _shape["tip_m"], "wrist_m": _shape["wrist_m"], "by": _shape["by"], "profile_cm": _shape["profile_cm"],
-            "colour_wrist_m": round(float((LM[f"wrist_{side}"] - _S) @ _shape["axis"]), 3), "colour_believed": bool(_ok)}
-        if not _ok:
-            LM[f"wrist_{side}"] = _shape["wrist"]
-            _beyond = _armp & (((co - _S) @ _shape["axis"]) > _shape["wrist_m"])
+            "hand_len_m": round(_hl, 3), "tip_m": _shape["tip_m"], "wrist_m": _shape["wrist_m"], "by": _shape["by"],
+            "read": _shape["read"], "profile_cm": _shape["profile_cm"],
+            "colour_wrist_m": round(float((LM[f"wrist_{side}"] - _S) @ _shape["axis"]), 3),
+            "colour_believed": _by == "colour", "wrist_by": _by}
+        if _by != "colour":
+            LM[f"wrist_{side}"] = np.asarray(_wp, float)
+            _beyond = _armp & (((co - _S) @ _shape["axis"]) > float((_wp - _S) @ _shape["axis"]))
             if _beyond.sum() >= 20:
                 LM[f"palm_{side}"] = co[_beyond].mean(0)
     feet = (co[:, 2] < 0.06 * top_z) & (sg * co[:, 0] > 0)
