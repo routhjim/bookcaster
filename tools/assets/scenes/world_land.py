@@ -771,6 +771,25 @@ def x_none(ground: list) -> bool:
     return not any("water" not in str(x.get("material") or "") for x in ground)
 
 
+MADE_COVERS = ("paving",)  # a floor people laid: the place's own ground, never the land far off
+
+
+def far_seen(land: dict) -> dict:
+    """The land's reading with each far part that reads as a made floor taken from the nearest far part that reads as
+    land (marked "_from"). A far part of a drawing that stands behind a building shows that building's foot, and was
+    read "paving, level": a temple court's far right was built as level ground to the horizon, where its drawing has
+    hills all along, and every camera turned that way saw a bare flat skyline that its key painted as the sea, 12-28.
+    Where no far part reads as land the reading is left as it is."""
+    seen = [c for c in COLS if ("far", c) in land and land[("far", c)].get("cover") not in MADE_COVERS]
+    out = dict(land)
+    for c in COLS:
+        cell = land.get(("far", c))
+        if cell and seen and cell.get("cover") in MADE_COVERS:
+            near = min(seen, key=lambda s_: abs(COLS.index(s_) - COLS.index(c)))
+            out[("far", c)] = dict(land[("far", near)], col=c, _from=near)
+    return out
+
+
 def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
     """The plan with the land of its sheet laid round its stage. `said`: the place's own words for it; a near or
     middle part the sheet shows as bare earth is covered with what they name (the fields' "dry barley and wheat
@@ -787,6 +806,11 @@ def lay(plan: dict, read: dict, cols: dict = None, said: str = "") -> dict:
             cols = colours(read["sheet"], float(read.get("horizon") or 0.35), thing_boxes(read["sheet"]))
         except Exception:                 # noqa: BLE001  (no picture to take colours from: the materials' own)
             cols = {}
+    land = far_seen(land)
+    cols = dict(cols)
+    for k, c in land.items():             # (... and its colour with it: the drawing's there is the building's)
+        if c.get("_from") and (k[0], c["_from"]) in cols:
+            cols[k] = cols[(k[0], c["_from"])]
     st = plan["stage_m"]
     half = max(st[0], st[1]) / 2
     wet = {k for k, c in land.items() if c.get("cover") == "water"}

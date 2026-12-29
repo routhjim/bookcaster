@@ -916,14 +916,22 @@ def _tree(o, name, c, h, form, r):
             w = h * (0.46 - 0.075 * i) * (0.9 + 0.2 * r())
             o.cone(f"{name}_crown", [c[0], c[1], c[2] + z], round(w, 3), round(h - z if i == tiers - 1 else h * 0.32, 3),
                    "conifer")
-    else:                                  # a broad crown: a few balls clustered on the trunk's top
-        o.pole(name, c, [c[0], c[1], c[2] + h * 0.55], d, "timber")
-        cw = h * 0.5
-        o.ball(f"{name}_crown", [c[0], c[1], c[2] + h * 0.72], round(cw, 3), "greenery")
-        for i in range(3):
-            a = math.radians(120 * i + 60 * r())
-            o.ball(f"{name}_crown", [c[0] + math.cos(a) * cw * 0.38, c[1] + math.sin(a) * cw * 0.38,
-                                     c[2] + h * (0.62 + 0.08 * r())], round(cw * 0.7, 3), "greenery")
+    else:                                  # a broad crown: limbs forking from the trunk, each under its own mass
+        # (one ball with three more sunk in it stood as a ball on a post, and a key drawn near its engine frame
+        # painted balls on posts along a temple court, 12-28: the crown is wider than high and uneven, its masses
+        # apart enough to show against the sky, the limbs seen under them)
+        o.pole(name, c, [c[0], c[1], c[2] + h * 0.5], d, "timber")
+        n = 5
+        for i in range(n):
+            a = math.radians(360.0 * i / n + 50 * r())
+            out = h * (0.2 + 0.14 * r())
+            top = [c[0] + math.cos(a) * out, c[1] + math.sin(a) * out, c[2] + h * (0.6 + 0.14 * r())]
+            o.pole(f"{name}_limb", [c[0], c[1], c[2] + h * (0.34 + 0.1 * r())], top, d * 0.45, "timber")
+            w = h * (0.3 + 0.14 * r())
+            o.ball(f"{name}_crown", [top[0], top[1], top[2] + w * 0.15], round(w, 3), "greenery",
+                   size=[w, w * (0.8 + 0.3 * r()), w * (0.55 + 0.2 * r())])
+        w = h * 0.34
+        o.ball(f"{name}_crown", [c[0], c[1], c[2] + h - w * 0.3], round(w, 3), "greenery", size=[w, w, w * 0.6])
     o.solids.append([round(c[0], 3), round(c[1], 3), d, d, round(c[2], 3), round(c[2] + h, 3), 0.0])
 
 
