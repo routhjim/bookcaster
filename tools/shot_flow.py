@@ -3461,6 +3461,11 @@ def direct(book: Path, stem: str, es: list, log=print, sheets: dict | None = Non
         st[0] = 0.0
         for i in range(1, len(st)):     # starts in order, and at least 1 s apart
             st[i] = min(max(st[i], st[i - 1] + 1.0), sec - 0.5)
+        if TOLD_SCENERY and len(tellers) == len(shots):
+            shots, st, n_back = told_scenery(shots, st, sec, pa, tellers, spans, lambda v: cast_of(v, cast))
+            if n_back:
+                log(f"  passage {pa:.1f} s: {n_back} told-place shot(s) with nobody in them showed a picture already "
+                    f"shown: back on the teller")
         shots, st = _talk_cuts(shots, st, sec, pa, spans, voices, lambda v: cast_of(v, cast), pts)
         keep_ = [i for i in range(len(st)) if i == 0 or (st[i + 1] if i + 1 < len(st) else sec) - st[i] >= SHOT_SHORT]
         shots, st = [shots[i] for i in keep_], [st[i] for i in keep_]     # a too-short shot: the one before runs on
@@ -5888,6 +5893,48 @@ def _pause_near(env, t: float, lo: float, hi: float, reach: float = 0.6) -> floa
     ctx = env[max(0, int((t - 3) * 100)):int((t + 3) * 100)]
     i = int(np.argmin(w))
     return (a + i + 6) / 100 if w[i] < 0.33 * float(np.median(ctx)) else t
+
+
+# 12-29 (Acts 2, a sermon: 66 of 300 s were five runs of one unpeopled picture - "the cracked pale earth lies still"
+# for 15 s, the open tomb for 18 s; also Acts 1, 23 s, and The Raven, 16 s). A told place shows what the teller tells
+# of; when none of the story's people are in it the shot is scenery, and the director repeated it for as long as the
+# teller went on. Scenery is shown once: a told-place shot with nobody in it whose picture this passage has shown
+# already, or the part of one that runs past a clip's length, is the teller speaking instead (10-30: a line stays on
+# its speaker). Only while the teller's own voice covers it: the narration's telling has nobody to cut back to
+TOLD_SCENERY = os.environ.get("BOOKCASTER_TOLD_SCENERY", "1") != "0"
+TOLD_SCENERY_VOICED = 0.6           # the share of the slot the teller's lines must cover
+
+
+def told_scenery(shots: list, st: list, sec: float, pa: float, tellers: list, spans: dict, who_of) -> tuple:
+    """-> (shots, starts, how many went back to the teller). tellers[i]: who tells of shot i's place (None: not a
+    told-place shot). Times in st are from the passage's start, the spans' from the chapter's."""
+    def voiced(who, a_, b_):
+        return sum(max(0.0, min(pa + b_, y) - max(pa + a_, x)) for x, y, _ in spans.get(who, []))
+
+    def words(x):
+        return (str(x.get("place") or "").strip().lower(),
+                " ".join(re.findall(r"[a-z0-9]+", str(x.get("action") or x.get("picture") or "").lower())))
+
+    out, starts, seen, n = [], [], set(), 0
+    for i, x in enumerate(shots):
+        a_, b_ = st[i], (st[i + 1] if i + 1 < len(st) else sec)
+        who = who_of(tellers[i]) if tellers[i] else None
+        if not who or x.get("kind") == "talk" or x.get("_chain") or x.get("people") or x.get("who"):
+            out.append(x), starts.append(a_)
+            continue
+        talk = {"kind": "talk", "speaker": who, "framing": "medium", "start": a_}
+        if words(x) in seen:
+            if voiced(who, a_, b_) >= TOLD_SCENERY_VOICED * (b_ - a_):
+                out.append(talk), starts.append(a_)
+                n += 1
+                continue
+        seen.add(words(x))
+        out.append(x), starts.append(a_)
+        cut = a_ + SHOT_MAX
+        if b_ - cut >= SHOT_MIN and voiced(who, cut, b_) >= TOLD_SCENERY_VOICED * (b_ - cut):
+            out.append(dict(talk, start=cut)), starts.append(cut)
+            n += 1
+    return out, starts, n
 
 
 def _talk_cuts(shots: list, st: list, sec: float, pa: float, spans: dict, voices: Path, who_of,
