@@ -401,7 +401,14 @@ def fit(plan: dict, measured: dict, n_lines: int, ranges: dict | None = None) ->
                         cx, w, cy, dp = (r1[0] + r1[1]) / 2, r1[1] - r1[0], (r1[2] + r1[3]) / 2, r1[3] - r1[2]
                 if _near_middle(cx - w / 2, cx + w / 2, cy - dp / 2, cy + dp / 2):
                     continue
-                p["size_m"] = [round(w, 2), round(dp, 2), round(h - z if h - z > LEAST_M else h, 2)]
+                # (what hangs in the air ends at its measured top: hung at or over that top, it is as thick as it
+                # was written and hangs under it. Roof beams written 4.2 m up and measured 4.23 m high were given
+                # all 4.23 m from there, a block as big as a house in the sky over a temple court, 12-28)
+                if z > 0 and h - z <= LEAST_M:
+                    thick = min(float(sz[2]), h)
+                    z = round(max(0.0, h - thick), 2)
+                    h = z + thick
+                p["size_m"] = [round(w, 2), round(dp, 2), round(h - z, 2)]
                 p["at"] = [round(cx, 2), round(cy, 2), z]
                 if p.get("kind") == "steps" and t.get("rise"):
                     p["up"] = t["rise"]                 # (climbing the way the drawing has it climb)

@@ -116,4 +116,19 @@ asked.clear()
 got, fl, n = WP.write(spec, drawn, "day", "", None, log=lambda *_: None, ask_=lambda u, s, c: (asked.append(s), lacks)[1])
 assert len(asked) == WP.MAX_ASKS and "ran on" in asked[1] and got.get("_cut"), (len(asked), got.get("_cut"))
 print("PASS ... as is one that lacks a thing its drawing is built of")
+
+# a thing hung in the air ends at its measured top
+import world_drawn as WD  # noqa: E402
+pl = {"stage_m": [14, 14, 8], "spots": {}, "parts": [
+    {"kind": "block", "name": "roof beams", "of": 1, "at": [-5.7, 7.6, 4.2], "size_m": [3.0, 4.0, 0.3]},
+    {"kind": "block", "name": "lintel", "of": 2, "at": [5.0, 9.0, 2.0], "size_m": [2.0, 0.5, 0.4]}]}
+ms = {"things": [{"line": 0, "name": "Roof beams", "box": [0, .05, .2, .18], "x": [-7.2, -4.3], "y": [8.7, 12.5],
+                  "top_m": 4.23, "cut": "L"},
+                 {"line": 1, "name": "Lintel", "box": [.7, .3, .8, .35], "x": [4.0, 6.0], "y": [9.0, 9.5],
+                  "top_m": 3.0, "cut": ""}]}
+WD.fit(pl, ms, 2, {})
+beams, lintel = pl["parts"]
+assert abs(beams["at"][2] + beams["size_m"][2] - 4.23) < 0.02 and beams["size_m"][2] <= 0.31, beams
+assert lintel["at"][2] == 2.0 and abs(lintel["size_m"][2] - 1.0) < 0.02, lintel
+print("PASS a thing hung in the air ends at its measured top, as thick as it was written")
 print("all passed")
