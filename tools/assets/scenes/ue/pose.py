@@ -498,6 +498,100 @@ def pose_sit_armchair_relaxed(s, p):
 HAND_JOIN_Z_CM = 112.0   # where two standing people's joined hands meet above the floor (between waist and chest)
 
 
+GROUND_HIP_CM = 11.0      # a hip joint over the ground under someone sitting or lying on it (the flesh under it)
+GROUND_KNEE_CM = 6.0      # a knee joint over the ground it kneels on
+GROUND_POSES = ("sit_ground", "lie_ground", "kneel", "crouch")    # postures on the bare ground: no seat, no bed
+
+
+def _hands_on_legs(s, along=0.72, up=7.0):
+    """Both hands laid on the thighs, toward the knees, the elbows out and back."""
+    for side, sx in (("l", 1.0), ("r", -1.0)):
+        a, b = s.pos[f"thigh_{side}"], s.pos[f"calf_{side}"]
+        tgt = [a[i] + (b[i] - a[i]) * along for i in range(3)]
+        tgt[2] += up
+        sh = s.pos[f"upperarm_{side}"]
+        _ik(s, f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}", tgt, [sh[0] + sx * 45.0, sh[1] - 25.0, tgt[2]])
+        d = sub(b, a)
+        s.aim(f"hand_{side}", f"middle_01_{side}", [d[0] - sx * 0.2 * abs(d[1]), d[1], d[2] - 0.25 * abs(d[1])])
+        _curl(s, side, 25, 10)
+
+
+def pose_sit_ground(s, p):
+    """Sitting on the bare ground: the hips on it, the legs out ahead, the heels on the ground and the knees raised
+    (one more than the other), the trunk upright with a little lean forward, the hands on the legs. Who sits where
+    there is nothing to sit on was stood up (12-29: a man lame from birth stood at the gate he was laid at)."""
+    hip = (s.ref_pos["thigh_l"][2] + s.ref_pos["thigh_r"][2]) / 2
+    s.move("pelvis", [0.0, 0.0, GROUND_HIP_CM - hip])
+    bent = p.get("open_knee", "l")
+    for side, sx in (("l", 1.0), ("r", -1.0)):
+        leg = s.length(f"thigh_{side}", f"calf_{side}") + s.length(f"calf_{side}", f"foot_{side}")
+        h = s.pos[f"thigh_{side}"]
+        heel = max(s.ref_pos[f"foot_{side}"][2], 4.0)
+        reach = leg * (p.get("reach_bent", 0.78) if side == bent else p.get("reach", 0.93))
+        fwd = math.sqrt(max(reach * reach - (h[2] - heel) ** 2, 1.0))
+        out = sx * p.get("foot_spread_m", 0.10) * 100
+        _ik(s, f"thigh_{side}", f"calf_{side}", f"foot_{side}", [h[0] + out, h[1] + fwd, heel],
+            [h[0] + out * 0.5, h[1] + fwd * 0.5, h[2] + 100.0])
+    lean = math.radians(p.get("lean_deg", 6.0))
+    s.aim("spine_01", "spine_05", [0.0, math.sin(lean), math.cos(lean)])
+    _hands_on_legs(s)
+
+
+def pose_lie_ground(s, p):
+    """Lying on the back on the bare ground: turned about the hips (the head to the figure's back, the face up, the
+    feet to its front), the hips on the ground, the arms along the body. "propped": the chest raised, the head
+    forward (someone who looks at those by them)."""
+    pose_stand(s, dict(p, arm_clear_deg=0.0, forearm_fwd_deg=0.0))
+    hip = (s.ref_pos["thigh_l"][2] + s.ref_pos["thigh_r"][2]) / 2
+    piv = [0.0, 0.0, hip]
+    q = q_axis([1, 0, 0], 90.0)
+    for b in s.subtree("pelvis"):
+        s.pos[b] = add(piv, qrot(q, sub(s.pos[b], piv)))
+        s.rot[b] = qnorm(qmul(q, s.rot[b]))
+        s.changed.add(b)
+    s.move("pelvis", [0.0, 0.0, GROUND_HIP_CM - hip])
+    if p.get("lie") == "propped":
+        _rot(s, "spine_02", [1, 0, 0], -35.0)
+        _rot(s, "neck_01", [1, 0, 0], -15.0)
+    else:
+        _rot(s, "neck_01", [1, 0, 0], -8.0)
+
+
+def pose_kneel(s, p):
+    """Kneeling upright on both knees: the knees on the ground under the hips, the shins back along it, the feet
+    stretched out behind, the trunk upright, the hands on the thighs."""
+    for side, sx in (("l", 1.0), ("r", -1.0)):
+        thigh = s.length(f"thigh_{side}", f"calf_{side}")
+        hip = s.ref_pos[f"thigh_{side}"][2]
+        if side == "l":
+            s.move("pelvis", [0.0, 0.0, GROUND_KNEE_CM + thigh * math.cos(math.radians(p.get("thigh_deg", 8.0))) - hip])
+    a = math.radians(p.get("thigh_deg", 8.0))
+    for side, sx in (("l", 1.0), ("r", -1.0)):
+        s.aim(f"thigh_{side}", f"calf_{side}", [sx * p.get("knee_spread_m", 0.03), math.sin(a), -math.cos(a)])
+        s.aim(f"calf_{side}", f"foot_{side}", [0.0, -1.0, 0.02])
+        s.aim(f"foot_{side}", f"ball_{side}", [0.0, -1.0, -0.25])
+    _hands_on_legs(s, along=0.45, up=9.0)
+
+
+def pose_crouch(s, p):
+    """Crouching low: the feet where they stand, the hips sunk between and behind the heels, the knees forward and
+    out, the trunk bent forward over them so the weight stays over the feet, the hands on the legs."""
+    hip = (s.ref_pos["thigh_l"][2] + s.ref_pos["thigh_r"][2]) / 2
+    low = p.get("hip_z_m", 0.38) * 100
+    back = p.get("hip_back_m", 0.16) * 100
+    ank = {side: list(s.pos[f"foot_{side}"]) for side in ("l", "r")}
+    s.move("pelvis", [0.0, -back, low - hip])
+    for side, sx in (("l", 1.0), ("r", -1.0)):
+        h = s.pos[f"thigh_{side}"]
+        _ik(s, f"thigh_{side}", f"calf_{side}", f"foot_{side}", ank[side],
+            [h[0] + sx * 25.0, h[1] + 100.0, h[2] + 30.0])
+    _feet_back(s, None)
+    lean = math.radians(p.get("lean_deg", 38.0))
+    s.aim("spine_01", "spine_05", [0.0, math.sin(lean), math.cos(lean)])
+    _rot(s, "neck_01", [1, 0, 0], p.get("chin_deg", 25.0))       # the head up again after the bend
+    _hands_on_legs(s, along=0.8, up=7.0)
+
+
 def pose_hand_joined(s, p):
     """Standing turned to a partner with one hand held out to theirs, the two hands meeting on the line between the
     two bodies (hand: which; reach_m: how far ahead of this body they meet, half the gap between the two;
@@ -597,7 +691,8 @@ def pose_dance_hold(s, p):
 
 
 POSES = {"dance_hold": pose_dance_hold, "hand_joined": pose_hand_joined, "stand": pose_stand, "stand_relaxed": pose_stand_relaxed, "stand_hand_on_mantel": pose_stand_hand_on_mantel,
-         "gesture_point": pose_gesture_point, "seated": pose_seated, "sit_armchair_relaxed": pose_sit_armchair_relaxed}
+         "gesture_point": pose_gesture_point, "seated": pose_seated, "sit_armchair_relaxed": pose_sit_armchair_relaxed,
+         "sit_ground": pose_sit_ground, "lie_ground": pose_lie_ground, "kneel": pose_kneel, "crouch": pose_crouch}
 
 
 def act_veil_lift(s, p):

@@ -64,6 +64,69 @@ def statue_framing(kind: str, subj, cast: dict) -> str:
     st = next((c.get("statue") for c in cast.values() if c.get("key") == subj), None)
     return "medium" if kind == "close" and st in ("standing", "lying") else kind
 CARRIED_ON = ("head", "held")           # the things staged as objects: worn on the head, carried in a hand
+# postures on the bare ground, by the plan's pose word: where the place has no seat or bed for them, a person the
+# plan has sitting, lying, kneeling or crouching takes that posture on the ground where they are (ue/pose.py). They
+# were stood up, silently: a man lame from birth stood at the gate he was laid at, through every shot before he
+# was healed (12-29)
+GROUND_POSE = {"sitting": "sit_ground", "lying": "lie_ground", "kneeling": "kneel", "crouching": "crouch"}
+GROUND_SEAT_FAR_M = 4.0     # in the open: a seat farther than this from where someone is put is not sat on
+LIE_HEAD_K, LIE_FOOT_K = 0.37, 0.53     # a lying figure's head and feet from its hips, as shares of its height
+
+
+def ground_pose(v: dict) -> str | None:
+    """The ground posture of someone placed with no seat and no bed under them (None: they stand, or sit on a seat,
+    or lie in a bed)."""
+    if v.get("seat") or v.get("bed"):
+        return None
+    pz = str(v.get("pose") or "")
+    if pz == "sitting":
+        return GROUND_POSE[pz] if v.get("ground") else None
+    return GROUND_POSE.get(pz)
+
+
+LIE_CLEAR_M = 0.7           # those standing by someone who lies on the ground are this far from the body's line
+
+
+def lie_axis(position: list, facing: list, others: list, height_m: float = 1.75) -> list:
+    """Which way the feet of someone lying on the ground at `position` point (a unit vector). Across before whoever
+    they are turned to rather than feet first at them (the side of the body is what those by them, and the camera
+    from their side, see); of the two ways across, and then of the slanted ones, the first that leaves the body's
+    line LIE_CLEAR_M clear of everyone standing by, else the clearest: a body is not a point, and those placed a
+    step from its middle stood on its feet."""
+    n = math.hypot(facing[0], facing[1]) or 1.0
+    f = [facing[0] / n, facing[1] / n]
+
+    def clear(ax):
+        a = [position[i] - ax[i] * LIE_HEAD_K * height_m for i in (0, 1)]
+        b = [position[i] + ax[i] * LIE_FOOT_K * height_m for i in (0, 1)]
+        d = [b[0] - a[0], b[1] - a[1]]
+        out = 9.0
+        for o in others:
+            u = max(0.0, min(1.0, ((o[0] - a[0]) * d[0] + (o[1] - a[1]) * d[1]) / (d[0] ** 2 + d[1] ** 2)))
+            out = min(out, math.dist(o[:2], [a[0] + u * d[0], a[1] + u * d[1]]))
+        return out
+    best = None
+    for deg in (90, -90, 60, -60, 120, -120, 30, -30, 150, -150, 180, 0):
+        r = math.radians(deg)
+        ax = [round(f[0] * math.cos(r) - f[1] * math.sin(r), 4), round(f[0] * math.sin(r) + f[1] * math.cos(r), 4)]
+        c = clear(ax)
+        if c >= LIE_CLEAR_M:
+            return ax
+        if best is None or c > best[0] + 1e-6:
+            best = (c, ax)
+    return best[1]
+
+
+def lie_on_ground(position: list, facing: list, height_m: float = 1.75) -> dict:
+    """The lie record of someone on their back on the ground at `position`, their feet toward `facing`: the points
+    the cameras read a lying person by (lying.place gives a bed's)."""
+    n = math.hypot(facing[0], facing[1]) or 1.0
+    f = [facing[0] / n, facing[1] / n]
+    return {"bed": None, "top_z_m": 0.0,
+            "head_xy": [round(position[i] - f[i] * LIE_HEAD_K * height_m, 3) for i in (0, 1)],
+            "foot_xy": [round(position[i] + f[i] * LIE_FOOT_K * height_m, 3) for i in (0, 1)]}
+
+
 STAND_POSE = {"pose": "stand_relaxed", "params": {"weight_on": "l", "chest_deg": 0, "head_deg": 0, "head_tilt": 0,
                                                     "hand_at_lapel": False}}
 SEAT_POSE = {"pose": "seated", "params": {"lean_deg": 4, "chin_deg": 2, "knee_spread_m": 0.03, "shin_fwd": 0.12,
@@ -1154,7 +1217,7 @@ def action_misfit(pz: str, k: str, v: dict, st: dict, worn: str | None, things: 
     """Why a start action contradicts the staged scene's facts (None: it fits): a standing action for a person
     sitting, a hand on the mantel away from the fireplace, a veil lifted that is not down, a reach with nobody
     seated in the shot to reach, a guard with nothing in the hand (carried: the shot's carried rows for k)."""
-    sitting = v.get("pose") == "sitting"
+    sitting = v.get("pose") == "sitting" or bool(ground_pose(v))
     if pz in ("stand_hand_on_mantel", "gesture_point", "reach_to_forearm") + WORK_ACTIONS + READY_ACTIONS and sitting:
         return f"{k} is sitting"
     if pz in READY_ACTIONS + PLAY_ACTIONS + RAISE_ACTIONS and not any(r.get("at") == "hand" for r in carried or []):
@@ -1593,6 +1656,9 @@ def main():
                          if sat_n.get(s_["name"], 0) < len(s_["box"].get("places") or [0.0])]
                 own = [s_ for s_ in cands if thing and s_["name"] == thing.get("name")]   # the named thing is a seat
                 seat = own[0] if own else min(cands, key=lambda s_: math.dist(s_["pos"], anchor[:2])) if cands else None
+                if seat and not own and not walled and (thing or rel in state) and \
+                        math.dist(seat["pos"], anchor[:2]) > GROUND_SEAT_FAR_M:
+                    seat = None          # in the open, a seat that far from where they are put is not theirs
                 if seat:
                     entry.update(seat=seat["name"], position=list(seat["pos"]))
                     if thing and thing.get("name") != seat["name"]:
@@ -1601,8 +1667,12 @@ def main():
                     # no seat is free in the place: they stand by it (reported), the scene is not lost for it (two
                     # sisters "sitting" in a bedroom with one chair stopped every shot of their talk)
                     others = ring(k, placed_now)
-                    entry.update(seat=None, pose="standing", position=free_mark(anchor[:2], others, things, room))
-                    f["defaults"].append(f"{k}: no free seat in the place; standing")
+                    # (in the open, or put on the open floor by the place words, they sit on the ground)
+                    down_ = not walled or (thing or {}).get("kind") == "floor"
+                    entry.update(seat=None, position=free_mark(anchor[:2], others, things, room),
+                                 **({"ground": True} if down_ else {"pose": "standing"}))
+                    f["defaults"].append(f"{k}: no free seat in the place; "
+                                         + ("sitting on the ground" if down_ else "standing"))
             elif p.get("pose") == "lying" and beds:
                 # lying: in the bed the place words name, else the nearest one nobody lies in
                 anchor = (thing or {}).get("center") or (state.get(rel) or {}).get("position") or [0, 0]
@@ -2099,7 +2169,7 @@ def main():
                 # the figure of this outfit wears its headwear already: no separate thing is set on its head
                 for c_, _ in g:
                     not_on_head(c_, k)
-            if v["pose"] == "sitting":
+            if v["pose"] == "sitting" and not v.get("ground"):
                 c = {"seated_from": vfig or cv.get("base") or cv["id"], "seat": v.get("seat") or True,
                      "position": v["position"], "facing": v["facing"], "body_pose": json.loads(json.dumps(SEAT_POSE))}
                 if var and not vfig:
@@ -2248,6 +2318,24 @@ def main():
             for kk in WORN_KEYS:                         # the worn state's own words (the cast file's)
                 if kk in wd:
                     c[kk] = wd[kk]
+            gp_ = ground_pose(v) if k not in crt else None
+            if gp_ and not c.get("seated_from") and not c.get("lying_from"):
+                # on the ground: that posture whatever the standing branch chose (a start action, a joined hand)
+                c["body_pose"] = {"pose": gp_, "params": {}}
+                c.pop("_pose_choice", None)
+                c.pop("marks", None)
+                if gp_ == "lie_ground":
+                    # across before whoever they are turned to, not feet first at them: the side of the body is
+                    # what those by them, and the camera from their side, see
+                    tall_ = 1.75 * float(c.get("scale") or 1.0)
+                    c["facing"] = lie_axis(c["position"], c["facing"],
+                                           [x_["position"] for kk_, x_ in st.items() if kk_ != k and x_.get("position")],
+                                           tall_)
+                    c.pop("facing_to", None)
+                    c["_lie"] = lie_on_ground(c["position"], c["facing"], tall_)
+                for c_, _ in g:
+                    facts[c_["plan_id"]].setdefault("pass", {}).setdefault("used", []).append(
+                        f"{k} {gp_}: {v['pose']} with no seat or bed there, on the ground")
             chars[k] = c
         # the people of each shot within one view of each other (gather): after the work has placed its own
         pzs_ = cam0.get("_poses") or {}
